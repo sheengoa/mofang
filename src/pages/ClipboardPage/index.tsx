@@ -5,8 +5,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useShallow } from "zustand/react/shallow";
 import { useClipboardStore, type ClipboardFilter } from "../../stores/clipboardStore";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useScheduledPasteStore } from "../../stores/scheduledPasteStore";
 import { Icons } from "../../components/Icons";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import ScheduledPasteManagerDialog from "../../components/ScheduledPaste/ManagerDialog";
 import SearchInput from "../../components/SearchInput";
 import { ClipboardCard } from "./ClipboardCard";
 import ResourceDetailPage from "../ResourcePage/ResourceDetailPage";
@@ -243,6 +245,17 @@ export default function ClipboardPage() {
     init("all");
   }, [init, setSearch]);
 
+  // 定时粘贴：本页挂时钟入口（待发数徽标）与管理对话框；store init 幂等，
+  // 监听 scheduled-paste-changed 后台刷新徽标。
+  const scheduledPendingCount = useScheduledPasteStore(
+    (s) => s.tasks.filter((task) => task.status === "pending").length,
+  );
+  const initScheduledPaste = useScheduledPasteStore((s) => s.init);
+  const [scheduledDialogOpen, setScheduledDialogOpen] = useState(false);
+  useEffect(() => {
+    initScheduledPaste();
+  }, [initScheduledPaste]);
+
   // 采集暂停提示条：托盘菜单切换由 Rust 侧广播，设置页开关由前端广播，
   // 这里统一监听并同步 store（本页提示条与设置页开关共用同一状态源）。
   const clipboardPaused = useSettingsStore((s) => s.clipboardPaused);
@@ -390,6 +403,17 @@ export default function ClipboardPage() {
           {!isSelecting && (
             <>
               <button
+                className="scheduled-paste-entry"
+                aria-label={t("scheduledPaste.managerTitle")}
+                title={t("scheduledPaste.managerTitle")}
+                onClick={() => setScheduledDialogOpen(true)}
+              >
+                {Icons.clock}
+                {scheduledPendingCount > 0 && (
+                  <span className="scheduled-paste-entry-badge">{scheduledPendingCount}</span>
+                )}
+              </button>
+              <button
                 className="phrase-add-btn"
                 onClick={() => void openClipboardCreate()}
               >
@@ -515,6 +539,10 @@ export default function ClipboardPage() {
         onTop={backToTop.scrollToTop}
         label={t("common.backToTop")}
       />
+
+      {scheduledDialogOpen && (
+        <ScheduledPasteManagerDialog onClose={() => setScheduledDialogOpen(false)} />
+      )}
     </div>
     </>
   );

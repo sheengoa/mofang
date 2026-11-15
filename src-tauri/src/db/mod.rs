@@ -160,6 +160,7 @@ mod migrate;
 mod phrase;
 mod project;
 mod resource;
+mod scheduled;
 mod settings;
 mod text_version;
 mod trash;
@@ -174,6 +175,7 @@ pub(crate) use migrate::*;
 pub(crate) use phrase::*;
 pub(crate) use project::*;
 pub(crate) use resource::*;
+pub(crate) use scheduled::*;
 pub(crate) use settings::*;
 pub(crate) use text_version::*;
 pub(crate) use trash::*;
@@ -1242,6 +1244,24 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
             ON resource_text_versions(record_id);
 
         CREATE INDEX IF NOT EXISTS idx_trash_trashed_ms ON trash_items(trashed_ms);
+
+        /* 定时粘贴任务：内容在创建时快照（payload_json），调度器线程
+           （scheduler.rs）到点执行。无外键——任务与原条目解耦，原条目
+           修改/删除不影响已创建的任务。 */
+        CREATE TABLE IF NOT EXISTS scheduled_paste (
+            id TEXT PRIMARY KEY,
+            payload_kind TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            fire_at_ms INTEGER NOT NULL,
+            send_enter INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            fired_at TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_scheduled_status_fire
+            ON scheduled_paste(status, fire_at_ms);
         ",
     )?;
 

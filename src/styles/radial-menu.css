@@ -1005,3 +1005,170 @@ html {
   margin: 2px 0 4px;
   border-radius: 8px;
 }
+
+/* ── 定时粘贴面板 ─────────────────────────────────────────────
+ * portal 到 body 的固定定位小面板（同分组下拉的定位/视口收拢约定，
+ * 锚点矩形由 useRadialSchedule 计算）。预设 chip 一键即建；自定义
+ * 时:分复用全局 .ios-select-*（chrome.css 随 index.css 装载）；回车
+ * 发送开关复用全局 Toggle。动作钮「定时」无专有样式——共享基类
+ * .radial-menu-item-action 全覆盖（规则 17：机制样式不得复制）。 */
+.radial-schedule-panel {
+  position: fixed;
+  z-index: 10000;
+  display: flex;
+  width: 248px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-radius: 10px;
+  background: var(--bg-card);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+
+.radial-schedule-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.radial-schedule-title svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.radial-schedule-close {
+  display: flex;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.radial-schedule-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.radial-schedule-close:hover {
+  background: var(--chip-hover-bg);
+  color: var(--text-primary);
+}
+
+.radial-schedule-content {
+  overflow: hidden;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--chip-hover-bg);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.radial-schedule-send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.radial-schedule-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.radial-schedule-preset {
+  flex: 1 1 40%;
+  min-height: 28px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.radial-schedule-preset:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--chip-hover-bg);
+  color: var(--accent);
+}
+
+.radial-schedule-preset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.radial-schedule-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.radial-schedule-custom-label {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.radial-schedule-custom-selects {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.radial-schedule-select {
+  flex: 1 1 0;
+}
+
+.radial-schedule-colon {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.radial-schedule-confirm {
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.radial-schedule-confirm:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.radial-schedule-confirm:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.radial-schedule-error {
+  font-size: var(--text-xs);
+  color: #e5484d;
+  word-break: break-all;
+}
+
+[data-theme="dark"] .radial-schedule-panel {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: #2c2c2e;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+}

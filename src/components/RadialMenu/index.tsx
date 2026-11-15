@@ -36,12 +36,13 @@ import { useHorizontalWheelScroll } from "../../hooks/useHorizontalWheelScroll";
 import { useRecordLocale } from "../../hooks/useRecordLocale";
 import { RADIAL_PREVIEW_WIDTH, type RadialPreviewDirection } from "../../domain/preview";
 import RadialItemAction from "./RadialItemAction";
+import RadialScheduleAction from "./RadialScheduleAction";
+import SchedulePanel from "./SchedulePanel";
+import { useRadialSchedule } from "./useRadialSchedule";
 import { formatTime } from "../../utils/formatTime";
 import type { ResourceFolder } from "../../types";
 import { findResourceFolder, formatResourceFolderPath, isResourceFolderPath } from "../../domain/groups";
-import {
-  RECORD_CATEGORY_KEYS,
-} from "../../domain/records";
+import { RECORD_CATEGORY_KEYS } from "../../domain/records";
 import { UsageCountBadge } from "../UsageCountBadge";
 import {
   NAV_TAB_ICONS,
@@ -268,27 +269,38 @@ export default function RadialMenu() {
     setSelectedItemIds,
   });
 
-  // 粘贴子系统（多条合并/整组粘贴/收藏切换）收口于 useRadialPaste；
-  // resetState 与 resourceGroupRef 注入：粘贴前收起菜单、组粘贴作用当前分组。
+  // 粘贴子系统（多条合并/整组粘贴/收藏切换）收口于 useRadialPaste。
   const { handleItemPaste, handlePasteGroup, toggleRecordPinned } = useRadialPaste({
     resetState,
     resourceGroupRef,
   });
 
+  // 定时粘贴子系统（面板开合/payload 快照/任务创建）收口于 useRadialSchedule；
+  // resetState 定义在后（TDZ），经 ref 注入。
+  const resetStateRef = useRef<() => void>(() => {});
+  const { handleScheduleClick, closeSchedulePanel, schedulePanelProps } = useRadialSchedule({
+    resetStateRef,
+    menuVisible: visible,
+  });
+  // ref 同步走 effect（渲染期禁改 ref，react-hooks/refs）
+  useEffect(() => {
+    resetStateRef.current = resetState;
+  }, [resetState]);
 
   // Popup 点击：点在菜单内空白（非按钮/非交互元素）时不再收起菜单，
-  // 仅收起预览、关闭分组下拉并清除选中。菜单收起只由点击窗口外部
-  // （后端失焦回收）或再次触发快捷键完成。
+  // 仅收起预览、关闭分组下拉与定时面板并清除选中。菜单收起只由点击
+  // 窗口外部（后端失焦回收）或再次触发快捷键完成。
   const handlePopupClick = useCallback(() => {
     collapsePreview();
     closeResourceGroupMenu();
+    closeSchedulePanel();
     setSelectedItemId(null);
     selectedItemIdRef.current = null;
     setSelectedItemIds([]);
     selectedItemIdsRef.current = [];
     shiftToggleItemIdRef.current = null;
     shiftClickSelectionModeRef.current = false;
-  }, [collapsePreview, closeResourceGroupMenu]);
+  }, [collapsePreview, closeResourceGroupMenu, closeSchedulePanel]);
   useEffect(() => {
     let unlisteners: UnlistenFn[] = [];
     let disposed = false;
@@ -320,9 +332,7 @@ export default function RadialMenu() {
           const side = e.payload.previewSide === "left" ? "left" : "right";
           previewSideRef.current = side;
           setPreviewSide(side);
-          previewWidthRef.current = typeof e.payload.previewWidth === "number"
-            ? Math.max(0, Math.floor(e.payload.previewWidth))
-            : RADIAL_PREVIEW_WIDTH;
+          previewWidthRef.current = typeof e.payload.previewWidth === "number" ? Math.max(0, Math.floor(e.payload.previewWidth)) : RADIAL_PREVIEW_WIDTH;
           const pending = nativeDragRef.current;
           if (pending && !pending.nativeStarted) {
             cancelPendingNativeDrag(pending);
@@ -380,11 +390,7 @@ export default function RadialMenu() {
         }),
       ]);
       if (disposed) {
-        unShow();
-        unHide();
-        unDragStarted();
-        unDragFinished();
-        unScaleChanged();
+        [unShow, unHide, unDragStarted, unDragFinished, unScaleChanged].forEach((fn) => fn());
         return;
       }
       unlisteners = [unShow, unHide, unDragStarted, unDragFinished, unScaleChanged];
@@ -396,8 +402,7 @@ export default function RadialMenu() {
 
     // Mouse move: update hover state from cursor position (only when visible)
     const handleMouseMove = (e: MouseEvent) => {
-      if (!visibleRef.current) return;
-      updateHoverFromPoint(e.clientX, e.clientY);
+      if (visibleRef.current) updateHoverFromPoint(e.clientX, e.clientY);
     };
 
     // Keyboard: Escape to dismiss
@@ -426,19 +431,10 @@ export default function RadialMenu() {
       }
       // 系统截图会暂时抢走焦点；扩展预览仍由整个弹出窗口承载，不能因此关闭。
       // 真正移出窗口时由 onMouseLeave 收起预览，再沿用普通菜单的失焦隐藏逻辑。
-      if (
-        visibleRef.current
-        && previewRef.current
-        && !dragActiveRef.current
-        && !nativeDragRef.current
-      ) {
+      if (visibleRef.current && previewRef.current && !dragActiveRef.current && !nativeDragRef.current) {
         return;
       }
-      if (
-        visibleRef.current
-        && !dragActiveRef.current
-        && !nativeDragRef.current
-      ) {
+      if (visibleRef.current && !dragActiveRef.current && !nativeDragRef.current) {
         // 延迟自隐藏：给后端快捷键处理器留出竞态窗口（见
         // cancelPendingBlurHide 注释）。真实失焦（点击其他应用）时没有
         // 事件来取消，150ms 后照常隐藏。
@@ -929,43 +925,48 @@ export default function RadialMenu() {
                           </span>
                         )}
                       </div>
-                      {(item.previewAvailable || (!item.isResource && item.pinned !== undefined)) && (
-                        <div className="radial-menu-item-actions">
-                          {!item.isResource && item.pinned !== undefined && (
-                            <RadialItemAction
-                              className={`radial-menu-item-pin${item.pinned ? " pinned" : ""}`}
-                              data-radial-item-pin
-                              aria-pressed={item.pinned}
-                              aria-label={t(item.pinned ? "common.unfavorite" : "common.favorite")}
-                              title={t(item.pinned ? "common.unfavorite" : "common.favorite")}
-                              onClick={() => toggleRecordPinned(item.id, Boolean(item.pinned))}
-                            >
-                              {Icons.star}
-                            </RadialItemAction>
-                          )}
+                      {/* 动作区对全部条目开放：收藏钮仅剪藏条目、预览钮按
+                          previewAvailable、定时钮全量（规则 17 收口不变）。 */}
+                      <div className="radial-menu-item-actions">
+                        {!item.isResource && item.pinned !== undefined && (
                           <RadialItemAction
-                            className="radial-menu-preview-trigger"
-                            data-radial-preview-trigger
-                            aria-expanded={preview?.itemId === item.id}
-                            aria-label={t(
-                              preview?.itemId === item.id
-                                ? "radialMenu.closePreview"
-                                : "radialMenu.openPreview",
-                            )}
-                            title={t(
-                              preview?.itemId === item.id
-                                ? "radialMenu.closePreview"
-                                : "radialMenu.openPreview",
-                            )}
-                            onClick={() => {
-                              suppressClickRef.current = false;
-                              togglePreview(item);
-                            }}
+                            className={`radial-menu-item-pin${item.pinned ? " pinned" : ""}`}
+                            data-radial-item-pin
+                            aria-pressed={item.pinned}
+                            aria-label={t(item.pinned ? "common.unfavorite" : "common.favorite")}
+                            title={t(item.pinned ? "common.unfavorite" : "common.favorite")}
+                            onClick={() => toggleRecordPinned(item.id, Boolean(item.pinned))}
                           >
-                            {preview?.itemId === item.id ? Icons.collapse : Icons.expand}
+                            {Icons.star}
                           </RadialItemAction>
-                        </div>
-                      )}
+                        )}
+                        <RadialItemAction
+                          className="radial-menu-preview-trigger"
+                          data-radial-preview-trigger
+                          aria-expanded={preview?.itemId === item.id}
+                          aria-label={t(
+                            preview?.itemId === item.id
+                              ? "radialMenu.closePreview"
+                              : "radialMenu.openPreview",
+                          )}
+                          title={t(
+                            preview?.itemId === item.id
+                              ? "radialMenu.closePreview"
+                              : "radialMenu.openPreview",
+                          )}
+                          onClick={() => {
+                            suppressClickRef.current = false;
+                            togglePreview(item);
+                          }}
+                        >
+                          {preview?.itemId === item.id ? Icons.collapse : Icons.expand}
+                        </RadialItemAction>
+                        <RadialScheduleAction
+                          aria-label={t("scheduledPaste.scheduleAction")}
+                          title={t("scheduledPaste.scheduleAction")}
+                          onClick={(event) => handleScheduleClick(item, event.currentTarget.getBoundingClientRect())}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -989,6 +990,7 @@ export default function RadialMenu() {
           />
         )}
       </div>
+      {schedulePanelProps && <SchedulePanel {...schedulePanelProps} />}
       {resourceGroupMenu}
     </div>
   );

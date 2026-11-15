@@ -17,6 +17,7 @@ import {
 import { handleCanvasAiCommands } from "./mock/commandsCanvasAi";
 import { handleClipboardCommands } from "./mock/commandsClipboard";
 import { handleProjectCommands } from "./mock/commandsProject";
+import { handleScheduledCommands } from "./mock/commandsScheduled";
 
 // fail-loud 开关：URL 带 ?mockStrict=1 或 localStorage["mockStrict"]="1"
 // 时，未模拟的应用命令不再静默兜底而是直接 reject——前端验证会话当场
@@ -39,7 +40,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
   // 三个域模块依次认领（命令名互不重叠，先后无语义）；全部未认领走
   // 兜底——strict 开关直接 reject 暴露覆盖缺口，宽容模式下 plugin: 静默、
   // list_/get_ 前缀回空数组、其余提示后回 null。
-  for (const handler of [handleProjectCommands, handleClipboardCommands, handleCanvasAiCommands]) {
+  for (const handler of [handleProjectCommands, handleClipboardCommands, handleCanvasAiCommands, handleScheduledCommands]) {
     const result = handler(cmd, args);
     if (result !== MOCK_NOT_HANDLED) return result;
   }

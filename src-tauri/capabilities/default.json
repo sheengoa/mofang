@@ -18,6 +18,7 @@
     "clipboard-manager:default",
     "global-shortcut:default",
     "process:default",
-    "updater:default"
+    "updater:default",
+    "notification:default"
   ]
 }

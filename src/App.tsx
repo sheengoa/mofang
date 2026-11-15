@@ -39,6 +39,8 @@ import "./styles/canvas/shared-chrome.css";
 import "./styles/project/detail-window.css";
 import "./styles/phrases.css";
 import "./styles/settings.css";
+// 定时粘贴域（剪切板页时钟入口 + 任务管理对话框）
+import "./styles/scheduled-paste.css";
 import "./styles/canvas/shell.css";
 import "./styles/canvas/nodes.css";
 import "./styles/canvas/gen.css";

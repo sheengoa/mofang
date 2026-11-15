@@ -17,6 +17,7 @@ mod paste;
 mod radial_drag;
 mod radial_window;
 mod resource_watch;
+mod scheduler;
 mod shortcut;
 mod tray;
 #[cfg(target_os = "windows")]
@@ -162,7 +163,9 @@ pub fn run() {
 
     let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_process::init());
+        .plugin(tauri_plugin_process::init())
+        // 定时粘贴的系统通知（Windows toast / Linux dbus notification）
+        .plugin(tauri_plugin_notification::init());
 
     builder
         .plugin(
@@ -269,12 +272,16 @@ pub fn run() {
             // Diagnose paste environment (logs + notifies if tools missing)
             paste::diagnose_paste_environment();
 
-            // Periodic pruning every hour
+            // Periodic pruning every hour（剪切板保留策略 + 定时粘贴历史淘汰）
             let prune_handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
                 db::prune_old_records(&prune_handle).ok();
+                db::prune_finished_scheduled_pastes(&prune_handle).ok();
             });
+
+            // 定时粘贴调度线程：到点执行 / 提前提醒 / 错过标记（scheduler.rs）
+            scheduler::spawn(app.handle());
 
             // ── 主窗口渲染层自愈看门狗 ──
             // 透明窗口的 WebView2 合成表面一旦死亡（GPU 设备丢失、整页重载
@@ -590,6 +597,10 @@ pub fn run() {
             paste::paste_file,
             paste::paste_files,
             paste::paste_files_then_text,
+            db::list_scheduled_pastes,
+            db::create_scheduled_paste,
+            db::cancel_scheduled_paste,
+            db::delete_scheduled_paste,
             radial_drag::arm_radial_file_drag,
             radial_drag::cancel_radial_file_drag,
             radial_drag::start_radial_file_drag,
