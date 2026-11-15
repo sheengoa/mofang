@@ -315,9 +315,18 @@ if (lockUpdated === cargoLock) {
 }
 write("src-tauri/Cargo.lock", lockUpdated);
 
-// 2. CHANGELOG 草稿：上个 tag 以来的提交按类型归组。
-const lastTag = run("git describe --tags --abbrev=0");
-const subjects = run(`git log ${lastTag}..HEAD --pretty=format:%s`).split("\n").reverse();
+// 2. CHANGELOG 草稿：上个 tag 以来的提交按类型归组。首次发布（仓库无任何
+// tag）时 git describe 会 128 退出——退化为全量提交归组，草稿由发布者润色。
+let lastTag = "";
+try {
+  lastTag = run("git describe --tags --abbrev=0");
+} catch {
+  lastTag = "";
+}
+const subjects = (lastTag
+  ? run(`git log ${lastTag}..HEAD --pretty=format:%s`)
+  : run("git log --pretty=format:%s")
+).split("\n").reverse();
 const groups = { 功能: [], 修复: [], 重构: [], 工程: [], 文档: [], 其他: [] };
 for (const subject of subjects) {
   const match = subject.match(/^(功能|修复|重构|工程|文档)：(.*)$/);
