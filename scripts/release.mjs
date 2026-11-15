@@ -361,7 +361,7 @@ writeFileSync(
 );
 
 // 3. 提交 + 打 tag。
-run(`git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock ../CHANGELOG.md`);
+run(`git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock CHANGELOG.md`);
 run(`git commit -m "工程：发布 ${version}，统一四处版本号"`);
 run(`git tag v${version}`);
 console.log(`已同步四处版本号并生成 CHANGELOG 草稿（自 ${lastTag}，${sectionLines.filter((l) => l).length - 3} 条），提交并打标签 v${version}。`);

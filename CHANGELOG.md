@@ -8,6 +8,15 @@
 
 <!-- 新版本插入位置 -->
 
+## [0.1.0] - 2026-11-15
+
+### 工程
+- release.mjs 兼容首次发布——仓库无任何 tag 时 CHANGELOG 草稿退化为全量提交归组（git describe 128 退出不再中断发布流程）
+
+### 其他
+- 初始提交：墨坊 MoFang——PC 端内容创作工作台（Windows / Linux）
+
+
 ## [0.3.28] - 2026-11-14
 
 本版本主体为主窗口卡片化重塑（原型两轮定案）：剪切板与快捷输入两页从通知行列表整体升级为资源库同款卡片形态——V2 混合形态（纯文本/链接紧凑条正文直排 1-5 行自适应无大框、媒体 160px 矮横幅保留视觉锚点、真瀑布流列内紧贴无行洞、三页统一轻阴影立体感、搜索高亮与骨架屏同源）；点击卡片打开资源库同款详情视图（hideResourceOps 复用：隐藏标题块/备注/版本历史等资源特有件、返回按钮主窗口语境），正文编辑完全复用资源库「双击进编辑态、页内保存」交互无弹窗（剪切板走 update_clipboard_record_content、快捷输入走 updatePhrase 注入通道，文件类记录只读），粘贴职责完全归径向菜单（store 直连不受影响）；共享基建三件套 cardGrid/useCardColumns/CardVisual 三页同构；拖拽链整体迁 DOM 序域（rectSorting+交错逆变换 restoreInterleavedOrder 提交还原逻辑序）。三连审查修复三真问题：排序把手 Space/Enter 冒泡误开详情且键盘拖拽无法启动、瀑布流碰撞检测失效（默认 rectIntersection 对互不重叠网格无解→closestCenter+sortableKeyboardCoordinates 官方网格配方）、窄窗列数下限 2→1（minWidth 480 下 190px 双列文字破碎，同步救活被内联样式压死的 <560px 单列响应式）；另补截断渐隐 useIsClamped 接线（CSS 类有了组件没人设置的半成品）、链接紧凑条 is-link 样式、EditRecordDialog 死文件与过期注释清理；拖拽提交逆变换补 11 例单测含「还原序重新分列展平=拖后 DOM 序」往返不变量。同版含保存节点面板分组树四入口就地新建分组（行悬停＋/搜索命中＋/空态一键建/树底顶级新建，建完自动选中链路展开）。
