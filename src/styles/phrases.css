@@ -1,0 +1,388 @@
+/* === Phrase Page === */
+.phrase-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  position: relative;
+}
+
+.phrase-groups {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+/* 槽容器本体（底色/内衬/圆角/间距）由 components.css 的分段槽共享规则承担 */
+.groups-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.groups-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 分组 chip：分段槽内条目——透明底灰字，选中浮起白卡；颜色全部走主题变量。 */
+.group-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.group-chip:hover {
+  color: var(--text-primary);
+}
+
+.group-chip.active {
+  background: var(--seg-item-active-bg);
+  color: var(--text-primary);
+  box-shadow: var(--seg-item-active-shadow);
+}
+
+/* 拖拽虚影：portal 到 body 不在槽内，白卡底之外再叠一层更重的投影。 */
+.group-chip.drag-overlay-chip {
+  box-shadow: var(--seg-item-active-shadow), 0 6px 18px rgba(0, 0, 0, 0.22);
+  cursor: grabbing;
+}
+
+.group-add-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.group-add-btn:hover {
+  background: var(--chip-bg);
+  color: var(--text-primary);
+}
+
+.group-add-btn:active {
+  transform: scale(0.95);
+}
+
+.group-add-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dialog-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.dialog-title-row .dialog-title {
+  min-width: 0;
+  margin: 0;
+  text-align: left;
+}
+
+.group-manage-add-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.phrase-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.phrase-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.phrase-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.phrase-list::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.12);
+  border-radius: 2px;
+}
+
+[data-theme="dark"] .phrase-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+
+/* Phrase Card（卡片骨架与预览来自 components.css 三页共用 resource-card 族，
+   此处只放快捷输入特有件：分组标签与排序把手。） */
+
+/* 「全部」视图卡片 meta 的所属分组标签（与资源卡分组标签同形态）。 */
+.phrase-card-group-tag {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--text-xs) * var(--card-scale, 1));
+  color: var(--text-secondary);
+  background: var(--chip-hover-bg);
+  border-radius: 6px;
+  padding: 0 6px;
+}
+
+/* 排序拖拽把手：meta 行尾随图标（dnd-kit 激活器，点击不触发查看弹窗）。 */
+.phrase-card .drag-handle {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* 主按钮（新建/选择）：浮起白卡——与分段槽选中态同语言。
+   高度 32px 与分段槽对齐。 */
+.phrase-add-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  font-family: var(--font);
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  box-shadow: var(--btn-card-shadow);
+  white-space: nowrap;
+}
+
+.phrase-add-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.phrase-add-btn:hover {
+  box-shadow: var(--btn-card-shadow-hover);
+}
+
+.phrase-add-btn:active {
+  transform: scale(0.97);
+}
+
+/* 统一快捷输入框：文件信息行与拖拽高亮 */
+.quick-input-file-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  margin-bottom: 10px;
+}
+
+.quick-input-file-row .quick-input-file-hint,
+.quick-input-file-row .quick-input-file-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.quick-input-file-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.quick-input-file-remove {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quick-input-file-remove:hover {
+  background: var(--card-inner-bg);
+  color: var(--text-primary);
+}
+
+.dialog-textarea.is-dragover {
+  border-color: var(--primary, #0a84ff);
+  box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.2);
+}
+
+.quick-input-file-name,
+.quick-input-file-size {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-input-file-name {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.quick-input-file-size {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* 图像文件预设：选择框内的预览图与粘贴行为提示 */
+.quick-input-file-preview {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--separator);
+  flex-shrink: 0;
+}
+
+.quick-input-file-hint {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* 对话框内独立成行的提示（如图像粘贴行为说明） */
+.dialog-content > .quick-input-file-hint {
+  display: block;
+  margin-bottom: 10px;
+}
+
+/* Group management dialog */
+.phrase-group-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* 高度随视口伸缩，与资源侧管理分组列表保持同一公式。 */
+  max-height: min(clamp(280px, 58vh, 560px), calc(100vh - 220px));
+  overflow-y: auto;
+  margin-bottom: 4px;
+}
+
+.phrase-group-manage-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.phrase-group-manage-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.phrase-group-manage-list::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 2px;
+}
+
+[data-theme="dark"] .phrase-group-manage-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.phrase-group-manage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--separator);
+}
+
+.phrase-group-manage-name {
+  flex: 1;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phrase-group-manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+
+.phrase-group-manage-row .dialog-input {
+  flex: 1;
+  margin-bottom: 0;
+  height: 30px;
+  font-size: var(--text-sm);
+}
+
+/* ── Group Chip Drag ──────────────────────────────────── */
+.group-chip.is-dragging {
+  opacity: 0.5;
+  z-index: 999;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transform: scale(0.95);
+}
+
+[data-theme="dark"] .group-chip.is-dragging {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+/* 短语占位符提示行：token 以代码片样式呈现，点击可插入。 */
+.phrase-placeholder-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 2px 2px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.phrase-placeholder-hint code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--chip-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+
+.phrase-placeholder-hint code:hover {
+  background: var(--chip-hover-bg);
+}

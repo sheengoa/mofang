@@ -1,0 +1,81 @@
+[package]
+name = "mofang"
+version = "0.3.28"
+description = "MoFang (墨坊) - PC creation workbench: clipboard, quick input, resource library, and AI storyboard canvas"
+authors = ["MoFang (墨坊) Contributors"]
+license = "MIT"
+repository = "https://github.com/sheengoa/mofang"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6.1", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.11.1", features = ["tray-icon"] }
+tauri-plugin-log = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+rusqlite = { version = "0.31", features = ["bundled"] }
+# 仅用 spawn_blocking（rt）与 oneshot（sync），运行时由 tauri 自带。
+tokio = { version = "1", features = ["rt", "sync", "macros"] }
+# 画布 AI 生图：HTTP 全转发（rustls 免系统依赖）；multipart 供 /images/edits 参考图上传；socks 供渠道代理 socks5://（实现已在 hyper-util client-proxy，flag 只是接线）
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "socks"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+enigo = "0.3"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+tauri-plugin-process = "2.3.1"
+# 自动更新器：休眠注册（前端未接入更新检查即零行为），签名密钥接入后
+# 由 build.yml 启用更新产物生成；配置见 tauri.conf.json plugins.updater
+tauri-plugin-updater = "2"
+dirs = "5"
+arboard = { version = "3", features = ["image-data"] }
+# 单实例守卫全平台启用（Linux 经 zbus 纯 Rust 实现，无系统库依赖）
+tauri-plugin-single-instance = "2"
+drag = "2.1.1"
+# 资源库目录监听：外部增删改文件后实时通知前端刷新
+notify = "8"
+# 数据备份导出/导入：整库打包为 zip（deflate 压缩即可，无需加密等特性）
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+trash = "5.2"
+
+[dev-dependencies]
+tauri = { version = "2.11.1", features = ["test"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.55"
+# 径向菜单自研 OLE 文件拖出（shell 数据对象 + IDropSource + DoDragDrop）
+windows = { version = "0.52", features = [
+  "implement",
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"

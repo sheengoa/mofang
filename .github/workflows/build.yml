@@ -1,0 +1,225 @@
+name: Build
+
+# 手动触发用于验证编译打包；推送 v* 标签时先跑质量门禁（Linux：lint /
+# 前端测试 / 类型检查 / Rust 测试；Windows：Rust 编译检查与 lib 测试，
+# Windows 专属代码与分隔符敏感用例只在 Windows 上暴露），全部通过后才
+# 构建并发布 GitHub Release。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 发布前的最后防线：与 ci.yml 同一套验证。未通过不产出任何构建产物。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # 秒级防呆：tag 与 package.json 版本不一致（tag 打错 commit / 版本没
+      # 同步）在这里几秒拦下，不再等装完系统依赖才在别处失败。
+      # workflow_dispatch 无 tag，跳过。
+      - name: 校验 tag 与 package.json 版本一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::tag v${TAG_VERSION} 与 package.json 版本 ${PKG_VERSION} 不一致，请在发布提交上打 tag（pnpm release 已自动校验）"
+            exit 1
+          fi
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 编译产物
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: 安装 Linux 系统依赖（Tauri/Rust 测试需要）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libxdo-dev
+
+      - name: 安装前端依赖
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      - name: Lint
+        run: pnpm lint
+        working-directory: .
+
+      - name: 类型检查
+        run: pnpm typecheck
+        working-directory: .
+
+      - name: 前端测试（含架构守卫）
+        run: pnpm test
+        working-directory: .
+
+      - name: Rust 测试
+        run: cargo test
+        working-directory: src-tauri
+
+  # Windows 侧门禁：与 ci.yml 的 windows job 同一套验证。gate 只跑 Linux，
+  # 而 Windows 专属代码（OLE 拖出、低级键盘钩子、注册表自启动）与分隔符
+  # 敏感用例的失败过去要等日常 CI 才暴露——打 tag 当天必须同水平把关。
+  gate-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 编译产物
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Rust 编译检查
+        run: cargo check
+        working-directory: src-tauri
+
+      # lib 测试进程需要嵌入 Common-Controls v6 manifest 才能启动，
+      # test.cmd 经 RUSTFLAGS 注入（本仓库 Windows 跑测试的既定方式）。
+      - name: Rust lib 测试
+        shell: cmd
+        run: test.cmd
+        working-directory: src-tauri
+
+  build:
+    needs: [gate, gate-windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: 安装 Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust 构建缓存
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: 安装 Linux 系统依赖
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          # runner 自带的 Google Chrome apt 源元数据时常不一致，会卡死
+          # apt-get update（Hash Sum mismatch）；构建不需要 Chrome，先移除
+          # （22.04 镜像为 .list，24.04 为 deb822 的 .sources）。
+          sudo rm -f /etc/apt/sources.list.d/google-chrome.list
+          sudo rm -f /etc/apt/sources.list.d/google-chrome.sources
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+
+      - name: 安装前端依赖
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      # 配置了 TAURI_SIGNING_PRIVATE_KEY 才启用更新产物生成（.sig + latest.json）；
+      # 未配置时保持普通构建，本地 pnpm tauri build 也不受影响（开关只在 CI 传入）。
+      - name: 检测更新签名密钥
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "TAURI_UPDATER_ARGS=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_ENV"
+          else
+            echo "::notice::未配置 TAURI_SIGNING_PRIVATE_KEY，本次构建不生成更新产物"
+          fi
+
+      # 抽帧引擎（视频首帧/尾帧、视频工具）按「资源目录 → PATH」解析
+      # ffmpeg（canvas_media.rs），打包产物必须自带，否则成品里该功能
+      # 报「未找到 ffmpeg」。二进制不进 git（resources/ffmpeg/README.txt），
+      # 由 CI 在构建前放置：Windows 用 BtbN LGPL 构建（免 GPL 传染、
+      # latest 标签恒可用），Linux 用 runner 的 apt 版。
+      - name: 放置 ffmpeg（抽帧引擎，Windows）
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $exe) { throw "下载的压缩包中未找到 ffmpeg.exe" }
+          Copy-Item $exe.FullName "src-tauri\resources\ffmpeg\ffmpeg.exe"
+          (Get-Item "src-tauri\resources\ffmpeg\ffmpeg.exe").Length
+
+      - name: 放置 ffmpeg（抽帧引擎，Linux）
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          cp "$(command -v ffmpeg)" src-tauri/resources/ffmpeg/ffmpeg
+          ls -la src-tauri/resources/ffmpeg/
+
+      - name: 构建并发布
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 密钥未配置时为空串：此时更新产物未启用，签名路径不会执行
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: .
+          args: ${{ env.TAURI_UPDATER_ARGS }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: 墨坊 MoFang ${{ github.ref_name }}
+          releaseBody: "双平台构建：Linux（deb / AppImage）与 Windows（exe / msi）。"
+          releaseDraft: false
+          prerelease: false
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/**/*.deb
+            src-tauri/target/release/bundle/**/*.AppImage
+            src-tauri/target/release/bundle/**/*.exe
+            src-tauri/target/release/bundle/**/*.msi

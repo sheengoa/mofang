@@ -1,0 +1,223 @@
+/* === Design Tokens === */
+:root {
+  --bg-primary: #F2F2F7;
+  --window-bg: #F2F2F7;
+  --window-radius: 18px;
+  /* 窗口四周的透明阴影边距与外阴影：透明窗口的 CSS 阴影会被窗口边界裁剪，
+     因此各窗口实际尺寸比可见面板大一圈（与 src-tauri 的 WINDOW_SHADOW_MARGIN
+     保持一致，改动时必须同步）。三个窗口统一使用。 */
+  --window-shadow-margin: 20px;
+  --window-shadow: 0 4px 20px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F2F2F7;
+  --text-primary: #1C1C1E;
+  --text-secondary: #8E8E93;
+  --text-tertiary: #C7C7CC;
+  --separator: rgba(0, 0, 0, 0.08);
+  --accent: #007AFF;
+  --accent-bg: rgba(0, 122, 255, 0.1);
+  /* accent 衍生透明度梯度（与 --accent 同色，亮暗主题通用），集中定义
+     避免各文件散落硬编码 */
+  --accent-bg-strong: rgba(0, 122, 255, 0.2);
+  --accent-glow: rgba(0, 122, 255, 0.3);
+  --accent-border-soft: rgba(0, 122, 255, 0.38);
+  --accent-border: rgba(0, 122, 255, 0.45);
+  --accent-border-strong: rgba(0, 122, 255, 0.55);
+  --danger: #FF3B30;
+  /* 语义色：成功/警告（iOS 系统色，亮暗同值）。控件统一基准使用，
+     禁止在控件样式里硬编码这些 hex。 */
+  --success: #34C759;
+  --success-bg: rgba(52, 199, 89, 0.14);
+  --warning: #FF9500;
+  --warning-bg: rgba(255, 149, 0, 0.08);
+  --warning-border: rgba(255, 149, 0, 0.2);
+  --shadow: 0 1px 3px rgba(0,0,0,0.08);
+  --glass-bg: rgba(242, 242, 247, 0.85);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --tab-height: 56px;
+  --header-height: 44px;
+
+  /* Typography */
+  --font: "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Noto Sans Mono", "Cascadia Code", "Fira Code", "SF Mono", "Menlo", "Consolas", monospace;
+  --font-brand: "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --text-xs: 10.5px;
+  --text-sm: 12px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --weight-light: 300;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --sidebar-bg: #F2F2F7;
+  --sidebar-border: rgba(0, 0, 0, 0.06);
+  --panel-bg: rgba(255, 255, 255, 1);
+  --panel-header-bg: rgba(255, 255, 255, 0.5);
+  --nav-item-color: rgba(60, 60, 67, 0.5);
+  --nav-item-hover-bg: rgba(0, 0, 0, 0.04);
+  --nav-item-hover-color: rgba(60, 60, 67, 0.85);
+  --nav-item-active-bg: rgba(0, 0, 0, 0.06);
+  --nav-item-active-color: rgba(60, 60, 67, 0.9);
+  --tool-btn-bg: rgba(0, 0, 0, 0.06);
+  --tool-btn-color: rgba(60, 60, 67, 0.7);
+  --tool-btn-hover-bg: rgba(0, 0, 0, 0.1);
+  --tool-btn-hover-color: rgba(60, 60, 67, 0.9);
+  --tool-btn-active-bg: rgba(0, 0, 0, 0.08);
+  --tool-btn-active-color: rgba(60, 60, 67, 0.9);
+  --card-bg: rgba(255, 255, 255, 0.7);
+  --card-border: rgba(0, 0, 0, 0.04);
+  --card-hover-bg: rgba(255, 255, 255, 0.9);
+  --input-bg: rgba(0, 0, 0, 0.04);
+  --input-focus-bg: rgba(0, 0, 0, 0.02);
+  --chip-bg: rgba(0, 0, 0, 0.05);
+  --chip-hover-bg: rgba(0, 0, 0, 0.08);
+  --card-outer-bg: rgba(0, 0, 0, 0.06);
+  --card-inner-bg: rgba(255, 255, 255, 0.78);
+  --card-glow: rgba(0, 122, 255, 0.15);
+
+  /* 分段槽（iOS 分段控件语言）：chip 行统一为浅灰槽 + 选中白卡浮起。
+     视图切换（project-switch）与资源/剪切板/快捷输入/径向菜单的分组、
+     类型筛选 chip 行共用，改动时亮暗两套必须同步。 */
+  --seg-track-bg: #F2F2F2;
+  --seg-item-active-bg: #FFFFFF;
+  --seg-item-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.02);
+
+  /* 浮起白卡按钮：新建/保存等主操作。黑底主按钮废除后的主按钮语言，
+     与分段槽选中态同源；亮暗两套必须同步。 */
+  --btn-card-bg: #FFFFFF;
+  --btn-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 2px 10px rgba(0, 0, 0, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --btn-card-shadow-hover: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="dark"] {
+  --bg-primary: #000000;
+  --window-bg: #1E1E1E;
+  --window-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.45);
+  --bg-card: rgba(255, 255, 255, 0.06);
+  --bg-card-hover: rgba(255, 255, 255, 0.1);
+  --text-primary: #FFFFFF;
+  --text-secondary: #A1A1A6;
+  --text-tertiary: #48484A;
+  --separator: rgba(255, 255, 255, 0.08);
+  --shadow: 0 1px 3px rgba(0,0,0,0.3);
+  --glass-bg: rgba(0, 0, 0, 0.5);
+  --sidebar-bg: #1E1E1E;
+  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --panel-bg: rgba(30, 30, 30, 1);
+  --panel-header-bg: transparent;
+  --nav-item-color: rgba(255, 255, 255, 0.4);
+  --nav-item-hover-bg: rgba(255, 255, 255, 0.06);
+  --nav-item-hover-color: rgba(255, 255, 255, 0.8);
+  --nav-item-active-bg: rgba(255, 255, 255, 0.1);
+  --nav-item-active-color: rgba(255, 255, 255, 0.9);
+  --tool-btn-bg: rgba(255, 255, 255, 0.08);
+  --tool-btn-color: rgba(255, 255, 255, 0.6);
+  --tool-btn-hover-bg: rgba(255, 255, 255, 0.14);
+  --tool-btn-hover-color: rgba(255, 255, 255, 0.9);
+  --tool-btn-active-bg: rgba(255, 255, 255, 0.12);
+  --tool-btn-active-color: rgba(255, 255, 255, 0.9);
+  --card-bg: rgba(255, 255, 255, 0.05);
+  --card-border: rgba(255, 255, 255, 0.06);
+  --card-hover-bg: rgba(255, 255, 255, 0.1);
+  --input-bg: rgba(255, 255, 255, 0.06);
+  --input-focus-bg: rgba(255, 255, 255, 0.04);
+  --chip-bg: rgba(255, 255, 255, 0.08);
+  --chip-hover-bg: rgba(255, 255, 255, 0.12);
+  --card-outer-bg: rgba(255, 255, 255, 0.04);
+  --card-inner-bg: rgba(255, 255, 255, 0.05);
+  --card-glow: rgba(255, 255, 255, 0.15);
+  --warning-bg: rgba(255, 149, 0, 0.1);
+  --warning-border: rgba(255, 149, 0, 0.25);
+  --seg-track-bg: rgba(255, 255, 255, 0.07);
+  --seg-item-active-bg: rgba(255, 255, 255, 0.14);
+  --seg-item-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.30);
+  --btn-card-bg: rgba(255, 255, 255, 0.14);
+  --btn-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  --btn-card-shadow-hover: 0 4px 16px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+}
+
+[data-theme="dark"] html,
+[data-theme="dark"] body,
+[data-theme="dark"] #root {
+  background: transparent;
+}
+
+*::-webkit-scrollbar:horizontal {
+  display: none;
+  height: 0;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pageEnter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+/* 「最多使用」模式的次数徽标：剪切板 / 资源 / 快捷输入卡片与径向菜单共用。 */
+.usage-count-badge {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: #9a6b1f;
+  background: rgba(234, 179, 8, 0.16);
+  border-radius: 6px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .usage-count-badge {
+  color: rgba(253, 224, 132, 0.95);
+  background: rgba(234, 179, 8, 0.14);
+}

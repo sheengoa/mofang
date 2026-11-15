@@ -1,0 +1,410 @@
+/* === Layout === */
+.app-container {
+  height: calc(100vh - 2 * var(--window-shadow-margin));
+  margin: var(--window-shadow-margin);
+  box-shadow: var(--window-shadow);
+  display: flex;
+  flex-direction: row;
+  background: var(--window-bg);
+  border-radius: var(--window-radius);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  border: none;
+  outline: none;
+}
+
+/* --- Sidebar --- */
+.sidebar {
+  /* 高度跟随 .app-container（100vh 减去上下阴影边距），写 100vh 会被
+     容器的 overflow:hidden 裁掉底部 40px，footer 最后一个按钮显示不全。 */
+  height: 100%;
+  max-width: 130px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--panel-bg);
+  border-right: 0.5px solid var(--sidebar-border);
+  user-select: none;
+}
+
+.sidebar-resize-handle {
+  position: absolute;
+  right: -6px;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  cursor: col-resize;
+  z-index: 10;
+}
+
+.sidebar-resize-handle::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  border-radius: 1px;
+  transition: background 0.2s ease;
+}
+
+.sidebar-resize-handle:hover::after {
+  background: rgba(51, 51, 51, 0.12);
+}
+
+[data-theme="dark"] .sidebar-resize-handle:hover::after {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.sidebar.collapsed .sidebar-header {
+  justify-content: center;
+  padding: 14px 0 6px;
+  gap: 0;
+}
+
+/* --- Sidebar Header --- */
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 6px 18px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+/* logo 尺度与导航图标体系协调：40px 深色圆块在 72px 折叠侧栏里占比过半、
+   压过下方 20px 级的线性导航图标，缩到 28px 让品牌区退为轻量锚点。 */
+.sidebar-logo {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+/* logo 随主题换装：暗/亮两版各渲染一枚，按 data-theme 择一显示。
+   （favicon 同理，href 在 applyThemeAttribute 里直换——见 utils/theme.ts） */
+.sidebar-logo-light {
+  display: none;
+}
+
+[data-theme="light"] .sidebar-logo-dark {
+  display: none;
+}
+
+[data-theme="light"] .sidebar-logo-light {
+  display: block;
+}
+
+.sidebar-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  line-height: 1.15;
+  overflow: hidden;
+  max-width: 80px;
+  transition: opacity 0.2s ease, max-width 0.2s ease;
+}
+
+.sidebar-brand-line {
+  font-size: 11px;
+  font-weight: 300;
+  font-family: var(--font-brand);
+  color: var(--text-primary);
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 0.65;
+}
+
+.sidebar.collapsed .sidebar-brand {
+  opacity: 0;
+  max-width: 0;
+  overflow: hidden;
+}
+
+/* --- Sidebar Nav --- */
+/* 分段控件容器：浅灰圆角底，激活项为其中浮起的白色卡片（设计稿样式）。
+   居中用左右对称 margin，不依赖百分比宽度 + align-self 的取整。 */
+.sidebar-nav {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: stretch;
+  margin: 16px 8px 0;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--seg-track-bg);
+  gap: 4px;
+}
+
+.sidebar-nav-item {
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0;
+  border-radius: 12px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.sidebar-nav-item:hover {
+  color: var(--text-primary);
+}
+
+.sidebar-nav-item:active {
+  transform: scale(0.95);
+}
+
+/* 激活态：容器内浮起的白色卡片 */
+.sidebar-nav-item.active {
+  background: var(--seg-item-active-bg);
+  color: var(--text-primary);
+  box-shadow: var(--seg-item-active-shadow);
+}
+
+.sidebar-nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sidebar-nav-icon svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.8;
+}
+
+/* 展开态（拖宽 >80px）：容器与白卡整行延展 + 文字标签 */
+.sidebar:not(.collapsed) .sidebar-nav {
+  margin: 16px 12px 0;
+}
+
+.sidebar-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100px;
+  transition: opacity 0.2s ease, max-width 0.2s ease;
+}
+
+.sidebar.collapsed .sidebar-nav-label {
+  opacity: 0;
+  max-width: 0;
+  overflow: hidden;
+}
+
+/* 折叠态：零宽标签 + gap 会把图标推离按钮中心半个 gap，置 0 校正 */
+.sidebar.collapsed .sidebar-nav-item,
+.sidebar.collapsed .sidebar-footer-item {
+  gap: 0;
+}
+
+[data-theme="dark"] .sidebar-nav-item {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+[data-theme="dark"] .sidebar-nav-item:hover {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* --- Sidebar Footer --- */
+/* 与导航同款分段容器：浅灰圆角底 + 激活白卡，固定吸附底部 */
+.sidebar-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: stretch;
+  margin: 12px 8px 20px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--seg-track-bg);
+  gap: 4px;
+  margin-top: auto;
+}
+
+.sidebar-footer-item {
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0;
+  border-radius: 12px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.sidebar-footer-item:hover {
+  color: var(--text-primary);
+}
+
+.sidebar-footer-item:active {
+  transform: scale(0.95);
+}
+
+.sidebar-footer-item.active {
+  background: var(--seg-item-active-bg);
+  color: var(--text-primary);
+  box-shadow: var(--seg-item-active-shadow);
+}
+
+.sidebar-footer-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sidebar-footer-icon svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.8;
+}
+
+/* 展开态：容器与白卡整行延展 + 文字标签，与导航一致 */
+.sidebar:not(.collapsed) .sidebar-footer {
+  margin: 12px 12px 20px;
+}
+
+.sidebar-footer-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100px;
+  transition: opacity 0.2s ease, max-width 0.2s ease;
+}
+
+.sidebar.collapsed .sidebar-footer-label {
+  opacity: 0;
+  max-width: 0;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .sidebar-footer-item {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+[data-theme="dark"] .sidebar-footer-item:hover {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* --- Panel Area --- */
+.panel-area {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel-bg);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .panel-area {
+  background: var(--panel-bg);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .panel-area .panel-window-title {
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .panel-area .section-label {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+
+@keyframes windowScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.8) translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* === Panel Window (inline panel content) === */
+.panel-window-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 0.5px solid var(--separator);
+  background: transparent;
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+[data-theme="dark"] .panel-window-header {
+  border-bottom-color: var(--separator);
+}
+
+.panel-window-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  margin: 0;
+  letter-spacing: -0.3px;
+}
+
+.panel-window-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 16px;
+  animation: pageEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.panel-window-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.panel-window-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.panel-window-body::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 2px;
+}
+
+[data-theme="dark"] .panel-window-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.panel-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}

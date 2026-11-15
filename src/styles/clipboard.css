@@ -1,0 +1,1087 @@
+/* === Clipboard Page === */
+.clipboard-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  overflow: hidden;
+}
+
+.clipboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  flex: 1;
+  padding-bottom: 8px;
+}
+
+.clipboard-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.clipboard-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.clipboard-list::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.12);
+  border-radius: 2px;
+}
+
+[data-theme="dark"] .clipboard-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* 列表底部「显示更多」次级按钮：与工具栏控件同一灰色源。 */
+.clipboard-load-more {
+  align-self: center;
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
+  box-shadow: var(--btn-card-shadow);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+
+.clipboard-load-more:hover {
+  box-shadow: var(--btn-card-shadow-hover);
+}
+
+.clipboard-load-more:active {
+  transform: scale(0.96);
+}
+
+/* Clipboard Card（卡片骨架与预览来自 components.css 三页共用 resource-card 族，
+   此处只放剪切板特有件）。type-xxx 的类型色保留：收藏星沿用类型色。 */
+.clipboard-card.type-text {
+  --color: #007AFF;
+}
+
+.clipboard-card.type-image {
+  --color: #34C759;
+}
+
+.clipboard-card.type-link {
+  --color: #FF9500;
+}
+
+.clipboard-card.type-file {
+  --color: #AF52DE;
+}
+
+.clipboard-card.has-api-key {
+  --color: #FF3B30;
+}
+
+/* 收藏标识角标：标题行星星（操作在菜单，角标只读）。 */
+.clipboard-card-pinned {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--color);
+}
+
+.clipboard-card-pinned svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* API Key 标注面板：卡片内嵌在标题行下方，点击面板不触发查看弹窗。 */
+.clipboard-card-label-panel {
+  position: relative;
+  z-index: 1;
+}
+
+.clipboard-categories {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  padding: 2px 0;
+}
+
+/* 槽容器本体（底色/内衬/圆角/间距）由 components.css 的分段槽共享规则承担 */
+.clipboard-categories-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.clipboard-categories-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.clipboard-categories-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 类型筛选 chip：分段槽内条目——透明底灰字，选中浮起白卡；颜色全部走
+   主题变量。危险操作红系变体见上。 */
+.category-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.category-chip:hover {
+  color: var(--text-primary);
+}
+
+.category-chip.active {
+  background: var(--seg-item-active-bg);
+  color: var(--text-primary);
+  box-shadow: var(--seg-item-active-shadow);
+}
+
+/* === API Key Badge === */
+.api-key-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  margin-right: 4px;
+  border-radius: 4.5px;
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  background: var(--chip-bg);
+}
+
+.api-key-badge:hover {
+  background: var(--chip-hover-bg);
+}
+
+[data-theme="dark"] .api-key-badge {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="dark"] .api-key-badge:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* === Inline Label Panel === */
+.api-key-label-panel {
+  margin: 0 0.75rem 0.5rem;
+  padding: 10px 12px;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--separator);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: cardEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-theme="dark"] .api-key-label-panel {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.label-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.label-panel-field-name {
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+  width: 28px;
+  flex-shrink: 0;
+}
+
+.label-panel-input {
+  flex: 1;
+  height: 28px !important;
+  margin-bottom: 0 !important;
+  font-size: 12px !important;
+}
+
+.label-panel-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.label-panel-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.label-panel-actions .dialog-btn {
+  padding: 5px 14px;
+  font-size: 12px;
+}
+
+/* 对话框 chip 形按钮：secondary=软灰无边框、primary=浮起白卡，
+   与工具栏次级/主按钮同语言。 */
+.label-panel-chip-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  min-height: 30px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 0;
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.label-panel-chip-btn.secondary {
+  background: var(--chip-bg);
+  color: var(--text-primary);
+}
+
+.label-panel-chip-btn.secondary:hover {
+  background: var(--chip-hover-bg);
+}
+
+.label-panel-chip-btn.primary {
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
+  box-shadow: var(--btn-card-shadow);
+}
+
+.label-panel-chip-btn.primary:hover {
+  box-shadow: var(--btn-card-shadow-hover);
+}
+
+.label-panel-chip-btn.primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.label-panel-chip-btn:active {
+  transform: scale(0.95);
+}
+
+/* === Context Menu === */
+.clipboard-ctx-menu {
+  position: fixed;
+  z-index: 9000;
+  min-width: 160px;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  padding: 3px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  animation: ios-select-in 0.15s ease-out;
+}
+
+[data-theme="dark"] .clipboard-ctx-menu {
+  background: #2C2C2E;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+}
+
+.ctx-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 7px;
+  transition: background 0.12s;
+  text-align: left;
+}
+
+.ctx-menu-item:hover {
+  background: var(--chip-bg);
+}
+
+/* 禁用项（如缺失文件的「复制」）：无悬停反馈，悬停原因看 title。 */
+.ctx-menu-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.ctx-menu-item:disabled:hover {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctx-menu-item {
+    transition: none;
+  }
+}
+
+.ctx-menu-item.danger {
+  color: #ff3b30;
+}
+
+.ctx-menu-item.danger:hover {
+  background: rgba(255, 59, 48, 0.08);
+}
+
+[data-theme="dark"] .ctx-menu-item.danger:hover {
+  background: rgba(255, 59, 48, 0.12);
+}
+
+.ctx-menu-sep {
+  height: 1px;
+  background: var(--separator);
+  margin: 3px 0;
+}
+
+/* === Toast === */
+.api-toast-container {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 8000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+/* 快捷键注册失败提示与 API Key 提示同用一套 toast 样式，向上错开避免同现时叠放 */
+.shortcut-toast-container {
+  bottom: 78px;
+}
+
+.api-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12), 0 0.5px 0 rgba(255,255,255,0.5) inset;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  min-width: 220px;
+  max-width: 280px;
+  animation: toastIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  pointer-events: all;
+}
+
+[data-theme="dark"] .api-toast {
+  background: rgba(44, 44, 46, 0.95);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0.5px 0 rgba(255,255,255,0.06) inset;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.api-toast-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #f59e0b;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+[data-theme="dark"] .api-toast-icon {
+  background: rgba(251, 191, 36, 0.15);
+  color: #fbbf24;
+}
+
+.api-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.api-toast-title {
+  font-size: 13px;
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.api-toast-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.api-toast-close {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s;
+  margin-top: 1px;
+}
+
+.api-toast-close:hover {
+  background: var(--chip-bg);
+  color: var(--text-primary);
+}
+
+/* ── Drag Handle ──────────────────────────────────────── */
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  cursor: grab;
+  color: var(--text-tertiary);
+  user-select: none;
+  border-radius: 4px;
+  touch-action: none;
+}
+
+.drag-handle:hover {
+  color: var(--text-primary);
+  background: var(--chip-hover-bg);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.drag-handle svg {
+  width: 12px;
+  height: 12px;
+}
+
+
+.drag-overlay-chip {
+  cursor: grabbing;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  transform: scale(1.04);
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .drag-overlay-chip {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* ── Dragging State ──────────────────────────────────── */
+.phrase-card.is-dragging {
+  opacity: 0.35;
+  z-index: 999;
+}
+/* ── Confirm Dialog Message ───────────────────────── */
+.dialog-message {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0 0 14px 0;
+  text-align: center;
+  white-space: pre-line;
+}
+
+/* 确认框次级说明：特别小的小字（稍微能看到即可），承载长串细节。
+   pre-line 支持存储迁移等多行说明（\n 换行、普通空格折叠）。 */
+.dialog-hint {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  opacity: 0.8;
+  line-height: 1.5;
+  margin: -9px 0 14px 0;
+  text-align: center;
+  white-space: pre-line;
+}
+
+/* === Clipboard Create Dialog (standalone window) === */
+.clipboard-create-dialog {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 2 * var(--window-shadow-margin));
+  height: calc(100vh - 2 * var(--window-shadow-margin));
+  margin: var(--window-shadow-margin);
+  padding: 16px 18px;
+  box-sizing: border-box;
+  background: var(--panel-bg);
+  border-radius: var(--window-radius);
+  overflow: hidden;
+  isolation: isolate;
+  /* 作为尺寸容器，供底部动作条在窄窗口下切换紧凑排布 */
+  container-type: inline-size;
+  box-shadow: var(--window-shadow);
+  position: relative;
+}
+
+.clipboard-create-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.clipboard-create-title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+/* 关闭键共用 components.css 的 .window-close-btn 幽灵钮规则 */
+
+/* 资源页签的名称行：可选自定义命名，留空走后端按内容自动命名 */
+.clipboard-create-resource-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex: 0 0 auto;
+}
+
+.clipboard-create-resource-name-label {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.clipboard-create-resource-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.clipboard-create-resource-name-input:focus {
+  border-color: var(--accent);
+}
+
+.clipboard-create-editor-wrap {
+  flex: 1 1 auto;
+  min-height: 130px;
+  position: relative;
+}
+
+.clipboard-create-editor {
+  height: 100%;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-base);
+  padding: 12px 14px;
+  outline: none;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.25) inset;
+  transition: all 0.2s;
+  box-sizing: border-box;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.clipboard-create-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.clipboard-create-editor:focus {
+  border-color: rgba(0, 0, 0, 0.25);
+  background: var(--input-focus-bg);
+  box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.25) inset;
+}
+
+[data-theme="dark"] .clipboard-create-editor {
+  background: var(--input-bg);
+  border-color: var(--card-border);
+  box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.03) inset;
+}
+
+[data-theme="dark"] .clipboard-create-editor:focus {
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.03) inset;
+}
+
+.clipboard-create-image-marker {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  line-height: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+
+.clipboard-create-image-marker[data-pending="true"] {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.clipboard-create-image-marker:hover,
+.clipboard-create-image-marker:focus-visible {
+  color: var(--text-primary);
+  text-decoration: underline;
+  outline: none;
+}
+
+/* 剪藏建档的图片预览灯箱与资源详情灯箱（components.css .image-lightbox）
+   逐行同构，容器与关闭钮直接复用其类（StashEditor 内行为保持各自版本：
+   图本体点击不关闭、Esc 为元素级分层）；图本体独此一份——粘贴小图保持
+   「原生尺寸封顶」而非灯箱的填充式 contain（放大到全屏会糊）。 */
+.clipboard-create-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+.clipboard-create-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--card-border);
+  flex-shrink: 0;
+}
+
+.clipboard-create-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.clipboard-create-dest-seg {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--seg-track-bg);
+}
+
+.clipboard-create-dest-seg-item {
+  border: 0;
+  padding: 5px 14px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.clipboard-create-dest-seg-item:hover:not(.on) {
+  color: var(--text-primary);
+}
+
+.clipboard-create-dest-seg-item.on {
+  background: var(--seg-item-active-bg);
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  box-shadow: var(--seg-item-active-shadow);
+}
+
+/* 已有内容 chip：占据分段控件与动作按钮之间的剩余宽度。
+   :not 排除目标分组 chip（其同时带本类名），选择器互斥后不再依赖
+   两条规则的源码顺序覆盖。保底宽度取「图标+展开符」的精确值（68px）——
+   再窄字形会溢出边界、与相邻元素挤在一起，再宽则余量流给文本区切出
+   半个字的残影 */
+.clipboard-create-bar-left .clipboard-create-stash-picker:not(.clipboard-create-group-picker) {
+  width: auto;
+  flex: 1 1 auto;
+  min-width: 68px;
+  max-width: 520px;
+}
+
+.clipboard-create-stash-picker {
+  position: relative;
+  width: 100%;
+}
+
+.clipboard-create-chip-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 9px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.clipboard-create-chip-trigger:hover:not(:disabled),
+.clipboard-create-stash-picker.open .clipboard-create-chip-trigger {
+  background: var(--input-focus-bg);
+  border-color: var(--accent-border-soft);
+}
+
+.clipboard-create-chip-trigger:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.clipboard-create-chip-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+.clipboard-create-chip-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+}
+
+.clipboard-create-chip-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clipboard-create-chip-content.placeholder {
+  color: var(--text-secondary);
+}
+
+/* 编辑态右侧有 ✕ 按钮，留出空间避免长文字从按钮下穿过 */
+.clipboard-create-chip-content.editing {
+  padding-right: 24px;
+}
+
+.clipboard-create-chip-exit {
+  position: absolute;
+  top: 50%;
+  right: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.clipboard-create-chip-exit:hover {
+  background: var(--chip-hover-bg);
+  color: var(--text-primary);
+}
+
+.clipboard-create-stash-chevron {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s ease-out;
+}
+
+.clipboard-create-stash-picker.open .clipboard-create-stash-chevron {
+  transform: rotate(180deg);
+}
+
+.clipboard-create-stash-menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 190px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.clipboard-create-stash-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, transform 0.12s;
+}
+
+.clipboard-create-stash-option:hover:not(:disabled),
+.clipboard-create-stash-option.selected {
+  background: var(--accent-bg);
+}
+
+.clipboard-create-stash-option:hover:not(:disabled) {
+  transform: scale(1.01);
+}
+
+.clipboard-create-stash-option:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.clipboard-create-stash-option-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.clipboard-create-stash-check {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+/* 目标分组 chip：与已有内容 chip 并列；保底 60px 同为图标+展开符的精确值。
+   已有内容 chip 的规则已用 :not 排除本元素，两条规则互斥，与源码顺序无关 */
+.clipboard-create-bar-left .clipboard-create-group-picker {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 60px;
+  max-width: 200px;
+}
+
+.clipboard-create-group-picker .clipboard-create-chip-trigger {
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+/* 弹出菜单不随 chip 收缩，固定宽度便于展示层级与计数 */
+.clipboard-create-group-menu {
+  right: auto;
+  width: 230px;
+}
+
+.clipboard-create-group-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+/* 计数已把勾选推至右侧，勾选只需紧跟其后 */
+.clipboard-create-group-menu .clipboard-create-stash-check {
+  margin-left: 6px;
+}
+
+.clipboard-create-group-menu-sep {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--card-border);
+}
+
+.clipboard-create-error {
+  margin-top: 8px;
+  flex-shrink: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.clipboard-create-actions {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.clipboard-create-actions .dialog-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 112px;
+  height: 34px;
+  padding: 8px 20px;
+  justify-content: center;
+}
+
+/* 保存主操作保底更宽；窄窗口紧凑档经 --create-save-min-width 变量压掉
+   （见容器查询），避免此处写死值后与紧凑档形成特异性竞争 */
+.clipboard-create-actions .dialog-btn.save {
+  min-width: var(--create-save-min-width, 132px);
+}
+
+/* 窄窗口（接近最小宽度）紧凑排布：收窄动作按钮与间距，给 chip 留空间。
+   注意 @container 度量的是 .clipboard-create-dialog 的 content-box
+   （总宽减 36px 内边距），阈值 599 对应对话框总宽 635 */
+@container (max-width: 599px) {
+  .clipboard-create-action-bar,
+  .clipboard-create-bar-left {
+    gap: 8px;
+  }
+
+  /* 英文分段控件（Clipboard/Resource）比中文宽约 53px，最小宽度下
+     左侧最小宽和会超出单行：允许 chip 在 bar-left 内换到分段控件下一行。
+     换行判定用假想尺寸（flex-basis 受 max-width 钳制），默认 auto 取
+     max-content，chip 长文本会让中文也过早换行——钳到保底宽度后判定值
+     与真实最小宽度一致 */
+  .clipboard-create-bar-left {
+    flex-wrap: wrap;
+  }
+
+  .clipboard-create-bar-left .clipboard-create-stash-picker:not(.clipboard-create-group-picker) {
+    flex-basis: 68px;
+  }
+
+  .clipboard-create-bar-left .clipboard-create-group-picker {
+    flex-basis: 60px;
+  }
+
+  .clipboard-create-actions {
+    --create-save-min-width: 0;
+  }
+
+  .clipboard-create-actions .dialog-btn {
+    min-width: 0;
+    padding: 8px 14px;
+  }
+
+  /* 保存是主操作，用更宽内边距保持层级。保底宽经基础规则读取的
+     --create-save-min-width 变量压掉，无特异性竞争 */
+  .clipboard-create-actions .dialog-btn.save {
+    padding: 8px 22px;
+  }
+}
+
+/* --- 剪切板文件卡片的媒体视觉：视频封面帧 / 音频 / 图片文件 --- */
+/* 容器定高，内部复用资源区 .resource-video-poster 系列的绝对定位铺层。 */
+
+
+
+
+
+
+.clipboard-paused-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.clipboard-paused-notice svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #d97706;
+}
+
+[data-theme="dark"] .clipboard-paused-notice svg {
+  color: #fbbf24;
+}

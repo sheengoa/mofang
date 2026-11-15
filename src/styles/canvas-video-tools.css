@@ -1,0 +1,392 @@
+/* 视频工具节点（视频抽帧 / 视频转 GIF / 视频抽音轨，2026-11-02 定稿）：
+   监视器预览 + ffmpeg 缩略图时间轴 + 侧栏参数的横向长方形形态。
+   独立文件保持画布主样式内聚；由入口样式统一引入。 */
+
+/* ── 节点内布局：监视器（左） + 侧栏（右），下方时间轴常驻 ── */
+
+.fc-root .fc-vt-monitor {
+  display: flex;
+  gap: 12px;
+}
+
+/* 监视器 = 等比舞台（2026-11-06 统一准则：画布媒体唯一呈现形态是等比
+   精确盒，监视器自备 16:9 黑框废除——旧设计 224px 黑底 contain 视频，
+   竖版两侧/横版上下全是黑边，用户实测否决）。舞台盒随视频真实比例
+   收缩（组件写 --media-fitw/--media-ar，与 is-ratio-fit 同一机制），
+   画面/产物帧 100% 填满舞台即盒=画面盒，零留白零黑边；悬浮 ×/徽章/
+   播放条贴舞台边即贴画面边。实测未到的窗口期回退 16:9/224px（与旧
+   形态同框），留白透节点表面。 */
+.fc-root .fc-vt-screen {
+  position: relative;
+  /* 横版视频的 fitw（330×16/9≈587px）会超过监视器可用宽：min() 的
+     100% 一旦吃满整行，flex 行内 flex:none 的舞台不退让，侧栏
+     （flex:1 min-width:0）被压成 0 宽——选区参数与执行按钮全部不可见
+     （2026-11-07 用户实测横版视频挤压）。恒为侧栏预留 132px（含 gap
+     12px，恰为 min 宽 380 节点的原侧栏宽 120px），画面宽度上限取
+     min(预留后可用宽, fitw)；竖版 fitw 更窄不受影响。 */
+  width: min(calc(100% - 132px), var(--media-fitw, 224px));
+  aspect-ratio: var(--media-ar, 16 / 9);
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.fc-root .fc-vt-screen .resource-media-player {
+  position: absolute;
+  inset: 0;
+}
+
+.fc-root .fc-vt-screen .resource-media-player > * {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 统一播放条（MediaPlayback）同语适配：监视器内绝对填充，画面吃满
+   16:9，播放条悬浮画面下沿（原原生控件即悬浮形态，完成态与侧栏试听
+   条并存是原有布局）。 */
+.fc-root .fc-vt-screen .media-playback {
+  position: absolute;
+  inset: 0;
+  gap: 0;
+}
+
+.fc-root .fc-vt-screen .media-playback-video {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  border-radius: 0;
+  /* 黑底移除（统一准则）：舞台比例与视频解码比例存在失配窗口（时间轴
+     探测值 vs loadedmetadata 实测，mock/异常流下不等），contain 留白
+     一旦发生不许落在黑底上——露节点表面。 */
+  background: none;
+}
+
+.fc-root .fc-vt-screen .media-playback-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+}
+
+/* 完成态产物图/GIF 直接铺监视器（ResourceThumb 的 fc-media-box 类）。
+   舞台=视频比例=帧比例，填满即盒=图；黑底移除（统一准则：媒体预览
+   不自备底色）。 */
+.fc-root .fc-vt-screen .fc-media-box {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  background: none;
+}
+
+/* 完成态徽标：左下角，与帧节点同款。 */
+.fc-root .fc-vt-screen .fc-frame-badge {
+  z-index: 2;
+}
+
+/* 音轨完成态：监视器内视频播放条与徽标并存——徽标抬到播放条上方，
+   不再与时间码/音量重叠（GIF/抽帧完成态监视器内无播放条，不受影响）。 */
+.fc-root .fc-vt-screen .media-playback ~ .fc-frame-badge {
+  bottom: 48px;
+}
+
+/* 监视器悬浮 ×：复用加载节点 .fc-load-clear（右上角圆钮、悬停显形），
+   但监视器不是 .fc-load-media，悬停选择器与层级在此补齐。 */
+.fc-root .fc-vt-screen .fc-load-clear {
+  z-index: 3;
+}
+
+.fc-root .fc-vt-screen:hover .fc-load-clear,
+.fc-root .fc-vt-screen .fc-load-clear:focus-visible {
+  opacity: 1;
+}
+
+/* 侧栏：时间大字 / 参数 / 提示 / 主按钮，主按钮贴底。 */
+.fc-root .fc-vt-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fc-root .fc-vt-time-big {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.fc-root .fc-vt-time-big.is-ok {
+  color: #34c759;
+}
+
+.fc-root .fc-vt-duo {
+  display: flex;
+  gap: 6px;
+}
+
+.fc-root .fc-vt-duo > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.fc-root .fc-vt-duo .k {
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+.fc-root .fc-vt-duo .v {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* 输出格式 pill：选中用节点 accent（紫），未选中中性 chip。 */
+.fc-root .fc-vt-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.fc-root .fc-vt-pill {
+  padding: 4px 11px;
+  border: none;
+  border-radius: 999px;
+  font-size: 11px;
+  cursor: pointer;
+  background: var(--chip-bg);
+  color: var(--text-primary);
+}
+
+.fc-root .fc-vt-pill.is-on {
+  background: var(--node-accent, var(--accent));
+  color: #fff;
+  font-weight: 500;
+}
+
+.fc-root .fc-vt-sidehint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.fc-root .fc-vt-spacer {
+  flex: 1 1 6px;
+}
+
+/* 侧栏主按钮沿用 fc-node-btn（accent/ghost），此处只补满宽贴底。 */
+.fc-root .fc-vt-side .fc-node-btn {
+  width: 100%;
+}
+
+/* ── 缩略图时间轴 ── */
+
+.fc-root .fc-vtl {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* 选区模式：时长徽标从条带上沿探出（top:-19px）——在此预留等高空间，
+   徽标落在预留区内，不再与时间轴上方的按钮/文字重叠。 */
+.fc-root .fc-vtl.is-range {
+  padding-top: 20px;
+}
+
+.fc-root .fc-vtl-strip {
+  position: relative;
+  height: 40px;
+  border-radius: 8px;
+  touch-action: none;
+}
+
+.fc-root .fc-vtl-cells {
+  display: flex;
+  gap: 1px;
+  height: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.fc-root .fc-vtl-cell {
+  flex: 1;
+  background-color: #090909;
+  background-size: cover;
+  background-position: center;
+}
+
+/* 选区两侧压暗（亮暗同用近黑，压暗语义与主题无关）。 */
+.fc-root .fc-vtl-dim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.fc-root .fc-vtl-dim.is-l {
+  left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.fc-root .fc-vtl-dim.is-r {
+  right: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+/* 选区白内框：非交互层，手势由轨道统一分发。 */
+.fc-root .fc-vtl-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-shadow: inset 0 0 0 2px #fff;
+  pointer-events: none;
+}
+
+/* 端点手柄：上下探出 4px 的白圆角条 + 把手纹。 */
+.fc-root .fc-vtl-handle {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 12px;
+  margin-left: -6px;
+  border: none;
+  padding: 0;
+  border-radius: 6px;
+  background-color: #fff;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 3px,
+    rgba(0, 0, 0, 0.22) 3px 4.5px,
+    transparent 4.5px 6px
+  );
+  background-size: 7.5px 100%;
+  background-repeat: no-repeat;
+  background-position: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: ew-resize;
+}
+
+/* 选区时长徽标：悬在选区中点上方（负 top 探出节点内容区需父层不裁切）。 */
+.fc-root .fc-vtl-rbadge {
+  position: absolute;
+  top: -19px;
+  transform: translateX(-50%);
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 16px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 播放头：白竖线 + 顶部圆点手柄。 */
+.fc-root .fc-vtl-playhead {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.fc-root .fc-vtl-playhead::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.fc-root .fc-vtl-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+  padding: 0 1px;
+  pointer-events: none;
+}
+
+/* 执行中禁用：整体减淡并拦手势（按钮文案即进度，同首/尾帧语义）。 */
+.fc-root .fc-vtl.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ── 固定高度节点（pc-resized）：监视器吃掉表单剩余空间做等比居中
+   舞台，时间轴与侧栏按钮始终留在可视区内（照抽帧节点让位模式）。 ── */
+
+.fc-root .pc-node.pc-resized .fc-vt-monitor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.fc-root .pc-node.pc-resized .fc-vt-screen {
+  /* 舞台本身即等比盒：解除基础态宽度帽（width:auto），高度被 flex 行
+     拉伸吃满监视器区后宽度随 --media-ar 自动推导——节点拉高画面跟着
+     放大（盒=画面盒，零留白）。max-width 保底防横版视频把侧栏挤没：
+     同基础态恒预留侧栏 132px（100% 会吃满整行，横版侧栏 0 宽，
+     2026-11-07 用户实测；超限后画面盒 contain 居中留白不变形）。 */
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: calc(100% - 132px);
+}
+
+/* 画面：舞台内等比盒（与图像侧同一公式），黑底移除；播放条仍悬浮
+   舞台下沿。 */
+.fc-root .pc-node.pc-resized .fc-vt-screen .media-playback {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.fc-root .pc-node.pc-resized .fc-vt-screen .media-playback-video {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+  background: none;
+}
+
+/* 完成态产物图：舞台内等比盒（GIF/帧比例随视频，窗口期外盒=图）。 */
+.fc-root .pc-node.pc-resized .fc-vt-screen .fc-media-box {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  aspect-ratio: auto;
+  background: none;
+}
+
+.fc-root .pc-node.pc-resized .fc-vt-screen .resource-media-player {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme="dark"] .fc-root .fc-vt-time-big,
+[data-theme="dark"] .fc-root .fc-vt-duo .v {
+  color: var(--text-primary);
+}

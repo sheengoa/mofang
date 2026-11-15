@@ -1,0 +1,68 @@
+releases/
+.trae/
+com.copycreator.app/
+/docs
+
+# 本地代理规则和配置，不纳入版本控制
+**/.claude/
+**/.agents/
+**/AGENTS.md
+**/CLAUDE.md
+
+# Local browser QA and prototype artifacts
+.playwright-cli/
+prototype/
+HANDOVER.md
+IMPLEMENTATION_PLAN.md
+output/
+.impeccable/
+
+# 本地手动下载的依赖安装包，不纳入版本控制
+/*.deb
+
+# 低保真原型 HTML：仅本地留存，不纳入版本控制
+design/*.html
+
+# 本机开发脚本：dev.cmd 硬编码个人 MSVC/SDK 安装路径，仅本机留存
+dev.cmd
+
+# 代理/工具会话过程产物
+**/.superpowers/
+.workbuddy/
+
+# Python 诊断脚本的字节码缓存(运行 scripts/radial-input-doctor.py 等产生)
+**/__pycache__/
+
+# ZCode 会话工具产物（计划文件等）
+.zcode/
+
+# 视频抽帧引擎：ffmpeg 可执行文件体积大不入库（放置说明见
+# src-tauri/resources/ffmpeg/README.txt）
+src-tauri/resources/ffmpeg/ffmpeg.exe
+src-tauri/resources/ffmpeg/ffmpeg
+
+# 依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+*.local
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# 本机 MSVC 工具链配置（VS 在非标准路径 + Git Bash link.exe 抢占，见文件内注释）
+src-tauri/.cargo/config.toml

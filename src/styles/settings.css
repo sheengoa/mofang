@@ -1,0 +1,1025 @@
+/* === Settings Page === */
+.settings-panel-content {
+  padding: 0;
+}
+
+.settings-section {
+  margin-bottom: 16px;
+}
+
+.settings-section-title {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 6px;
+  padding: 0 2px;
+}
+
+.settings-card {
+  background: var(--card-inner-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  overflow: visible;
+  box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.3) inset;
+}
+
+[data-theme="dark"] .settings-card {
+  box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.04) inset;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  gap: 12px;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--separator);
+}
+
+.settings-row.vertical {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.settings-row-label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.settings-input {
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  padding: 0 10px;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.settings-input:focus {
+  border-color: rgba(0, 0, 0, 0.25);
+  background: var(--input-focus-bg);
+}
+
+[data-theme="dark"] .settings-input:focus {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* 校验失败红边（保存面板 fc-save-panel-create-input.is-error 同语言，画布 AI
+   代理等通用输入复用）；--danger 亮暗同值，无需主题分支。 */
+.settings-input.is-error {
+  border-color: var(--danger);
+}
+
+.settings-actions {
+  display: flex;
+  padding: 12px 0 4px;
+}
+
+.settings-save-btn {
+  width: 100%;
+  padding: 8px 28px;
+  border-radius: 10px;
+  border: none;
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: var(--btn-card-shadow);
+  position: relative;
+}
+
+.settings-save-btn:not(.saved):hover {
+  transform: translateY(-1px);
+  box-shadow: var(--btn-card-shadow-hover);
+}
+
+.settings-save-btn:not(.saved):active {
+  transform: scale(0.96);
+  box-shadow: var(--btn-card-shadow);
+  transition: all 0.1s ease;
+}
+
+.settings-save-btn.saved {
+  background: var(--success);
+  color: white;
+  pointer-events: none;
+  animation: saveSuccess 2s ease forwards;
+}
+
+@keyframes saveSuccess {
+  0% {
+    transform: scale(1);
+  }
+  15% {
+    transform: scale(1.05);
+  }
+  30% {
+    transform: scale(0.97);
+  }
+  45% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.settings-storage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-storage-path {
+  flex: 1;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  word-break: break-all;
+  line-height: 1.4;
+  background: var(--input-bg);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+/* 通用分区「内容列表排序」的说明行：辅助说明，弱于正文。 */
+.settings-row-hint {
+  padding: 2px 16px 10px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.settings-storage-hint {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  line-height: 1.4;
+}
+
+.settings-restart-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  font-size: var(--text-xs);
+  color: var(--warning);
+}
+
+.settings-restart-btn {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: none;
+  background: var(--warning);
+  color: white;
+  font-family: var(--font);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.83, 0, 0.17, 1);
+  white-space: nowrap;
+}
+
+.settings-restart-btn:hover {
+  filter: brightness(0.92);
+  transform: translateY(-1px);
+}
+
+.settings-restart-btn:active {
+  transform: scale(0.95);
+}
+
+.shortcut-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.shortcut-keyboard-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.shortcut-display {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--card-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.shortcut-display.recording {
+  border-color: rgba(0, 0, 0, 0.25);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+[data-theme="dark"] .shortcut-display.recording {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* --- Radial menu scale (径向菜单尺寸) --- */
+.radial-scale-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 滑杆视觉走 ui.css 的 .ui-slider；此处只保留径向页的固定宽度布局约束。 */
+.radial-scale-control .ui-slider {
+  width: 160px;
+}
+
+.radial-scale-value {
+  min-width: 42px;
+  text-align: right;
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 排除规则多行文本域：与 settings-input 同视觉语言，纵向可拉伸。 */
+.settings-textarea {
+  width: 100%;
+  min-height: 72px;
+  margin-top: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  padding: 8px 10px;
+  outline: none;
+  resize: vertical;
+  transition: all 0.2s;
+}
+
+.settings-textarea:focus {
+  border-color: rgba(0, 0, 0, 0.25);
+  background: var(--input-focus-bg);
+}
+
+[data-theme="dark"] .settings-textarea:focus {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* 粘贴环境诊断卡：会话名与状态文案、可复制的安装命令。 */
+.paste-env-session {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.paste-env-status {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.paste-env-command {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.paste-env-command code {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--chip-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  user-select: text;
+}
+
+/* 同区多卡：剪切板区主设置卡之后的附属卡（粘贴环境）。 */
+.settings-card + .settings-card {
+  margin-top: 10px;
+}
+
+.settings-card-subtitle {
+  padding: 10px 12px 2px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+}
+
+/* ── 设置页分类导航：设置升级为「左导航 + 右独立页」，每个分类一页 ── */
+.settings-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.settings-cat-nav {
+  position: sticky;
+  top: -14px; /* 抵消 panel-window-body 的 14px 上内边距，滚动时贴住面板顶 */
+  width: 148px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 8px;
+}
+
+.settings-cat-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.settings-cat-item:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="dark"] .settings-cat-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-cat-item.on {
+  background: var(--nav-item-active-bg);
+  color: var(--nav-item-active-color);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-cat-icon {
+  display: flex;
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+
+.settings-cat-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.settings-cat-item.on .settings-cat-icon {
+  color: var(--accent);
+}
+
+.settings-page {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .settings-cat-nav {
+    width: 52px;
+  }
+  .settings-cat-item {
+    justify-content: center;
+    padding: 8px;
+  }
+  .settings-cat-label {
+    display: none;
+  }
+}
+
+/* ── 画布设置页（画布设置独立成页）：渠道管理 / 自动调度 / 故障处理 / 生成默认值 ── */
+/* 视觉语言与定稿原型一致：浮白卡片 + 浅灰输入 + 胶囊协议 + 软灰次级按钮 + 红字危险操作。 */
+
+.canvas-settings .canvas-sec {
+  margin-bottom: 22px;
+}
+
+.canvas-settings .canvas-sec:last-child {
+  margin-bottom: 0;
+}
+
+.canvas-settings .canvas-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 6px;
+  padding: 0 2px;
+}
+
+.canvas-settings .canvas-sec-title button {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* 区块引言说明：文字样式走 .ui-sub，此处只保留区块内的布局间距。 */
+.canvas-settings p.ui-sub {
+  margin: 0 2px 8px;
+}
+
+/* 渠道卡片列表：条目间淡分隔，展开区浅灰内嵌面板 */
+.canvas-channel-card .canvas-ch + .canvas-ch {
+  border-top: 1px solid var(--separator);
+}
+
+.canvas-ch {
+  border-radius: 0;
+}
+
+.canvas-ch.dragging {
+  z-index: 10;
+  background: var(--card-hover-bg);
+  box-shadow: var(--seg-item-active-shadow);
+  border-radius: var(--radius);
+}
+
+.canvas-ch.dim {
+  opacity: 0.55;
+}
+
+.canvas-ch-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 6px;
+}
+
+.canvas-ch-grip {
+  display: flex;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--text-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.canvas-ch-grip:hover {
+  background: var(--chip-bg);
+  color: var(--text-secondary);
+}
+
+.canvas-ch-grip svg {
+  width: 14px;
+  height: 14px;
+}
+
+.canvas-ch-summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+.canvas-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.canvas-dot.ok {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+}
+
+.canvas-dot.bad {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.12);
+}
+
+.canvas-dot.none {
+  background: var(--text-tertiary);
+}
+
+/* 限流冷却中（会自动恢复，语义区别于停用的红）：橙点 + 倒计时胶囊 */
+.canvas-dot.cool {
+  background: var(--warning);
+  box-shadow: 0 0 0 3px var(--warning-bg);
+}
+
+.canvas-lat.cool {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+/* 渠道行「恢复」钮：清自动停用/限流冷却（不动开关与测速记录）。
+   小型轻量胶囊，与行内徽标/测速胶囊同高。 */
+.canvas-ch-restore {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: var(--bg-card);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.canvas-ch-restore:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.canvas-ch-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.canvas-ch-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.canvas-ch-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.canvas-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.canvas-tag.openai {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.canvas-tag.gemini {
+  background: rgba(255, 149, 0, 0.16);
+  color: #C77700;
+}
+
+[data-theme="dark"] .canvas-tag.gemini {
+  color: #FFB340;
+}
+
+.canvas-ch-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.canvas-lat {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-lat.ok {
+  background: var(--success-bg);
+  color: #1E9E46;
+}
+
+[data-theme="dark"] .canvas-lat.ok {
+  color: #4CD964;
+}
+
+.canvas-lat.none {
+  background: var(--chip-bg);
+  color: var(--text-secondary);
+}
+
+.canvas-lat.off {
+  background: rgba(255, 59, 48, 0.12);
+  color: var(--danger);
+}
+
+/* 展开编辑区 */
+.canvas-ch-body {
+  display: none;
+  padding: 12px 14px 12px 36px;
+  background: rgba(0, 0, 0, 0.02);
+  border-top: 1px solid var(--separator);
+}
+
+[data-theme="dark"] .canvas-ch-body {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.canvas-ch.open .canvas-ch-body {
+  display: block;
+}
+
+.canvas-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.canvas-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.canvas-field.full {
+  grid-column: 1 / -1;
+}
+
+.canvas-field-label {
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
+}
+
+.canvas-field-label em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.canvas-mono {
+  font-family: var(--font-mono, "SF Mono", Consolas, monospace);
+  font-size: 11.5px;
+}
+
+.canvas-key-wrap {
+  position: relative;
+  display: flex;
+}
+
+.canvas-key-wrap .settings-input {
+  width: 100%;
+  padding-right: 36px;
+}
+
+.canvas-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  padding: 5px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.canvas-eye:hover {
+  color: var(--accent);
+}
+
+.canvas-eye svg {
+  width: 14px;
+  height: 14px;
+}
+
+.canvas-price {
+  display: flex;
+  gap: 6px;
+}
+
+.canvas-price .settings-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 货币窄下拉（IosSelect 根容器）：宽度由本页布局约束 */
+.canvas-currency {
+  width: 56px;
+  min-width: 56px;
+  flex-shrink: 0;
+}
+
+.canvas-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.canvas-ch-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 11px 14px 13px;
+  padding: 9px;
+  width: calc(100% - 28px);
+  border: 1.5px dashed var(--separator);
+  border-radius: 10px;
+  background: none;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.canvas-ch-add:hover {
+  background: var(--tool-btn-bg);
+  color: var(--text-primary);
+}
+
+.canvas-ch-add svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 渠道空状态。勿复用无线画布页的 .canvas-empty——同名类在 canvas.css 里
+   带 position:absolute; inset:0（铺满画布区居中），会越级劫持这里的空状态
+   铺满整个设置页，透明层吃掉全部点击（2026-11 设置页点击失效的根因）。 */
+.canvas-ch-empty {
+  padding: 18px 14px;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* 策略选择行（radio 自绘 + 选中淡蓝） */
+.canvas-strategy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.canvas-strategy:hover {
+  background: rgba(0, 0, 0, 0.02);
+}
+
+[data-theme="dark"] .canvas-strategy:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+/* 策略选中态：灰行 + 深色圆点填充（与开关开态同语言，蓝只留给交互反馈） */
+.canvas-strategy.on {
+  background: var(--tool-btn-bg);
+}
+
+.canvas-radio {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 2px;
+  border: 1.5px solid var(--text-tertiary);
+  transition: border 0.15s;
+}
+
+.canvas-strategy.on .canvas-radio {
+  border: 5px solid var(--text-primary);
+}
+
+.canvas-st-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.canvas-st-name {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+/* 策略行描述文字：块级布局 + 基准 .ui-sub 文字样式（JSX 双类） */
+.canvas-st-desc {
+  display: block;
+}
+
+.canvas-st-extra {
+  padding: 12px 14px;
+  border-top: 1px solid var(--separator);
+  background: rgba(0, 0, 0, 0.02);
+}
+
+[data-theme="dark"] .canvas-st-extra {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.canvas-st-select {
+  width: 100%;
+  max-width: 440px;
+}
+
+/* 权重滑杆 */
+.canvas-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.canvas-slider-cap {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.canvas-slider-mid {
+  flex: 1;
+  min-width: 150px;
+}
+
+.canvas-slider-val {
+  font-size: 11px;
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 生效渠道预览条：中性信息条（蓝只留给交互反馈） */
+.canvas-route {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 11px 14px 12px;
+  padding: 8px 12px;
+  background: var(--chip-bg);
+  border-radius: 9px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.canvas-route svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.canvas-route b {
+  font-weight: var(--weight-semibold);
+}
+
+/* 通用设置行（故障处理 / 生成默认值） */
+.canvas-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.canvas-row + .canvas-row {
+  border-top: 1px solid var(--separator);
+}
+
+.canvas-row-main {
+  flex: 1;
+  min-width: 200px;
+}
+
+.canvas-row-label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.canvas-suffix {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.canvas-w-sm {
+  width: 76px !important;
+}
+
+.canvas-w-md {
+  width: 120px !important;
+}
+
+.canvas-w-lg {
+  width: 220px !important;
+}
+
+@media (max-width: 720px) {
+  .canvas-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .canvas-row input.settings-input {
+    width: 140px !important;
+  }
+}
+
+/* 测速进行中：状态点/徽章转圈，按钮内 spinner */
+.canvas-dot.testing {
+  background: transparent;
+  box-shadow: none;
+}
+
+.canvas-dot.testing::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--accent-bg);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: canvas-spin 0.8s linear infinite;
+}
+
+@keyframes canvas-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.canvas-lat.testing {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+/* 测速进行中按钮态：ui-btn 基准类 + data-testing 属性（画布页专属反馈，
+   作用域限定在画布设置页根内） */
+.canvas-settings .ui-btn[data-testing="1"] {
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.canvas-btn-spin {
+  display: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-bg);
+  border-top-color: var(--accent);
+  animation: canvas-spin 0.8s linear infinite;
+}
+
+.canvas-settings .ui-btn[data-testing="1"] .canvas-btn-spin {
+  display: block;
+}
+
+.canvas-settings .ui-btn[data-testing="1"] svg {
+  display: none;
+}

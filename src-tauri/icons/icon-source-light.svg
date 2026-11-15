@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- 墨坊 MoFang 亮色主题版：层叠造物三卡反色（浅底浅卡 + 前卡近墨），
+       与暗色版 icon-source.svg 同构异色，供 favicon / 侧栏 logo 按主题切换 -->
+  <defs>
+    <linearGradient id="bgL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4F5F7"/>
+      <stop offset="1" stop-color="#E7E9ED"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bgL)"/>
+  <rect x="212" y="212" width="580" height="580" rx="130" fill="#CBD0D6"/>
+  <rect x="342" y="342" width="500" height="500" rx="112" fill="#8A909A"/>
+  <rect x="472" y="472" width="420" height="420" rx="95" fill="#1B1D22"/>
+</svg>

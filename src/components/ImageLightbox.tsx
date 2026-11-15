@@ -1,0 +1,53 @@
+import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { useEscapeKey } from "../hooks/useEscapeKey";
+
+interface ImageLightboxProps {
+  src: string;
+  alt: string;
+  onClose: () => void;
+}
+
+/**
+ * 全屏图片灯箱：点击遮罩、右上角按钮或按 ESC 关闭。
+ * 仅用于资源详情页大图——列表卡片内不可用：卡片悬停位移的 transform
+ * 会把 position:fixed 困在卡片内，遮罩无法铺满窗口。
+ */
+export function ImageLightbox({ src, alt, onClose }: ImageLightboxProps) {
+  const { t } = useTranslation();
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Esc 关闭收口在 useEscapeKey：stopPropagation 保留原语义——灯箱压在
+  // 确认框等 window 层之上时 Esc 只关灯箱，不再向下层传播。
+  useEscapeKey(onClose, true, { stopPropagation: true });
+
+  useEffect(() => {
+    containerRef.current?.focus();
+  }, [onClose]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="image-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt}
+      tabIndex={-1}
+      onClick={onClose}
+    >
+      <button
+        type="button"
+        className="image-lightbox-close"
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose();
+        }}
+        aria-label={t("common.close")}
+        title={t("common.close")}
+      >
+        ×
+      </button>
+      <img className="image-lightbox-image" src={src} alt={alt} draggable={false} />
+    </div>
+  );
+}
