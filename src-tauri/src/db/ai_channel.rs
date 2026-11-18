@@ -209,7 +209,7 @@ pub fn create_ai_channel(
     price: Option<f64>,
     currency: String,
     proxy: String,
-) -> Result<Value, String> {
+) -> Result<Vec<Value>, String> {
     let protocol = normalize_protocol(&protocol)?;
     let name = name.trim().to_string();
     let name = if name.is_empty() {
@@ -240,7 +240,10 @@ pub fn create_ai_channel(
         params![id, name, protocol, base_url, api_key, model.trim(), price, currency, proxy, now],
     )
     .map_err(|e| e.to_string())?;
-    list_channels_internal(&conn)?.into_iter().find(|c| c["id"] == json!(id)).ok_or_else(|| "渠道创建后读取失败".to_string())
+    // 契约：成功后返回全量列表（前端 store 以返回值整体替换 aiChannels，
+    // dev mock 同语义——曾误返单行对象，前端当数组 .filter 当场渲染崩溃，
+    // 设置页必现「界面出现异常」，2026-11-18 实证）。
+    list_channels_internal(&conn)
 }
 
 #[tauri::command]
@@ -255,7 +258,7 @@ pub fn update_ai_channel(
     price: Option<f64>,
     currency: String,
     proxy: String,
-) -> Result<Value, String> {
+) -> Result<Vec<Value>, String> {
     let protocol = normalize_protocol(&protocol)?;
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -285,7 +288,8 @@ pub fn update_ai_channel(
             proxy: &proxy,
         },
     )?;
-    list_channels_internal(&conn)?.into_iter().find(|c| c["id"] == json!(id)).ok_or_else(|| "渠道更新后读取失败".to_string())
+    // 契约同 create_ai_channel：返回全量列表（见其注释的事故记录）。
+    list_channels_internal(&conn)
 }
 
 /// 渠道更新入参（校验后的干净值；api_key = None 或空白表示不修改）。

@@ -261,7 +261,9 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
         proxy: String(args.proxy ?? ""),
       };
       db.ai_channels.push(row);
-      return clone(db.ai_channels);
+      // 契约同真实后端（list_channels_internal）：返回按 sortOrder 排序的
+      // 全量列表——create/update/list 三条命令同语义，前端整体替换。
+      return clone([...db.ai_channels].sort((a, b) => a.sortOrder - b.sortOrder));
     }
     case "update_ai_channel": {
       const row = db.ai_channels.find((c) => c.id === args.id);
@@ -270,7 +272,11 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
       row.protocol = String(args.protocol ?? row.protocol);
       row.baseUrl = String(args.baseUrl ?? row.baseUrl);
       const apiKey = args.apiKey == null ? "" : String(args.apiKey);
-      if (apiKey.trim() !== "") row.apiKeyPreview = apiKey.slice(0, 8) + "..." + apiKey.slice(-4);
+      if (apiKey.trim() !== "") {
+        row.apiKeyPreview = apiKey.slice(0, 8) + "..." + apiKey.slice(-4);
+        // 后端以真实 Key 推导 apiKeySet（更新永不清 Key，空 = 保留）。
+        row.apiKeySet = true;
+      }
       row.model = String(args.model ?? "");
       row.price = (args.price ?? null) as number | null;
       row.currency = String(args.currency ?? "$");

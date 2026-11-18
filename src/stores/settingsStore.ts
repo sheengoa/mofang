@@ -544,6 +544,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       currency: input.currency,
       proxy: input.proxy,
     });
+    // 返回值整体替换 aiChannels；形状漂移（后端误回单对象等）抛给表单
+    // ui-error 可见呈现，绝不把非数组塞进 store——那会在下次渲染
+    // channels.filter 时崩穿根级错误边界（2026-11-18 设置页必现崩溃）。
+    if (!Array.isArray(channels)) throw new Error("渠道列表返回形状异常");
     set({ aiChannels: channels });
   },
 
@@ -559,6 +563,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       currency: input.currency,
       proxy: input.proxy,
     });
+    // 同 createAiChannel：非数组即抛（可见报错），不污染 store。
+    if (!Array.isArray(channels)) throw new Error("渠道列表返回形状异常");
     set({ aiChannels: channels });
   },
 

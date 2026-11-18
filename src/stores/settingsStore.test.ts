@@ -356,3 +356,52 @@ describe("渠道代理字段透传", () => {
     expect(useSettingsStore.getState().aiProxy).toBe("socks5://127.0.0.1:7891");
   });
 });
+
+describe("渠道 CRUD 返回形状守卫（回归：2026-11-18 设置页必现崩溃）", () => {
+  // 事故：Rust create/update_ai_channel 误返单渠道对象（Result<Value>），
+  // store 原样塞进 aiChannels，下次渲染 channels.filter 当场抛
+  // TypeError 崩穿根级错误边界（整窗「界面出现异常」）。守卫：形状
+  // 漂移必须以可见错误上抛（表单 ui-error 呈现），绝不污染 store。
+  beforeEach(() => {
+    invokeMock.mockReset();
+    useSettingsStore.setState({ aiChannels: [{ ...baseChannel }] });
+  });
+
+  it("updateAiChannel 返回非数组时上抛且 aiChannels 保持原状", async () => {
+    invokeMock.mockResolvedValue({ ...baseChannel }); // 模拟契约漂移：单对象
+
+    await expect(
+      useSettingsStore.getState().updateAiChannel("ch-1", {
+        name: baseChannel.name,
+        protocol: "openai",
+        baseUrl: baseChannel.baseUrl,
+        apiKey: null,
+        model: baseChannel.model,
+        price: 0.07,
+        currency: "$",
+        proxy: "",
+      }),
+    ).rejects.toThrow("渠道列表返回形状异常");
+
+    expect(useSettingsStore.getState().aiChannels).toEqual([{ ...baseChannel }]);
+  });
+
+  it("createAiChannel 返回非数组时上抛且 aiChannels 保持原状", async () => {
+    invokeMock.mockResolvedValue(null); // 模拟契约漂移：null
+
+    await expect(
+      useSettingsStore.getState().createAiChannel({
+        name: "新渠道",
+        protocol: "openai",
+        baseUrl: "https://api.example.com",
+        apiKey: "sk-1",
+        model: "",
+        price: null,
+        currency: "$",
+        proxy: "",
+      }),
+    ).rejects.toThrow("渠道列表返回形状异常");
+
+    expect(useSettingsStore.getState().aiChannels).toEqual([{ ...baseChannel }]);
+  });
+});
