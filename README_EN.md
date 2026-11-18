@@ -207,7 +207,7 @@ pnpm tauri dev     # development mode
 pnpm tauri build   # production build
 
 pnpm test:rust     # Rust lib tests (Windows embeds the manifest via RUSTFLAGS automatically, same as CI)
-pnpm bundle:ctl    # Pre-step for Linux bundling: build & place the mofang-ctl controller (externalBin is not compiled by the bundler)
+pnpm bundle:ctl    # Pre-step for any Linux cargo command: build & place the mofang-ctl controller (tauri-build validates the externalBin path; the bundler does not compile it)
 ```
 
 > Windows note: if Visual Studio lives outside the default location (missing SDK registry entries), or building from Git Bash fails with a `link.exe` conflict (the wrong `/usr/bin/link.exe` gets picked up), use a local launcher script that sets up the MSVC/SDK environment: put the real MSVC `bin\Hostx64\x64` first on `PATH` and point `INCLUDE`/`LIB` at the MSVC and Windows SDK include/lib directories.

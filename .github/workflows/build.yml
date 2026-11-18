@@ -77,6 +77,13 @@ jobs:
         run: pnpm test
         working-directory: .
 
+      # externalBin 路径校验由 tauri-build 构建脚本在一切 Linux cargo 命令
+      # （含本 job 的 cargo test）执行——先落位占位并编译真实控制器，与
+      # ci.yml test job 同语义。
+      - name: 落位 mofang-ctl 控制器（externalBin 路径校验前置）
+        run: pnpm bundle:ctl
+        working-directory: .
+
       - name: Rust 测试
         run: cargo test
         working-directory: src-tauri
@@ -201,8 +208,10 @@ jobs:
           ls -la src-tauri/resources/ffmpeg/
 
       # 快捷键控制器随 Linux 安装包以 externalBin 分发（deb 落 /usr/bin/mofang-ctl，
-      # AppImage 落镜像 usr/bin），bundler 不编译它，需在打包前构建落位
-      # （scripts/build-mofang-ctl.mjs）；Windows 打包目标不含 externalBin。
+      # AppImage 落镜像 usr/bin）。tauri-build 在一切 Linux cargo 命令校验其
+      # 路径存在（gate 的占位不随 job 传递）、bundler 不编译它——此处编译
+      # 真实产物落位（scripts/build-mofang-ctl.mjs）；Windows 打包目标不含
+      # externalBin，无需落位。
       - name: 构建 mofang-ctl 控制器（Linux 安装包 externalBin）
         if: matrix.os == 'ubuntu-latest'
         run: pnpm bundle:ctl

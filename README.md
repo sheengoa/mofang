@@ -207,7 +207,7 @@ pnpm tauri dev     # 开发模式
 pnpm tauri build   # 构建生产版本
 
 pnpm test:rust     # Rust lib 单测（Windows 下自动经 RUSTFLAGS 内嵌 manifest，语义同 CI）
-pnpm bundle:ctl    # Linux 打包前置：构建并落位 mofang-ctl 控制器（externalBin 不参与编译）
+pnpm bundle:ctl    # Linux cargo 命令前置：构建并落位 mofang-ctl 控制器（tauri-build 校验 externalBin 路径，bundler 不编译它）
 ```
 
 > Windows 提示：若 Visual Studio 被安装在非默认位置（SDK 注册表信息缺失），或在 Git Bash 中构建时报 `link.exe` 冲突（误用了 `/usr/bin/link.exe`），需要一个本地启动脚本设置 MSVC/SDK 环境变量：把真实 MSVC 的 `bin\Hostx64\x64` 置于 `PATH` 最前，并设置 `INCLUDE`/`LIB` 指向 MSVC 与 Windows SDK 的 include/lib 目录。

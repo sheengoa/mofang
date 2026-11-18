@@ -556,11 +556,13 @@ describe("integration regressions", () => {
     expect(config.app.security.csp).toContain("media-src 'self' data: blob: http://127.0.0.1:*");
     expect(config.app.security.assetProtocol.enable).toBe(false);
     // ctl 控制器已重写为 Rust（src-tauri/src/bin/mofang-ctl.rs），随 Linux
-    // 安装包分发改走 externalBin——bundler 不编译 externalBin，打包前经
-    // `pnpm bundle:ctl` 把构建产物落位到 src-tauri/binaries/（scripts/
-    // build-mofang-ctl.mjs，不进 git）；Linux 专属打包配置拆到
-    // tauri.linux.conf.json。ffmpeg 资源目录随包分发不变（视频首帧/尾帧
-    // 节点 2026-11-01，二进制本体不入库、缺失时退回 PATH）。
+    // 安装包分发改走 externalBin——tauri-build 构建脚本在一切 Linux cargo
+    // 命令校验路径存在（gate 经 pnpm bundle:ctl 先落占位再编译），bundler
+    // 不编译 externalBin（打包前经 `pnpm bundle:ctl` 落位真实产物到
+    // src-tauri/binaries/，scripts/build-mofang-ctl.mjs，不进 git）；
+    // Linux 专属打包配置拆到 tauri.linux.conf.json。ffmpeg 资源目录随包
+    // 分发不变（视频首帧/尾帧节点 2026-11-01，二进制本体不入库、缺失时
+    // 退回 PATH）。
     expect(config.bundle.resources).toEqual({ "resources/ffmpeg": "ffmpeg" });
     const linuxConfig = JSON.parse(
       readSource("../../src-tauri/tauri.linux.conf.json"),

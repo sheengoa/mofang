@@ -58,6 +58,13 @@ jobs:
         run: pnpm test
         working-directory: .
 
+      # externalBin 路径校验由 tauri-build 构建脚本在一切 Linux cargo 命令
+      # （含本 job 的 cargo test）执行——先落位占位并编译真实控制器（顺带
+      # 把 mofang-ctl 本体的编译验证纳入门禁），脚本见 build-mofang-ctl.mjs。
+      - name: 落位 mofang-ctl 控制器（externalBin 路径校验前置）
+        run: pnpm bundle:ctl
+        working-directory: .
+
       - name: Rust 测试
         run: cargo test
         working-directory: src-tauri
