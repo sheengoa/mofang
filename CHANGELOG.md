@@ -8,6 +8,24 @@
 
 <!-- 新版本插入位置 -->
 
+## [0.1.1] - 2026-11-18
+
+### 功能
+- 径向菜单定时粘贴——到点自动粘贴、可选回车发送、主窗口角标管理
+- 渠道行「获取模型列表」——设置页画布渠道编辑表单模型字段旁一键拉取该渠道可用清单，点选即提交落库：ai_list_models Rust 命令（OpenAI 兼容 GET {base}/models / Gemini GET {base}/v1beta/models，Key 只在 Rust 侧持取拼头绝不回传前端，渠道级>全局两级代理回退与超时钳制同测速语义，中转站非标准信封 models[] 宽容回退、Gemini 缺 supportedGenerationMethods 视为支持）；store listAiModels（形状守卫同渠道 CRUD）+ 弹层 portal 就地展示（外点关闭捕获阶段放行、多行互斥、fetching 态防双击、overrideModel 绕闭包旧值点选即提交）+ 中英 i18n 与样式 + dev mock 假清单与守卫测试
+
+### 修复
+- 设置页画布渠道编辑/新建必现「界面出现异常」崩溃——create/update_ai_channel 误返单渠道对象，前端当数组 .filter 当场 TypeError 崩穿根级错误边界（2026-11-18 实证）：后端两条命令改回全量列表（list_channels_internal 按 sort_order 排序，命令注释存档事故），前端 store 补数组形状守卫（形状漂移抛可见错误，绝不把非数组塞进 aiChannels），dev mock 同契约对齐（create/update 均返回排序全量列表、apiKeySet 以真实 Key 推导），守卫回归测试三例
+- Linux CI 的 Rust 测试被 externalBin 路径校验拦死——tauri-build 构建脚本在一切 Linux cargo 命令（check/test/dev/build，含 bundle:ctl 自身的 cargo build）都校验 src-tauri/binaries/mofang-ctl-<triple> 存在，并非仅 bundler 阶段（0.1.1 发布实证：gate 的 cargo test 退出 101）：build-mofang-ctl.mjs 先落 0 字节占位满足校验、编译成功后真实产物覆盖；ci.yml test 与 build.yml gate 的 cargo test 前置 pnpm bundle:ctl（顺带把控制器本体编译纳入门禁），打包 job 注释与 README 表述同步纠偏
+- mofang-ctl 在 Linux 上的 E0716 编译错误——连接失败提示分支把 &format! 临时值嵌在 if 表达式参数里，临时值生命周期不透过 if 表达式延展（notify 的借用悬垂，Linux CI 实证，Windows 侧 stub 不编译此路径故未暴露）；改为先落 let String 再借用。两个 bin 均经 x86_64-unknown-linux-gnu 交叉 cargo check 本地验证（临时工程同依赖 libc/x11rb），Linux 侧编译盲区就此关闭
+
+### 工程
+- mofang-ctl 控制器重写为 Rust 独立小二进制，测试与打包脚本化收尾——scripts/mofang-ctl（shell）与 radial-input-doctor.py（Python 诊断）迁入 src/bin/（mofang-ctl.rs 纯 std+libc Unix socket 控制器 / mofang-doctor.rs x11rb X11 input shape 取证工具，均带非宿主平台兜底 stub 跨平台可编译）；Linux 打包改 externalBin 分发（tauri.linux.conf.json 收窄 appimage+deb，打包前 pnpm bundle:ctl 落位 binaries/，bundler 不编译 externalBin）；test.cmd 批处理退役改 pnpm test:rust（scripts/test-rust.mjs，RUSTFLAGS 注入 tests.manifest，CI 两 workflow 同语义内联切换）；Cargo.toml default-run 指明主程序二进制（src/bin 多目标下 cargo run 歧义）
+
+### 文档
+- 0.1.0 CHANGELOG 润色——首个独立版本功能与工程总述（发布后润色补交惯例）
+
+
 ## [0.1.0] - 2026-11-15
 
 首个独立版本：由 Copy Creator（fork 自 hu-qi-jia/copy-creator，MIT）更名演进为「墨坊 MoFang」——面向内容创作者的 PC 端桌面工作台。
