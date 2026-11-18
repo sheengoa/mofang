@@ -42,7 +42,6 @@
     "active": true,
     "targets": ["appimage", "deb", "nsis", "msi"],
     "resources": {
-      "../scripts/mofang-ctl": "mofang-ctl",
       "resources/ffmpeg": "ffmpeg"
     },
     "icon": [

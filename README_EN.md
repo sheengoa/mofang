@@ -149,13 +149,13 @@ sudo dpkg -i mofang_*.deb
 3. Set your library folder in "Library Settings", then drop files in — they are managed automatically
 4. Create groups in Quick Input, store your phrases, click to paste
 5. On the canvas, drop reference images, write prompts, wire nodes, generate — outputs land in the library
-6. Ubuntu global shortcuts bind the `mofang-ctl` script (ships with installers) via "Settings → Keyboard → Custom Shortcuts":
+6. Ubuntu global shortcuts bind the `mofang-ctl` controller (ships with installers; deb installs it to `/usr/bin/mofang-ctl`, AppImage carries it under `usr/bin/` of the mount point) via "Settings → Keyboard → Custom Shortcuts":
 
    | Name | Command | Suggested Shortcut |
    |:---|:---|:---|
-   | MoFang — Window | `path/to/mofang-ctl show` | `Ctrl+Shift+V` |
-   | MoFang — Radial Menu | `path/to/mofang-ctl radial` | `Ctrl+Shift+B` |
-   | MoFang — New Clipboard | `path/to/mofang-ctl new-clipboard` | `Ctrl+Shift+N` |
+   | MoFang — Window | `mofang-ctl show` | `Ctrl+Shift+V` |
+   | MoFang — Radial Menu | `mofang-ctl radial` | `Ctrl+Shift+B` |
+   | MoFang — New Clipboard | `mofang-ctl new-clipboard` | `Ctrl+Shift+N` |
 
 ## Tech stack
 
@@ -168,6 +168,19 @@ sudo dpkg -i mofang_*.deb
 | State management | Zustand |
 | Local storage | SQLite (rusqlite, bundled) |
 | Internationalization | react-i18next (Simplified Chinese / English) |
+
+### Language landscape & division of labor
+
+The two-language core (TypeScript + Rust) is the inherent shape of the Tauri architecture — not something to "unify". Each language has a clear territory; place new code by the table:
+
+| Language | Territory | Boundary |
+|:---|:---|:---|
+| TypeScript | all of `src/` | the only UI-layer language |
+| Rust | the `src-tauri/` backend | the only backend / system-layer language; `src/bin/` also holds the `mofang-ctl` controller shipped with Linux installers and the X11 diagnostic `mofang-doctor` |
+| CSS | `src/styles/` | the only styling language — deliberately no Tailwind / SCSS or other preprocessors |
+| Node (ESM) | `scripts/*.mjs` | toolchain only: code generation, release, controller placement, Rust test entry |
+
+New scripts default to Node (toolchain) or Rust (needs to ship with installers); GNU make / Batchfile / Shell / Python do not enter the repo.
 
 ## Development guide
 
@@ -192,6 +205,9 @@ pnpm install
 
 pnpm tauri dev     # development mode
 pnpm tauri build   # production build
+
+pnpm test:rust     # Rust lib tests (Windows embeds the manifest via RUSTFLAGS automatically, same as CI)
+pnpm bundle:ctl    # Pre-step for Linux bundling: build & place the mofang-ctl controller (externalBin is not compiled by the bundler)
 ```
 
 > Windows note: if Visual Studio lives outside the default location (missing SDK registry entries), or building from Git Bash fails with a `link.exe` conflict (the wrong `/usr/bin/link.exe` gets picked up), use a local launcher script that sets up the MSVC/SDK environment: put the real MSVC `bin\Hostx64\x64` first on `PATH` and point `INCLUDE`/`LIB` at the MSVC and Windows SDK include/lib directories.
@@ -218,12 +234,11 @@ Source files in the canvas domain (free canvas + project canvas) are capped at 1
 │   ├── utils/              # Utility functions
 │   └── types/              # TypeScript type definitions
 ├── src-tauri/              # Tauri backend source code
-│   ├── src/                # Rust source code (clipboard, resource library, AI generation, canvas, paste, etc.)
-│   ├── test.cmd            # Windows launcher for Rust unit tests (embeds a Common-Controls v6 manifest)
+│   ├── src/                # Rust source code (clipboard, resource library, AI generation, canvas, paste, mofang-ctl controller, etc.)
 │   └── Cargo.toml          # Rust dependency config
 ├── public/                 # Static assets
 ├── config/media-types.json # Single source for extension lists
-└── scripts/                # Generators and release scripts
+└── scripts/                # Generators and release scripts (incl. mofang-ctl placement, Rust test entry)
 ```
 
 Naming note: the in-app feature is called "Quick Input" (快捷输入); code and IPC commands keep the historical identifiers `quick_input` / `phrases` (e.g. `get_all_phrases`, the `phrases` table) as semantic equivalents. The on-disk library conventions (attachment folder `.copy-creator/attachments`, auto-naming prefix `copy-creator-{id}-`) are compatibility contracts for existing data and stay unchanged.

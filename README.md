@@ -149,13 +149,13 @@ sudo dpkg -i mofang_*.deb
 3. 资源页「库设置」自定义库目录后，拖文件进去即被纳管
 4. 快捷输入页建分组、录话术，点击即粘贴
 5. 画布页拖入参考图、写下提示词、连线生图，产物一键入库
-6. Ubuntu 全局快捷键经「设置 → 键盘 → 自定义快捷键」绑定 `mofang-ctl` 脚本（随安装包附带）：
+6. Ubuntu 全局快捷键经「设置 → 键盘 → 自定义快捷键」绑定 `mofang-ctl` 控制器（随安装包附带，deb 安装后位于 `/usr/bin/mofang-ctl`；AppImage 位于挂载目录 `usr/bin/` 下）：
 
    | 名称 | 命令 | 建议快捷键 |
    |:---|:---|:---|
-   | 墨坊 — 窗口 | `path/to/mofang-ctl show` | `Ctrl+Shift+V` |
-   | 墨坊 — 径向菜单 | `path/to/mofang-ctl radial` | `Ctrl+Shift+B` |
-   | 墨坊 — 新建内容 | `path/to/mofang-ctl new-clipboard` | `Ctrl+Shift+N` |
+   | 墨坊 — 窗口 | `mofang-ctl show` | `Ctrl+Shift+V` |
+   | 墨坊 — 径向菜单 | `mofang-ctl radial` | `Ctrl+Shift+B` |
+   | 墨坊 — 新建内容 | `mofang-ctl new-clipboard` | `Ctrl+Shift+N` |
 
 ## 技术栈
 
@@ -168,6 +168,19 @@ sudo dpkg -i mofang_*.deb
 | 状态管理 | Zustand |
 | 本地存储 | SQLite（rusqlite, bundled） |
 | 国际化 | react-i18next（简体中文 / English） |
+
+### 语言版图与分工
+
+双语言主体（TypeScript + Rust）是 Tauri 架构本身的形态，不做「统一」；每种语言有明确领地，新代码先看表入座：
+
+| 语言 | 领地 | 边界 |
+|:---|:---|:---|
+| TypeScript | `src/` 前端全部 | UI 层唯一语言 |
+| Rust | `src-tauri/` 底座 | 后端 / 系统层唯一语言；`src/bin/` 下随 Linux 安装包分发的 `mofang-ctl` 控制器与 X11 诊断工具 `mofang-doctor` 也是 Rust |
+| CSS | `src/styles/` | 样式唯一语言——刻意不引 Tailwind / SCSS 等预处理器 |
+| Node（ESM） | `scripts/*.mjs` | 仅限工具链：代码生成、发布、控制器落位、Rust 单测入口 |
+
+新增脚本默认 Node（工具链）或 Rust（需随包分发）；GNU make / Batchfile / Shell / Python 不入库。
 
 ## 开发指南
 
@@ -192,6 +205,9 @@ pnpm install
 
 pnpm tauri dev     # 开发模式
 pnpm tauri build   # 构建生产版本
+
+pnpm test:rust     # Rust lib 单测（Windows 下自动经 RUSTFLAGS 内嵌 manifest，语义同 CI）
+pnpm bundle:ctl    # Linux 打包前置：构建并落位 mofang-ctl 控制器（externalBin 不参与编译）
 ```
 
 > Windows 提示：若 Visual Studio 被安装在非默认位置（SDK 注册表信息缺失），或在 Git Bash 中构建时报 `link.exe` 冲突（误用了 `/usr/bin/link.exe`），需要一个本地启动脚本设置 MSVC/SDK 环境变量：把真实 MSVC 的 `bin\Hostx64\x64` 置于 `PATH` 最前，并设置 `INCLUDE`/`LIB` 指向 MSVC 与 Windows SDK 的 include/lib 目录。
@@ -218,12 +234,11 @@ pnpm tauri build   # 构建生产版本
 │   ├── utils/              # 工具函数
 │   └── types/              # TypeScript 类型定义
 ├── src-tauri/              # Tauri 后端源码
-│   ├── src/                # Rust 源码（剪切板、资源库、AI 生图、画布、粘贴等模块）
-│   ├── test.cmd            # Windows 下 Rust 单测启动脚本（内嵌 Common-Controls v6 清单）
+│   ├── src/                # Rust 源码（剪切板、资源库、AI 生图、画布、粘贴、mofang-ctl 控制器等）
 │   └── Cargo.toml          # Rust 依赖配置
 ├── public/                 # 静态资源
 ├── config/media-types.json # 扩展名清单唯一源
-└── scripts/                # 生成器与发布脚本
+└── scripts/                # 生成器与发布脚本（含 mofang-ctl 落位、Rust 单测入口）
 ```
 
 命名说明：应用内功能名为「快捷输入」（英文 Quick Input）；代码与 IPC 命令沿用历史标识 `quick_input` / `phrases`（如 `get_all_phrases`、`phrases` 表），与界面名语义等价，新增文档统一使用「快捷输入」。资源库磁盘约定（附件目录 `.copy-creator/attachments`、自动命名前缀 `copy-creator-{id}-`）为既有数据兼容契约，保持不变。

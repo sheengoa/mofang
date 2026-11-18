@@ -30,9 +30,6 @@ dev.cmd
 **/.superpowers/
 .workbuddy/
 
-# Python 诊断脚本的字节码缓存(运行 scripts/radial-input-doctor.py 等产生)
-**/__pycache__/
-
 # ZCode 会话工具产物（计划文件等）
 .zcode/
 
@@ -40,6 +37,10 @@ dev.cmd
 # src-tauri/resources/ffmpeg/README.txt）
 src-tauri/resources/ffmpeg/ffmpeg.exe
 src-tauri/resources/ffmpeg/ffmpeg
+
+# mofang-ctl 控制器落位目录（pnpm bundle:ctl 构建产物，打包 externalBin 所需，
+# 不进 git；放置说明见 scripts/build-mofang-ctl.mjs）
+src-tauri/binaries/
 
 # 依赖与构建产物
 node_modules/

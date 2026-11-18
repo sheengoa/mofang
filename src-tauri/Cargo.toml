@@ -7,6 +7,9 @@ license = "MIT"
 repository = "https://github.com/sheengoa/mofang"
 edition = "2021"
 rust-version = "1.77.2"
+# src/bin/ 下另有 mofang-ctl / mofang-doctor（随 Linux 安装包分发的控制器与
+# X11 诊断工具），`cargo run` / `tauri dev` 需要指明默认二进制是主程序。
+default-run = "mofang"
 
 [lib]
 name = "app_lib"

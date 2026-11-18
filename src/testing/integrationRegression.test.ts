@@ -555,12 +555,20 @@ describe("integration regressions", () => {
     expect(config.app.security.csp).not.toContain("https:");
     expect(config.app.security.csp).toContain("media-src 'self' data: blob: http://127.0.0.1:*");
     expect(config.app.security.assetProtocol.enable).toBe(false);
-    // ctl 脚本随安装包分发（F1 收尾）；ffmpeg 资源目录随包分发（视频
-    // 首帧/尾帧节点 2026-11-01，二进制本体不入库、缺失时退回 PATH）。
-    expect(config.bundle.resources).toEqual({
-      "../scripts/mofang-ctl": "mofang-ctl",
-      "resources/ffmpeg": "ffmpeg",
-    });
+    // ctl 控制器已重写为 Rust（src-tauri/src/bin/mofang-ctl.rs），随 Linux
+    // 安装包分发改走 externalBin——bundler 不编译 externalBin，打包前经
+    // `pnpm bundle:ctl` 把构建产物落位到 src-tauri/binaries/（scripts/
+    // build-mofang-ctl.mjs，不进 git）；Linux 专属打包配置拆到
+    // tauri.linux.conf.json。ffmpeg 资源目录随包分发不变（视频首帧/尾帧
+    // 节点 2026-11-01，二进制本体不入库、缺失时退回 PATH）。
+    expect(config.bundle.resources).toEqual({ "resources/ffmpeg": "ffmpeg" });
+    const linuxConfig = JSON.parse(
+      readSource("../../src-tauri/tauri.linux.conf.json"),
+    ) as {
+      bundle: { targets: string[]; externalBin: string[] };
+    };
+    expect(linuxConfig.bundle.targets).toEqual(["appimage", "deb"]);
+    expect(linuxConfig.bundle.externalBin).toEqual(["binaries/mofang-ctl"]);
     // 发布产物与 GitHub Releases 四件套一致（E8）。
     expect(config.bundle.targets).toEqual(["appimage", "deb", "nsis", "msi"]);
     // asset 协议已停用（E7），img-src 只放行自身、内联数据与本机 media server。

@@ -102,12 +102,15 @@ jobs:
         run: cargo check
         working-directory: src-tauri
 
-      # lib 测试进程需要嵌入 Common-Controls v6 manifest 才能启动，
-      # test.cmd 经 RUSTFLAGS 注入（本仓库 Windows 跑测试的既定方式）。
+      # lib 测试进程需要嵌入 Common-Controls v6 manifest 才能启动（build.rs
+      # 注释说明构建脚本与 rustc-link-arg-tests 均无法只作用于 lib 测试二进制），
+      # 经 RUSTFLAGS 注入 /MANIFESTINPUT 内嵌 tests.manifest——与本地
+      # `pnpm test:rust`（scripts/test-rust.mjs）同一语义。
       - name: Rust lib 测试
-        shell: cmd
-        run: test.cmd
+        run: cargo test --lib
         working-directory: src-tauri
+        env:
+          RUSTFLAGS: -C link-arg=/MANIFEST:EMBED -C link-arg=/MANIFESTINPUT:${{ github.workspace }}/src-tauri/tests.manifest
 
   build:
     needs: [gate, gate-windows]
@@ -196,6 +199,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           cp "$(command -v ffmpeg)" src-tauri/resources/ffmpeg/ffmpeg
           ls -la src-tauri/resources/ffmpeg/
+
+      # 快捷键控制器随 Linux 安装包以 externalBin 分发（deb 落 /usr/bin/mofang-ctl，
+      # AppImage 落镜像 usr/bin），bundler 不编译它，需在打包前构建落位
+      # （scripts/build-mofang-ctl.mjs）；Windows 打包目标不含 externalBin。
+      - name: 构建 mofang-ctl 控制器（Linux 安装包 externalBin）
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm bundle:ctl
 
       - name: 构建并发布
         uses: tauri-apps/tauri-action@v0
