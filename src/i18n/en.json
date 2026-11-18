@@ -130,6 +130,8 @@
       "apiKeyMissing": "Not set",
       "fieldModel": "Model",
       "modelHint": "Empty = global default",
+      "fetchModels": "Fetch models",
+      "fetchingModels": "Fetching…",
       "fieldPrice": "Price per image",
       "priceHint": "Used for scheduling",
       "namePlaceholder": "Channel name",

@@ -405,3 +405,35 @@ describe("渠道 CRUD 返回形状守卫（回归：2026-11-18 设置页必现�
     expect(useSettingsStore.getState().aiChannels).toEqual([{ ...baseChannel }]);
   });
 });
+
+describe("listAiModels 模型清单拉取（2026-11-18「获取模型列表」）", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it("透传 channelId 并原样返回清单（纯查询不写 store）", async () => {
+    const list = ["gpt-image-1", "gpt-image-2.5"];
+    invokeMock.mockResolvedValue(list);
+    useSettingsStore.setState({ aiChannels: [{ ...baseChannel }] });
+
+    const result = await useSettingsStore.getState().listAiModels("ch-1");
+
+    expect(invokeMock).toHaveBeenCalledWith("ai_list_models", { channelId: "ch-1" });
+    expect(result).toEqual(list);
+    expect(useSettingsStore.getState().aiChannels).toEqual([{ ...baseChannel }]);
+  });
+
+  it("非数组返回上抛形状异常（同渠道 CRUD 守卫）", async () => {
+    invokeMock.mockResolvedValue({ data: [] });
+
+    await expect(useSettingsStore.getState().listAiModels("ch-1")).rejects.toThrow(
+      "模型清单返回形状异常",
+    );
+  });
+
+  it("命令失败（无渠道/网络）原样上抛供行内呈现", async () => {
+    invokeMock.mockRejectedValue("渠道不存在：ch-x");
+
+    await expect(useSettingsStore.getState().listAiModels("ch-x")).rejects.toThrow("渠道不存在");
+  });
+});

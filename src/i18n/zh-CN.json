@@ -130,6 +130,8 @@
       "apiKeyMissing": "尚未设置",
       "fieldModel": "模型",
       "modelHint": "留空用全局默认",
+      "fetchModels": "获取模型列表",
+      "fetchingModels": "获取中…",
       "fieldPrice": "每张价格",
       "priceHint": "用于调度排序",
       "namePlaceholder": "渠道名称",

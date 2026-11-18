@@ -4,7 +4,8 @@
 // 生成默认值（默认模型 / 单次并发 / 请求超时）。全部自持久化：改动即
 // 落库，不走设置页统一保存按钮（与原 AI 生图分区同惯例）。
 // Key 不回传前端：列表只有掩码，编辑表单 Key 留空 = 保留原值。
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   DndContext,
@@ -87,6 +88,14 @@ function ChannelRow({
   const [proxy, setProxy] = useState(channel.proxy);
   const [error, setError] = useState("");
   const updateAiChannel = useSettingsStore((s) => s.updateAiChannel);
+  const listAiModels = useSettingsStore((s) => s.listAiModels);
+  // 模型清单拉取（2026-11-18「获取模型列表」）：弹层 portal 到窗口层防表单
+  // overflow 裁切（与画布 ParamCombo 同配方）；条目点选即提交，不依赖 blur。
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [modelPop, setModelPop] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [modelAnchor, setModelAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
+  const modelRowRef = useRef<HTMLDivElement | null>(null);
 
   // 行首状态优先级：测速中 → 转圈；限流冷却中 → 橙点 + 倒计时（悬停
   // 见触发原因）；自动停用 → 红点 +「已自动停用」徽标；最近一次测速
@@ -123,8 +132,11 @@ function ChannelRow({
         ? " bad"
         : channel.lastLatencyMs == null ? " none" : " ok";
 
-  const submit = async () => {
+  // 提交（overrideModel 供清单点选绕过 blur 直接落值：setModel 后闭包仍是
+  // 旧值，重渲染前主动提交必须显式带上新值）。
+  const submit = async (overrideModel?: string) => {
     setError("");
+    const modelValue = overrideModel ?? model;
     // 无变更不提交：blur 逐字段触发，原样提交会顺带把后端的故障状态
     //（auto_disabled / last_error / 测速记录）重置掉。
     const price = priceText.trim() === "" ? null : Number.parseFloat(priceText);
@@ -137,7 +149,7 @@ function ChannelRow({
       protocol === channel.protocol &&
       baseUrl === channel.baseUrl &&
       apiKey.trim() === "" &&
-      model === channel.model &&
+      modelValue === channel.model &&
       currency === channel.currency &&
       proxyTrimmed === channel.proxy &&
       !priceDirty
@@ -158,7 +170,7 @@ function ChannelRow({
         protocol,
         baseUrl,
         apiKey: apiKey.trim() === "" ? null : apiKey.trim(),
-        model,
+        model: modelValue,
         price,
         currency,
         proxy: proxyTrimmed,
@@ -166,6 +178,48 @@ function ChannelRow({
     } catch (e) {
       setError(String(e));
     }
+  };
+
+  // 外点关闭清单弹层（捕获阶段同 ParamCombo；portal 弹层内点击放行）。
+  useEffect(() => {
+    if (!modelPop) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (modelRowRef.current?.contains(target)) return;
+      const pop = document.querySelector(".canvas-model-pop");
+      if (pop?.contains(target)) return;
+      setModelPop(false);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, [modelPop]);
+
+  /** 拉取清单并就地弹出（每次拉取新鲜值——渠道 Key/代理可能刚改过）。 */
+  const toggleModelList = async () => {
+    if (modelPop) {
+      setModelPop(false);
+      return;
+    }
+    const rect = modelRowRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setFetchingModels(true);
+    setError("");
+    try {
+      const list = await listAiModels(channel.id);
+      setModelAnchor({ left: rect.left, top: rect.bottom + 4, width: rect.width });
+      setModelPop(true);
+      setFetchedModels(list);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setFetchingModels(false);
+    }
+  };
+
+  const pickModel = (m: string) => {
+    setModelPop(false);
+    setModel(m);
+    void submit(m);
   };
 
   return (
@@ -300,13 +354,47 @@ function ChannelRow({
                 {t("settings.canvas.fieldModel")}
                 <em> · {t("settings.canvas.modelHint")}</em>
               </span>
-              <input
-                className="settings-input canvas-mono"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                onBlur={() => void submit()}
-                spellCheck={false}
-              />
+              <div className="canvas-model-row" ref={modelRowRef}>
+                <input
+                  className="settings-input canvas-mono"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  onBlur={() => void submit()}
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="canvas-model-fetch"
+                  disabled={fetchingModels}
+                  data-fetching={fetchingModels ? "1" : undefined}
+                  onClick={() => void toggleModelList()}
+                >
+                  <i className="canvas-btn-spin" />
+                  {fetchingModels ? t("settings.canvas.fetchingModels") : t("settings.canvas.fetchModels")}
+                </button>
+              </div>
+              {modelPop &&
+                modelAnchor &&
+                fetchedModels.length > 0 &&
+                createPortal(
+                  <div
+                    className="canvas-model-pop"
+                    style={{ left: modelAnchor.left, top: modelAnchor.top, width: modelAnchor.width }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    {fetchedModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`canvas-model-pop-item${m === model ? " is-current" : ""}`}
+                        onClick={() => pickModel(m)}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>,
+                  document.body,
+                )}
             </div>
             <div className="canvas-field">
               <span className="canvas-field-label">

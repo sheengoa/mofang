@@ -17,6 +17,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 mod cancel;
+mod models;
 mod protocol_gemini;
 mod protocol_openai;
 mod scheduling;
@@ -26,6 +27,9 @@ mod upstream;
 // 子模块职责拆分（阶段 9a）：兄弟模块互相只经父模块可见性协作——
 // 此处统一 use 再由各子模块 use super::* 传递。
 use cancel::{cancel_registry, ImageTaskResult};
+// 模型清单命令经 glob 再导出供 generate_handler 引用（与 db::ai_channel 同模式；
+// tauri 的 __cmd__ 宏靠 glob 一起解析，单条 pub use 只带函数会注册失败）。
+pub use models::*;
 use protocol_gemini::{gemini_base_url, gemini_model_name, request_gemini};
 use protocol_openai::{openai_api_url, openai_generations_body, request_openai};
 use scheduling::{

@@ -194,6 +194,8 @@ interface SettingsState {
   restoreAiChannel: (id: string) => Promise<void>;
   /** 单渠道测速：真实发一次最小生图请求，结果（延迟/错误）写回列表。 */
   testAiChannel: (id: string) => Promise<{ ok: boolean; latencyMs?: number; error?: string }>;
+  /** 拉取渠道可用模型清单（设置页渠道行「获取模型列表」），失败上抛。 */
+  listAiModels: (id: string) => Promise<string[]>;
   /** 调度策略与故障处理：settings 批量落库 + 本地同步。 */
   saveAiScheduling: (patch: {
     aiStrategy?: AiStrategy;
@@ -655,6 +657,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       ),
     });
     return result;
+  },
+
+  /** 拉取渠道可用模型清单（Rust 侧持 Key 请求 /models，前端只见清单）：
+   *  纯查询不写 store，失败原样上抛给渠道行就地呈现。 */
+  listAiModels: async (id) => {
+    const models = await invoke<string[]>("ai_list_models", { channelId: id });
+    // 形状守卫同渠道 CRUD：非数组上抛可见错误，绝不把异常值交给调用方渲染。
+    if (!Array.isArray(models)) throw new Error("模型清单返回形状异常");
+    return models;
   },
 
   saveAiScheduling: async (patch) => {

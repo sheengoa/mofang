@@ -307,6 +307,10 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
       }
       return null;
     }
+    case "ai_list_models": {
+      // 浏览器 dev 验证环境：返回稳定假清单（真实拉取在 Rust 侧持 Key 完成）。
+      return ["gpt-image-1", "gpt-image-2.5", "gemini-2.5-flash-image", "flux-pro-1.1"];
+    }
     case "restore_ai_channel": {
       const row = db.ai_channels.find((c) => c.id === args.id);
       if (row) {

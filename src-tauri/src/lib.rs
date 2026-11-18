@@ -709,6 +709,7 @@ pub fn run() {
             db::canvas_set_groups,
             ai::ai_generate_image,
             ai::ai_test_channel,
+            ai::ai_list_models,
             canvas_media::canvas_pick_media_file,
             canvas_media::canvas_authorize_media,
             canvas_media::canvas_pick_save_dir,
