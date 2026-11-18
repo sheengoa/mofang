@@ -138,14 +138,14 @@ fn run() -> i32 {
         }
     }
 
-    notify(
-        "墨坊 MoFang",
-        if last_err.is_empty() {
-            "无法连接到应用"
-        } else {
-            &format!("无法连接: {last_err}")
-        },
-    );
+    // 临时值生命周期不透过 if 表达式参数（E0716，Linux 交叉编译实证）——
+    // 先落 let 再借用。
+    let message = if last_err.is_empty() {
+        "无法连接到应用".to_string()
+    } else {
+        format!("无法连接: {last_err}")
+    };
+    notify("墨坊 MoFang", &message);
     1
 }
 
