@@ -127,20 +127,31 @@ describe("SchedulePanel（真实链路：动作钮 → hook → store → invoke
   });
 
   it("custom time confirm uses the picked hour/minute", async () => {
-    render(<TestHost />);
-    openPanel();
-    // 默认自定义时刻 = 打开面板的小时 +1 整点（今天 HH:00，不会触发顺延）。
-    fireEvent.click(screen.getByText(/今天 \d{2}:00/));
-    await waitFor(() => {
-      expect(invokeMock).toHaveBeenCalledWith(
-        "create_scheduled_paste",
-        expect.objectContaining({ payloadKind: "text" }),
-      );
-    });
-    const args = invokeMock.mock.calls.find(
-      (call) => call[0] === "create_scheduled_paste",
-    )?.[1] as { fireAtMs: number };
-    expect(new Date(args.fireAtMs).getMinutes()).toBe(0);
+    // 默认自定义时刻 = 打开面板的小时 +1 整点——真实时钟落在 23 点段时
+    // (23+1)%24=0 触发顺延（面板显示「明天 00:00」），「今天 HH:00」断言
+    // 必挂（时钟窗口 flake）。固定系统时钟到 10:30 安全时刻，用例不再随
+    // 运行时间漂移；shouldAdvanceTime 让定时器仍随真实时间推进，waitFor
+    // 照常工作。
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 5, 15, 10, 30, 0));
+    try {
+      render(<TestHost />);
+      openPanel();
+      // 默认自定义时刻 = 打开面板的小时 +1 整点（今天 11:00，不会触发顺延）。
+      fireEvent.click(screen.getByText(/今天 \d{2}:00/));
+      await waitFor(() => {
+        expect(invokeMock).toHaveBeenCalledWith(
+          "create_scheduled_paste",
+          expect.objectContaining({ payloadKind: "text" }),
+        );
+      });
+      const args = invokeMock.mock.calls.find(
+        (call) => call[0] === "create_scheduled_paste",
+      )?.[1] as { fireAtMs: number };
+      expect(new Date(args.fireAtMs).getMinutes()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("create failure surfaces the error inside the panel instead of hiding the menu", async () => {
