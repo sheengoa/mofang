@@ -8,6 +8,19 @@
 
 <!-- 新版本插入位置 -->
 
+## [0.1.2] - 2026-11-19
+
+### 功能
+- 径向菜单三区关键词搜索——剪藏/快捷输入/资源导航栏下各一行常驻搜索框（唯一新增元素，视觉源同主窗口 SearchInput：--chip-bg 灰底、聚焦 accent 光圈），关键词在当前 chips 选中范围内实时过滤并高亮命中（复用主窗口 HighlightText / mark.search-highlight 亮暗两套，命中站点为条目主文本、备注、资源标题三处）：过滤收口 radialItems.filterItemsByQuery（大小写不敏感子串，空词原返回不抖 memo）；键盘交互收口 RadialSearchBar——打开菜单自动聚焦直接打字即搜、Enter 粘贴首条命中（空词守卫不动作，防自动聚焦下误按意外粘贴当前视图首条）、Esc 两段式（有关键词先清词并 stopPropagation 拦截 document 收起处理器，无关键词才收菜单）、× 一键清词；词变与切 tab/类别/分组同口径收起预览、同弃滚动锚点回顶；show 事件与选择态同口径防御清词，hide 路径 resetState 清词保证每次呼出全新会话；分组下拉自 index 原样拆出 ResourceGroupDropdown（portal 同 SchedulePanel 模式，为规则 27 行数腾位——index 净增 0 行守住千行红线）；i18n 中英各四键；filterItemsByQuery 守卫测试四例（空词同引用/子串命中/备注与摘要/无命中）。顺带收入工作区既存的条目动作区定时按钮前移（移到预览按钮之前）调整。验证：typecheck / eslint / 562 测试全过 + pnpm build 生产构建 + 浏览器 mock 真组件全回归（三 tab 搜索高亮、Esc 两段式、Enter 守卫与正路径、分组下拉开合定位与子分组切换、外点关闭、预览收起、防御清词）。
+- 自由画布视频剪辑节点（video_trim）——视频工具家族第六节点补上「把视频裁成视频」的空缺（既有五节点产物皆图/GIF/音频，唯无裁段导出；首/尾帧/任意抽帧/转 GIF/抽音轨之外，源视频进、成段 mp4 出）。用户定案：①单段裁剪（时间轴拖一条选区导出一段 mp4）；②双编码模式切换——精确剪（libx264 重编码帧级精准，默认）/ 快速剪（-c copy 流直拷秒出，切点对齐关键帧，源编码与 mp4 容器不兼容时报错行内可见可切回精确）。实现完全复用既有基建零新轮子：选片进节点（资源库/本地文件双入口，同家族惯例无输入口）、VideoToolBody 监视器+缩略图时间轴+侧栏三段式（range 选区无 GIF 10s 上限、选区循环小样预览、产物为视频故执行后监视器保持播源片同音轨节点行为）、ffmpeg 三件套与 canvas-gen 产物落盘与媒体回环预览。交互侧：侧栏两枚 mode pill（复用音轨格式 pill 的 fc-vt-pills 样式）+起点/时长读数（≤0 显示「整段」）+hint（快速剪切点关键帧对齐预期偏移提示），执行文案链 剪辑导出/重新剪辑，完成态「已剪辑」徽标（剪辑 · Ns）。前端接线：canvasStore 增 type 与 VideoToolMeta kind 联合加 video_trim+可选 mode；videoTool.tsx 第 4 个 def（菜单 load 组 Icons.crop、accent MEDIA_COLOR.video、家族同尺寸、输出口 mediaKind:"video"——工具家族首个视频产物，下游四入口 accepts 全补：preview_video/save_video/collection_video/gen_video 的 video 口）；VideoToolBody isTrim 分支（meta 守卫/isRange/产物不进图片 thumb/徽标/参数区/文案链）；videoToolRuntime commitVideoTool 与 runVideoTool 守卫+runVideoTool 分支 invoke canvas_trim_video，clearFrameVideo 换片保留 mode（同 format 保留逻辑）；FreeCanvas applyFrameVideo 重置分支与换片保留 mode。Rust 侧：NodeMeta::VideoTrim 变体（字段全 serde default，mode 空串=precise、duration_secs≤0=整段）+default_for("video_trim")+kind()（漏 default_for 建节点会被未知类型拒绝）；canvas_trim_video 命令（未加载/未授权守卫、start 钳制、-ss/-t 输入侧、precise libx264 crf18 veryfast yuv420p+aac、fast -c copy 双双 +faststart、产物 canvas-gen/<uuid>.mp4、0 字节报错）；lib.rs generate_handler 注册（守卫规则 28 三方对齐，mock 同步 case 回 mock 短片）。审查修复两处隐性回归：①ai/upstream.rs member_reference 与 collect_upstream 两 match 缺 VideoTrim 臂——wildcard 臂吞掉无编译报警，剪辑产物进 AI 生成的参考路径会被静默丢弃，两臂同补且 collect_upstream_video_tool_reference 测试加剪辑行回归（日后新增持 resource_path 产物的节点再漏臂即红）；②mock canvas_save_to_library 入库 kind 硬编码 image——视频剪辑产物入库误标图片，改 fileMediaKindFromPath 按扩展名派生（dataURL 按前缀嗅探兜底）。i18n 中英各 13 键（node/typeHint/trim 系 11 键）。测试：videoTrimBody.test.tsx 五例（空态入口无参数区/参数态 precise 默认+整段/切快速剪写 metadata mode=fast/执行走运行时/完成态徽标与重执行文案）；cargo 324 全绿（upstream 回归扩充）。验证：eslint/typecheck/vitest 562 全过+pnpm build 生产构建+浏览器 mock 真组件全回归（菜单建节点→库选片→时间轴拖选区→模式切换→执行→徽标完成态→连 preview_video 播产物）+真机 ffmpeg 9.0.2 实测精确/快速两模式（含热键冲突排查：与已安装版并存时全局快捷键被占，杀旧实例后注册正常）。
+
+### 工程
+- prototypes/ 原型产物目录补进 .gitignore——对齐 prototype/（单数）既有约定（「Local browser QA and prototype artifacts 仅本地留存不入库」），径向菜单搜索原型 HTML 与对照截图等本地设计产物原样保留本地，工作区自此干净可过发布 preflight
+
+### 文档
+- 0.1.1 CHANGELOG 润色——首个补丁版本总述与条目收敛，构建链两修复并作一条（发布后润色补交惯例）
+
+
 ## [0.1.1] - 2026-11-18
 
 0.1.0 后首个迭代：画布渠道两处体验补全，与发布管线的首次实战校准。设置页渠道编辑/新建必现的「界面出现异常」崩溃根除（前后端列表契约对齐 + 前端形状守卫）；渠道行新增「获取模型列表」一键拉取可用清单点选即用；随 Linux 安装包分发的快捷键控制器自 shell 脚本重写为 Rust 独立小二进制（externalBin 分发）。发布 gate 实战暴露并修掉两处 Linux 侧盲区——externalBin 路径校验前置与控制器编译错误，控制器与 X11 诊断工具自此纳入交叉编译验证。另含径向菜单定时粘贴。
