@@ -6,13 +6,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { getResourceFileName } from "../../domain/fileName";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { WindowControlButtons } from "../WindowControlButtons";
 import { useWindowMaximized } from "../../hooks/useWindowMaximized";
 import { resolveDoubleEnterSave } from "../../utils/doubleEnterShortcut";
 import FindReplaceBar from "../../components/FindReplaceBar";
 import { GroupTwistButton } from "../GroupTwistButton";
+import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
 import i18n from "../../i18n";
 import StashEditor, { type StashEditorHandle, type StashImage } from "./StashEditor";
+import { classifyStashPaths, createStashFileItem, type StashFileItem } from "./stashFiles";
 import { WindowResizeHandles } from "../WindowResizeHandles";
 import { usePersistWindowSize } from "../../hooks/usePersistWindowSize";
 import type { ClipboardStorageMode, ResourceFolder } from "../../types";
@@ -45,6 +48,11 @@ export default function ClipboardCreateDialog() {
   const { t } = useTranslation();
   const [content, setContent] = useState("");
   const [images, setImages] = useState<StashImage[]>([]);
+  // 附件托盘（非图片文件）：保存时按当前保存位置落库——剪藏板建引用
+  // 原路径的 file 记录，资源复制进所选分组。图片不进托盘，走编辑器
+  // 图片占位流（与粘贴图片同语义）。
+  const [files, setFiles] = useState<StashFileItem[]>([]);
+  const [dragActive, setDragActive] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [saving, setSaving] = useState(false);
   const [stashRecords, setStashRecords] = useState<StashRecord[]>([]);
@@ -86,10 +94,72 @@ export default function ClipboardCreateDialog() {
   const resetDraft = useCallback((nextContent = "", nextImages: StashImage[] = []) => {
     setContent(nextContent);
     setImages(nextImages);
+    setFiles([]);
     setResourceName("");
     setEditorVersion((version) => version + 1);
     lastEnterAtRef.current = 0;
   }, []);
+
+  // 文件入口统一分流：图片交编辑器占位流，其余进托盘（按路径去重）。
+  const addStashPaths = useCallback((paths: string[]) => {
+    const { imagePaths, filePaths } = classifyStashPaths(paths);
+    if (imagePaths.length > 0) void editorRef.current?.insertImagePaths(imagePaths);
+    if (filePaths.length === 0) return;
+    setFiles((current) => {
+      const known = new Set(current.map((item) => item.path));
+      const additions = filePaths
+        .filter((path) => !known.has(path))
+        .map(createStashFileItem);
+      return additions.length > 0 ? [...current, ...additions] : current;
+    });
+  }, []);
+
+  const removeStashFile = useCallback((id: string) => {
+    setFiles((current) => current.filter((item) => item.id !== id));
+  }, []);
+
+  // 「添加文件」：原生多选对话框。取消静默（既有惯例），其余失败原样
+  // 可见——后端文案已是可行动的中文。
+  const handlePickFiles = useCallback(async () => {
+    try {
+      const paths = await invokeNativeDialog<string[]>("select_stash_files");
+      if (paths.length > 0) addStashPaths(paths);
+    } catch (e) {
+      if (e === "cancelled") return;
+      console.error("Failed to pick stash files:", e);
+      setError(typeof e === "string" && e.trim() ? e : i18n.t("resources.pickFileError"));
+    }
+  }, [addStashPaths]);
+
+  // 主窗口 dragDropEnabled 默认开启，HTML5 drop 被拦截：文件路径只能经
+  // Tauri drag-drop 事件获取（PhraseDialog 同款）。整个窗口都是投放区。
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (cancelled) return;
+        if (event.payload.type === "enter" || event.payload.type === "over") {
+          setDragActive(true);
+        } else if (event.payload.type === "leave") {
+          setDragActive(false);
+        } else if (event.payload.type === "drop") {
+          setDragActive(false);
+          addStashPaths(event.payload.paths);
+        }
+      })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [addStashPaths]);
 
   // 剪贴板入口列出普通剪贴板记录（临时标记已废弃并迁移），资源入口列出资源记录。
   const loadStashRecords = useCallback(async (
@@ -266,7 +336,7 @@ export default function ClipboardCreateDialog() {
 
   const handleSave = useCallback(async () => {
     const trimmed = content.trim();
-    if (!trimmed || saving || images.some((image) => image.pending)) return;
+    if ((!trimmed && files.length === 0) || saving || images.some((image) => image.pending)) return;
     setSaving(true);
     setError(null);
     try {
@@ -274,6 +344,7 @@ export default function ClipboardCreateDialog() {
         id: editingId,
         content: trimmed,
         images: images.map((image) => image.sourcePath || image.dataUrl),
+        files: files.map((item) => item.path),
         storageMode,
         ...(storageMode === "resource"
           ? {
@@ -288,7 +359,9 @@ export default function ClipboardCreateDialog() {
     } catch (e) {
       console.error("Failed to save clipboard record:", e);
       // 后端给出的具体原因里，重名/分组失效/命名非法都是用户可行动的，
-      // 必须原样或转译后呈现；只有无法识别的失败才回退「请重试」。
+      // 必须原样或转译后呈现；文件入库失败（不存在/导入失败）同样带
+      // 路径可行动，未识别的字符串错误原样呈现，只有无法识别的其余
+      // 失败才回退「请重试」。
       const parsed = parseResourceSaveError(e);
       if (parsed?.kind === "nameExists") {
         setError(t("resources.nameExistsInGroup", { name: parsed.fileName }));
@@ -300,13 +373,15 @@ export default function ClipboardCreateDialog() {
       } else if (parsed?.kind === "nameInvalid") {
         setError(parsed.message);
         focusResourceNameInput();
+      } else if (typeof e === "string" && e.trim()) {
+        setError(e);
       } else {
         setError(t("resources.saveError"));
       }
     } finally {
       setSaving(false);
     }
-  }, [content, editingId, images, resourceGroupName, resourceName, saving, storageMode, hideWindow, focusResourceNameInput, loadResourceGroups, resetDraft, t]);
+  }, [content, editingId, files, images, resourceGroupName, resourceName, saving, storageMode, hideWindow, focusResourceNameInput, loadResourceGroups, resetDraft, t]);
 
   const handleSelectRecord = useCallback(async (record: StashRecord) => {
     if (loadingRecordId) return;
@@ -515,7 +590,10 @@ export default function ClipboardCreateDialog() {
           />
         </div>
       )}
-      <div onFocus={() => { setDropdownOpen(false); setGroupMenuOpen(false); }} className="clipboard-create-editor-wrap">
+      <div
+        onFocus={() => { setDropdownOpen(false); setGroupMenuOpen(false); }}
+        className={`clipboard-create-editor-wrap${dragActive ? " drag-active" : ""}`}
+      >
         {findOpen && (
           <FindReplaceBar
             query={findQuery}
@@ -548,6 +626,31 @@ export default function ClipboardCreateDialog() {
           onImageError={() => setError(t("resources.readImageError"))}
         />
       </div>
+      {files.length > 0 && (
+        <div className="clipboard-create-file-tray" role="list" aria-label={t("resources.fileTray")}>
+          {files.map((item) => (
+            <span key={item.id} className="clipboard-create-file-chip" role="listitem" title={item.path}>
+              <svg className="clipboard-create-file-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+                <polyline points="13 2 13 9 20 9" />
+              </svg>
+              <span className="clipboard-create-file-chip-name">{getResourceFileName(item.path)}</span>
+              <button
+                type="button"
+                className="clipboard-create-file-chip-remove"
+                aria-label={t("resources.removeFile")}
+                title={t("resources.removeFile")}
+                onClick={() => removeStashFile(item.id)}
+              >
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {error && <div className="clipboard-create-error" role="alert">{error}</div>}
       <div className="clipboard-create-action-bar">
         <div className="clipboard-create-bar-left">
@@ -569,6 +672,20 @@ export default function ClipboardCreateDialog() {
               {t("resources.destinationResource")}
             </button>
           </div>
+          <button
+            type="button"
+            className="clipboard-create-add-file"
+            onClick={handlePickFiles}
+            title={t("resources.addFile")}
+            aria-label={t("resources.addFile")}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span className="clipboard-create-add-file-label">{t("resources.addFile")}</span>
+          </button>
           {isResource && (
             <div className={`clipboard-create-stash-picker clipboard-create-group-picker${groupMenuOpen ? " open" : ""}`}>
               <button
@@ -701,7 +818,7 @@ export default function ClipboardCreateDialog() {
           <button
             className="dialog-btn save"
             onClick={handleSave}
-            disabled={!content.trim() || saving || loadingRecordId !== null || images.some((image) => image.pending)}
+            disabled={(!content.trim() && files.length === 0) || saving || loadingRecordId !== null || images.some((image) => image.pending)}
           >
             {saving
               ? t("common.saving")

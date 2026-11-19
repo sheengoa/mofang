@@ -169,7 +169,9 @@ describe("integration regressions", () => {
 
   it("classifies manually saved content through the shared stash path", () => {
     const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
-    const saveStart = clipboardSource.indexOf("pub fn save_stash_record");
+    // 切到 save_stash_record_inner（wrapper 与 select_stash_files 命令
+    // 相邻，切 wrapper 会被下一个命令属性截断）。
+    const saveStart = clipboardSource.indexOf("pub(crate) fn save_stash_record_inner");
     const saveBlock = clipboardSource.slice(
       saveStart,
       clipboardSource.indexOf("#[tauri::command]", saveStart),

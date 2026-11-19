@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getResourceFileThumbnail } from "../../domain/mediaAssets";
 import { findMatchPositions } from "../../utils/findReplace";
 
 export interface StashImage {
@@ -11,6 +12,9 @@ export interface StashImage {
 
 export interface StashEditorHandle {
   focus: () => void;
+  /** 外部图片文件路径入编辑器（拖拽/文件选择入口）：占位标记 → 缩略图
+   *  预览，保存时按 sourcePath 原路径直读。 */
+  insertImagePaths: (paths: string[]) => Promise<void>;
   /** 可见文本中 query 的匹配总数（图片标记截断文本，匹配不跨标记）。 */
   countMatches: (query: string, caseSensitive: boolean) => number;
   /** 选中第 index（0 基）个匹配并滚入可视区；返回是否命中。 */
@@ -560,45 +564,6 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     return findEditorMatches(editor, query, caseSensitive);
   }, []);
 
-  useImperativeHandle(ref, () => ({
-    focus: () => {
-      if (editorRef.current) placeCaretAtEnd(editorRef.current);
-    },
-    countMatches: (query: string, caseSensitive: boolean) =>
-      buildEditorMatches(query, caseSensitive).length,
-    selectMatch: (query: string, index: number, caseSensitive: boolean) => {
-      const editor = editorRef.current;
-      if (!editor) return false;
-      const matches = findEditorMatches(editor, query, caseSensitive);
-      const match = matches[index];
-      if (!match) return false;
-      selectRunRange(editor, match.run, match.start, match.end);
-      return true;
-    },
-    replaceMatch: (
-      query: string,
-      replacement: string,
-      index: number,
-      caseSensitive: boolean,
-    ) => {
-      const matches = buildEditorMatches(query, caseSensitive);
-      const match = matches[index];
-      if (!match) return false;
-      applyRunSplice(match.run, match.start, match.end, replacement);
-      syncEditor();
-      return true;
-    },
-    replaceAllMatches: (query: string, replacement: string, caseSensitive: boolean) => {
-      const matches = buildEditorMatches(query, caseSensitive);
-      for (let index = matches.length - 1; index >= 0; index -= 1) {
-        const match = matches[index];
-        applyRunSplice(match.run, match.start, match.end, replacement);
-      }
-      if (matches.length > 0) syncEditor();
-      return matches.length;
-    },
-  }), [buildEditorMatches, syncEditor]);
-
   useEffect(() => {
     if (previewImage) previewRef.current?.focus();
   }, [previewImage]);
@@ -664,11 +629,23 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     return added;
   }, [insertNodes, syncEditor]);
 
-  const resolvePendingImages = useCallback((pendingImages: StashImage[], dataUrls: string[]) => {
-    const resolved = new Map(pendingImages.map((image, index) => [image.id, dataUrls[index]]));
+  const resolvePendingImages = useCallback((
+    pendingImages: StashImage[],
+    dataUrls: string[],
+    sourcePaths?: string[],
+  ) => {
+    const resolved = new Map(pendingImages.map((image, index) => [image.id, {
+      dataUrl: dataUrls[index],
+      sourcePath: sourcePaths?.[index],
+    }]));
     imagesRef.current = imagesRef.current.map((image) => {
-      const dataUrl = resolved.get(image.id);
-      return dataUrl === undefined ? image : { ...image, dataUrl, pending: false };
+      const next = resolved.get(image.id);
+      return next === undefined ? image : {
+        ...image,
+        dataUrl: next.dataUrl,
+        sourcePath: next.sourcePath,
+        pending: false,
+      };
     });
     pendingImages.forEach((image) => {
       editorRef.current
@@ -678,8 +655,13 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     syncEditor(false);
     historyRef.current = historyRef.current.map((snapshot) => {
       const nextImages = snapshot.images.map((image) => {
-        const dataUrl = resolved.get(image.id);
-        return dataUrl === undefined ? image : { ...image, dataUrl, pending: false };
+        const next = resolved.get(image.id);
+        return next === undefined ? image : {
+          ...image,
+          dataUrl: next.dataUrl,
+          sourcePath: next.sourcePath,
+          pending: false,
+        };
       });
       if (imagesEqual(snapshot.images, nextImages)) return snapshot;
       const container = document.createElement("div");
@@ -709,6 +691,25 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     }
   }, [syncEditor]);
 
+  // 位图摄取共用体：粘贴位图（dataURL 直读）与外部图片文件（缩略图预览
+  // + sourcePath 保存原路径，后端 read_image_source 直读绝对路径）都走
+  // 「pending 占位 → 解析 → 失败回滚」三段。
+  const ingestImageFiles = useCallback(async (
+    imageCount: number,
+    resolve: () => Promise<string[]>,
+    sourcePaths?: string[],
+    savedRange?: Range,
+  ) => {
+    const pendingImages = insertPendingImages(Math.max(imageCount, 1), savedRange);
+    try {
+      resolvePendingImages(pendingImages, await resolve(), sourcePaths);
+    } catch (error) {
+      removePendingImages(pendingImages);
+      console.error("Failed to read pasted image:", error);
+      onImageError();
+    }
+  }, [insertPendingImages, onImageError, removePendingImages, resolvePendingImages]);
+
   const handlePaste = useCallback(async (event: React.ClipboardEvent<HTMLDivElement>) => {
     const imageFiles = Array.from(event.clipboardData.items)
       .filter((item) => item.type.startsWith("image/"))
@@ -724,21 +725,67 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       return;
     }
 
-    const pendingImages = insertPendingImages(Math.max(imageFiles.length, 1), savedRange);
-    try {
+    await ingestImageFiles(imageFiles.length, async () => {
       if (imageFiles.length > 0) {
-        resolvePendingImages(pendingImages, await Promise.all(imageFiles.map(readImage)));
-        return;
+        return Promise.all(imageFiles.map(readImage));
       }
-
       const base64 = await invoke<string>("read_clipboard_image_base64");
-      resolvePendingImages(pendingImages, [`data:image/png;base64,${base64}`]);
-    } catch (error) {
-      removePendingImages(pendingImages);
-      console.error("Failed to read pasted image:", error);
-      onImageError();
-    }
-  }, [finishInputBatch, insertNodes, insertPendingImages, onImageError, removePendingImages, resolvePendingImages]);
+      return [`data:image/png;base64,${base64}`];
+    }, undefined, savedRange);
+  }, [finishInputBatch, ingestImageFiles, insertNodes]);
+
+  // 外部图片路径入编辑器（拖拽/文件选择入口）：pending 占位 → 缩略图
+  // 出预览（get_image_base64 只读应用托管目录，外部路径走资源缩略图），
+  // sourcePath 携带原路径供保存直读。
+  const insertImagePaths = useCallback(async (paths: string[]) => {
+    if (paths.length === 0) return;
+    await ingestImageFiles(paths.length, async () => (
+      Promise.all(paths.map(async (path) => {
+        const base64 = await getResourceFileThumbnail(path, 512);
+        return `data:image/png;base64,${base64}`;
+      }))
+    ), paths);
+  }, [ingestImageFiles]);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => {
+      if (editorRef.current) placeCaretAtEnd(editorRef.current);
+    },
+    insertImagePaths,
+    countMatches: (query: string, caseSensitive: boolean) =>
+      buildEditorMatches(query, caseSensitive).length,
+    selectMatch: (query: string, index: number, caseSensitive: boolean) => {
+      const editor = editorRef.current;
+      if (!editor) return false;
+      const matches = findEditorMatches(editor, query, caseSensitive);
+      const match = matches[index];
+      if (!match) return false;
+      selectRunRange(editor, match.run, match.start, match.end);
+      return true;
+    },
+    replaceMatch: (
+      query: string,
+      replacement: string,
+      index: number,
+      caseSensitive: boolean,
+    ) => {
+      const matches = buildEditorMatches(query, caseSensitive);
+      const match = matches[index];
+      if (!match) return false;
+      applyRunSplice(match.run, match.start, match.end, replacement);
+      syncEditor();
+      return true;
+    },
+    replaceAllMatches: (query: string, replacement: string, caseSensitive: boolean) => {
+      const matches = buildEditorMatches(query, caseSensitive);
+      for (let index = matches.length - 1; index >= 0; index -= 1) {
+        const match = matches[index];
+        applyRunSplice(match.run, match.start, match.end, replacement);
+      }
+      if (matches.length > 0) syncEditor();
+      return matches.length;
+    },
+  }), [buildEditorMatches, insertImagePaths, syncEditor]);
 
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     finishInputBatch();

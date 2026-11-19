@@ -2,9 +2,9 @@
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
 use super::*;
 use rusqlite::params;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
-pub fn is_toast_shown_internal(app: &AppHandle, key_preview: &str) -> bool {
+pub fn is_toast_shown_internal<R: Runtime>(app: &AppHandle<R>, key_preview: &str) -> bool {
     let state = app.state::<DbState>();
     let conn = match state.conn.lock() {
         Ok(c) => c,
@@ -18,7 +18,7 @@ pub fn is_toast_shown_internal(app: &AppHandle, key_preview: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub fn mark_toast_shown_internal(app: &AppHandle, key_preview: &str) {
+pub fn mark_toast_shown_internal<R: Runtime>(app: &AppHandle<R>, key_preview: &str) {
     let state = app.state::<DbState>();
     let conn = match state.conn.lock() {
         Ok(c) => c,

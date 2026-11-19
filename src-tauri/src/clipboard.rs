@@ -24,8 +24,8 @@ pub(crate) fn classify_text_record(content: &str) -> &'static str {
     }
 }
 
-fn api_key_metadata(
-    app: &AppHandle,
+fn api_key_metadata<R: Runtime>(
+    app: &AppHandle<R>,
     record_id: &str,
     record_type: &str,
     content: &str,
@@ -463,6 +463,19 @@ fn validate_stash_content(content: &str, image_count: usize) -> Result<(), Strin
     Ok(())
 }
 
+/// 保存前校验：正文与文件至少有其一——有文件时允许纯文件无正文；
+/// 图片仍由正文占位符承载，占位配对走 validate_stash_content（文件是
+/// 独立记录不进正文，不参与占位符配对）。
+fn validate_stash_save(content: &str, image_count: usize, file_count: usize) -> Result<(), String> {
+    if content.is_empty() {
+        if image_count > 0 || file_count == 0 {
+            return Err("内容不能为空".to_string());
+        }
+        return Ok(());
+    }
+    validate_stash_content(content, image_count)
+}
+
 pub(crate) fn stash_content_for_display(content: &str) -> String {
     let mut image_index = 0;
     content
@@ -484,6 +497,7 @@ pub fn save_stash_record(
     id: Option<String>,
     content: String,
     images: Vec<String>,
+    files: Option<Vec<String>>,
     storage_mode: Option<String>,
     group_name: Option<String>,
     resource_name: Option<String>,
@@ -493,10 +507,67 @@ pub fn save_stash_record(
         id,
         content,
         images,
+        files,
         storage_mode,
         group_name,
         resource_name,
     )
+}
+
+/// 新建窗口「添加文件」：多选任意文件，返回绝对路径列表。取消报
+/// "cancelled"（前端静默），超时报 "timeout"。
+#[tauri::command]
+pub async fn select_stash_files(app: AppHandle) -> Result<Vec<String>, String> {
+    crate::dialog::dialog_paths(&app, |dialog, tx| {
+        dialog.pick_files(move |paths| {
+            let _ = tx.send(paths);
+        })
+    })
+    .await
+}
+
+/// 「添加文件」路径参数归一化：滤空、批内去重，逐个校验存在——提前
+/// 拦截，避免正文记录写完后才因文件问题失败造成重试时的重复保存。
+fn normalize_stash_files(files: Option<Vec<String>>) -> Result<Vec<String>, String> {
+    let mut paths: Vec<String> = Vec::new();
+    for value in files.unwrap_or_default() {
+        let trimmed = value.trim().to_string();
+        if trimmed.is_empty() || paths.contains(&trimmed) {
+            continue;
+        }
+        paths.push(trimmed);
+    }
+    for path in &paths {
+        if !Path::new(path).is_file() {
+            return Err(format!("文件不存在: {path}"));
+        }
+    }
+    Ok(paths)
+}
+
+/// 文件各自成条落库：database 引用原路径建 file 记录（与资源管理器复制
+/// 文件同语义，insert_and_emit 自带 2s 去重与事件）；resource 复制进目标
+/// 分组（重名加「 (n)」序号，watcher 同款登记）。单文件时 base_name 生效
+/// （自定义名场景，由调用方决定是否授予）。中途失败报错带文件名，已成
+/// 功的文件保留不回滚——这些条目本身有效，用户按提示处理后重试剩余。
+fn persist_stash_files<R: Runtime>(
+    app: &AppHandle<R>,
+    paths: &[String],
+    storage_mode: &str,
+    group_name: &str,
+    base_name: Option<&str>,
+) -> Result<(), String> {
+    for path in paths {
+        match storage_mode {
+            crate::db::RESOURCE_STORAGE_MODE => {
+                let name = if paths.len() == 1 { base_name.unwrap_or("") } else { "" };
+                crate::db::import_file_into_library_opts(app, path, group_name, name)
+                    .map_err(|error| format!("文件导入失败（{path}）: {error}"))?;
+            }
+            _ => insert_and_emit(app, "file", path),
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn save_stash_record_inner<R: Runtime>(
@@ -504,15 +575,38 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
     id: Option<String>,
     content: String,
     images: Vec<String>,
+    files: Option<Vec<String>>,
     storage_mode: Option<String>,
     group_name: Option<String>,
     resource_name: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let content = content.trim().to_string();
+    let file_paths = normalize_stash_files(files)?;
+    validate_stash_save(&content, images.len(), file_paths.len())?;
+
+    // 纯文件保存（无正文）：没有可写的正文记录，文件各自成条后即返。
+    // 编辑态被清空正文再加文件时也走这里——旧记录保持原样不受影响。
     if content.is_empty() {
-        return Err("内容不能为空".to_string());
+        let mode = match storage_mode.as_deref() {
+            Some(crate::db::RESOURCE_STORAGE_MODE) => crate::db::RESOURCE_STORAGE_MODE,
+            _ => crate::db::DATABASE_STORAGE_MODE,
+        };
+        let group = if mode == crate::db::RESOURCE_STORAGE_MODE {
+            crate::db::normalize_resource_folder_path(Some(group_name.as_deref().unwrap_or("")))?
+        } else {
+            String::new()
+        };
+        persist_stash_files(app, &file_paths, mode, &group, None)?;
+        if mode == crate::db::RESOURCE_STORAGE_MODE {
+            app.emit("resource-groups-changed", ()).ok();
+        }
+        return Ok(serde_json::json!({
+            "id": serde_json::Value::Null,
+            "storage_mode": mode,
+            "resource_path": "",
+            "resource_group": group,
+        }));
     }
-    validate_stash_content(&content, images.len())?;
 
     let record_type = classify_text_record(&content);
     let record_id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -715,6 +809,9 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
     if target_storage_mode == crate::db::RESOURCE_STORAGE_MODE || current_is_resource {
         app.emit("resource-groups-changed", ()).ok();
     }
+    // 文件各自成条：正文记录成功后逐个落库。自定义名已归正文资源（既有
+    // 行为），文件一律沿用原名。
+    persist_stash_files(app, &file_paths, target_storage_mode, &target_group_name, None)?;
     Ok(serde_json::json!({
         "id": record_id,
         "storage_mode": target_storage_mode,
@@ -950,7 +1047,7 @@ fn import_image_file(app: &AppHandle, file_path: &str) -> bool {
 /// Insert a new record into the DB and emit clipboard-update.
 /// Skips insertion only if the most recent record has identical type and content
 /// AND was created within the last 2 seconds (debounce window).
-fn insert_and_emit(app: &AppHandle, record_type: &str, content: &str) {
+fn insert_and_emit<R: Runtime>(app: &AppHandle<R>, record_type: &str, content: &str) {
     // 去重窗口按毫秒整数比较：RFC3339 秒内小数位数不固定，字符串比较
     // 在不同精度之间会误判。
     let cutoff_ms = now_ms() - 2_000;
@@ -1623,7 +1720,7 @@ mod tests {
     use super::{
         clipboard_text_files, encode_rgba_png, parse_file_uri, render_resource_markdown,
         sanitize_clipboard_file_paths, sanitize_resource_file_stem, stash_content_for_display,
-        validate_stash_content,
+        validate_stash_content, validate_stash_save,
     };
     use base64::Engine;
 
@@ -1722,6 +1819,19 @@ mod tests {
     fn rejects_mismatched_or_out_of_order_stash_placeholders() {
         assert!(validate_stash_content("\u{FFFC}", 2).is_err());
         assert!(validate_stash_content("[Image #2][Image #1]", 2).is_err());
+    }
+
+    #[test]
+    fn stash_save_requires_content_or_files() {
+        // 空内容无文件报错；有文件放行（纯文件入库）；空内容配图片仍拒绝
+        // （图片必须由正文占位符承载）。
+        assert!(validate_stash_save("", 0, 0).is_err());
+        assert!(validate_stash_save("", 1, 1).is_err());
+        validate_stash_save("", 0, 2).unwrap();
+        validate_stash_save("正文", 0, 0).unwrap();
+        // 有正文时图片占位配对照常校验，文件不参与配对。
+        assert!(validate_stash_save("正文", 1, 1).is_err());
+        validate_stash_save("正文\u{FFFC}", 1, 1).unwrap();
     }
 
     #[test]

@@ -62,6 +62,22 @@ const mockGroupsTree = () => [
 const clipboardContentPatches = new Map<string, string>();
 // 快捷输入文本短语的正文补丁（详情页内联编辑 → update_phrase）。
 const phraseContentPatches = new Map<string, string>();
+// 新建窗口 save_stash_record 的内存账本：保存的记录 prepend 进列表，
+// 浏览器验证「保存 → 剪切板页/已有内容可见」链路（真实后端走 SQLite）。
+// 形状与 list_clipboard_records 的静态载荷对齐（资源字段按需缺省）。
+interface MockRecord {
+  id: string;
+  type: "text" | "link" | "image" | "file";
+  content: string;
+  source_app: string;
+  created_at: string;
+  has_images?: boolean;
+  storage_mode?: string;
+  resource_path?: string;
+  resource_kind?: string;
+  resource_group?: string | null;
+}
+const stashSavedRecords: MockRecord[] = [];
 
 export function handleClipboardCommands(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
@@ -94,7 +110,7 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 音频保存/预览链路验证，2026-11-02——浮层按节点类型白名单过滤后
       // 各节点只见自己吃得掉的类型）。resourceGroup 过滤与后端同语义：
       // ""=库根未分组，路径=该分组含子级。
-      const mockRecords = [
+      const mockRecords: MockRecord[] = [
         {
           id: "rec-script-1",
           type: "file",
@@ -225,9 +241,9 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 关键词过滤与后端同语义（文件名/路径子串，大小写不敏感）——浮层的
       // 「分组内搜索空态 → 在全部文件中搜索」兜底依赖它才可验证。
       const query = typeof args?.search === "string" ? args.search.trim().toLowerCase() : "";
-      const patched = mockRecords.map((record) =>
-        clipboardContentPatches.has(record.id)
-          ? { ...record, content: clipboardContentPatches.get(record.id)! }
+      const patched = [...stashSavedRecords, ...mockRecords].map((record) =>
+        clipboardContentPatches.has(String(record.id))
+          ? { ...record, content: clipboardContentPatches.get(String(record.id))! }
           : record,
       );
       return patched
@@ -413,6 +429,71 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       return { path: `${libraryRoot}\\scripts\\第一集剧本.txt` };
     case "import_resource_file":
       return { file_path: "scripts/第一集剧本.txt", kind: "text", name: "第一集剧本.txt" };
+
+    // ── 新建窗口：多选文件与保存（文字 + 文件各自成条）──
+    case "select_stash_files":
+      // 浏览器无原生对话框：固定样例路径让托盘/保存链路可验证（真实
+      // 后端弹 pick_files 多选，取消报 "cancelled"）。
+      return [
+        `${libraryRoot}/mock-assets/产品需求说明.pdf`,
+        `${libraryRoot}/mock-assets/素材包.zip`,
+      ];
+    case "get_stash_record_images":
+      // 编辑回填图片附件：mock 保存的文字记录不带可回读的附件文件，
+      // 恒回空数组走「无图」分支。
+      return [];
+    case "save_stash_record": {
+      // 与真实后端同语义：文字成 text/link 记录；文件各自成条——
+      // database 引用原路径建 file 记录，resource 建库内资源记录。
+      const content = String(args?.content ?? "").trim();
+      const images = Array.isArray(args?.images) ? (args!.images as unknown[]).map(String) : [];
+      const files = Array.isArray(args?.files) ? (args!.files as unknown[]).map(String) : [];
+      const storageMode = args?.storageMode === "resource" ? "resource" : "database";
+      const groupName = typeof args?.groupName === "string" ? args.groupName : "";
+      const groupPrefix = groupName ? `${groupName}/` : "";
+      const stamp = Date.now();
+      const isUrl = /^(https?|ftp|ftps):\/\//i.test(content);
+      if (content) {
+        stashSavedRecords.unshift({
+          id: `stash-${stamp}-0`,
+          type: isUrl ? "link" : "text",
+          content,
+          source_app: "新建",
+          created_at: ts(),
+          storage_mode: storageMode,
+          has_images: images.length > 0,
+          ...(storageMode === "resource"
+            ? {
+                resource_path: `${libraryRoot}/${groupPrefix}copy-creator-${stamp}.md`,
+                resource_group: groupName || null,
+              }
+            : {}),
+        });
+      }
+      files.forEach((path, index) => {
+        const fileName = path.split(/[\\/]/).pop() ?? path;
+        stashSavedRecords.unshift(storageMode === "resource"
+          ? {
+              id: `stash-${stamp}-${index + 1}`,
+              type: "file",
+              content: path,
+              source_app: "新建",
+              created_at: ts(),
+              storage_mode: "resource",
+              resource_path: `${libraryRoot}/${groupPrefix}${fileName}`,
+              resource_kind: "file",
+              resource_group: groupName || null,
+            }
+          : {
+              id: `stash-${stamp}-${index + 1}`,
+              type: "file",
+              content: path,
+              source_app: "新建",
+              created_at: ts(),
+            });
+      });
+      return { id: null, storage_mode: storageMode, resource_path: "", resource_group: groupName };
+    }
 
     default:
       return MOCK_NOT_HANDLED;

@@ -33,3 +33,23 @@ where
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("cancelled".to_string()),
     }
 }
+
+/// 多选文件变体：同 dialog_path 骨架，configure 以 pick_files 收尾。
+/// 取消/通道断开 → "cancelled"，超时 → "timeout"。
+pub(crate) async fn dialog_paths<R, F>(app: &AppHandle<R>, configure: F) -> Result<Vec<String>, String>
+where
+    R: Runtime,
+    F: FnOnce(tauri_plugin_dialog::FileDialogBuilder<R>, Sender<Option<Vec<FilePath>>>),
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    configure(app.dialog().file(), tx);
+    let result = tokio::task::spawn_blocking(move || rx.recv_timeout(DIALOG_TIMEOUT))
+        .await
+        .map_err(|e| format!("task error: {e}"))?;
+    match result {
+        Ok(Some(paths)) => Ok(paths.iter().map(|path| path.to_string()).collect()),
+        Ok(None) => Err("cancelled".to_string()),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("timeout".to_string()),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("cancelled".to_string()),
+    }
+}

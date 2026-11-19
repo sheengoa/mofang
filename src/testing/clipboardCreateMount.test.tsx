@@ -28,6 +28,12 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: vi.fn(async () => () => {}),
+  }),
+}));
+
 import ClipboardCreateDialog from "../components/ClipboardCreateDialog";
 
 // jsdom 不实现 innerText（StashEditor 摘要逻辑依赖），用 textContent 等价替身。
