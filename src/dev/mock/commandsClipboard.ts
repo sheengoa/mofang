@@ -91,8 +91,10 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 的真预览（见 get_resource_file_thumbnail）。
       return { origin: window.location.origin, token: "mock" };
     case "get_clipboard_record_content":
-      // 剪切板详情视图全文 / 编辑底稿（列表载荷是截断预览）。
-      return clipboardContentPatches.get("clip-text-1")
+      // 剪切板详情视图全文 / 编辑底稿（列表载荷是截断预览）。先查内联
+      // 编辑补丁，再查新建窗口保存的账本记录，最后回退静态底稿。
+      return clipboardContentPatches.get(String(args?.id ?? ""))
+        ?? stashSavedRecords.find((record) => record.id === args?.id)?.content
         ?? "这是 mock 记录的完整正文：\n第一行——剪切板详情视图渲染验证。\n第二行——可全选复制。";
     case "update_clipboard_record_content": {
       // 详情页内联编辑的保存通道：mock 用内存补丁承载，重拉列表即可见

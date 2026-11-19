@@ -539,7 +539,7 @@ fn normalize_stash_files(files: Option<Vec<String>>) -> Result<Vec<String>, Stri
     }
     for path in &paths {
         if !Path::new(path).is_file() {
-            return Err(format!("文件不存在: {path}"));
+            return Err(format!("文件不存在或不是有效文件: {path}"));
         }
     }
     Ok(paths)
@@ -586,10 +586,12 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
 
     // 纯文件保存（无正文）：没有可写的正文记录，文件各自成条后即返。
     // 编辑态被清空正文再加文件时也走这里——旧记录保持原样不受影响。
+    // 非法保存位置与主流程同语义报错，不静默回退 database。
     if content.is_empty() {
         let mode = match storage_mode.as_deref() {
+            Some(crate::db::DATABASE_STORAGE_MODE) | None => crate::db::DATABASE_STORAGE_MODE,
             Some(crate::db::RESOURCE_STORAGE_MODE) => crate::db::RESOURCE_STORAGE_MODE,
-            _ => crate::db::DATABASE_STORAGE_MODE,
+            Some(_) => return Err("保存位置无效".to_string()),
         };
         let group = if mode == crate::db::RESOURCE_STORAGE_MODE {
             crate::db::normalize_resource_folder_path(Some(group_name.as_deref().unwrap_or("")))?

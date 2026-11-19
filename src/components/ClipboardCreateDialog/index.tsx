@@ -118,14 +118,14 @@ export default function ClipboardCreateDialog() {
     setFiles((current) => current.filter((item) => item.id !== id));
   }, []);
 
-  // 「添加文件」：原生多选对话框。取消静默（既有惯例），其余失败原样
-  // 可见——后端文案已是可行动的中文。
+  // 「添加文件」：原生多选对话框。取消静默（ResourceTraceDialog 同款
+  // /cancel/i 判定）；其余错误原样可见——后端文案已是可行动的中文。
   const handlePickFiles = useCallback(async () => {
     try {
       const paths = await invokeNativeDialog<string[]>("select_stash_files");
       if (paths.length > 0) addStashPaths(paths);
     } catch (e) {
-      if (e === "cancelled") return;
+      if (/cancel/i.test(String(e))) return;
       console.error("Failed to pick stash files:", e);
       setError(typeof e === "string" && e.trim() ? e : i18n.t("resources.pickFileError"));
     }
