@@ -88,8 +88,10 @@ export function AboutSection() {
     <div className="settings-section">
       <div className="settings-section-title">{t("settings.nav.about")}</div>
       <div className="settings-card">
-        {/* 头部：logo + 名称 + 版本 + 检查更新按钮（logo 与侧栏同源：
-            层叠造物双版随主题换装，见 layout.css 的 .sidebar-logo 同款机制） */}
+        {/* 头部：logo + 名称 + 版本 + 检查更新按钮（logo 即真实应用图标：
+            public/logo_top.png 与 src-tauri/icons/icon-1024.png（图标母版，
+            任务栏/安装包同源）字节一致，暗/亮双版随主题换装——与 favicon
+            同款机制，见 layout.css 的 .sidebar-logo） */}
         <div className="settings-about-header">
           <span className="settings-about-logo" aria-hidden="true">
             <img className="settings-about-logo-dark" src="/logo_top.png" alt="" />

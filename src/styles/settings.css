@@ -1114,22 +1114,20 @@
   padding: 14px 12px;
 }
 
+/* 真实应用图标裸展示（自带圆角与底色，不套边框盒子；圆角由图标位图
+   自带，CSS 不再叠加）。 */
 .settings-about-logo {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  background: var(--card-inner-bg);
-  border: 1px solid var(--card-border);
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
 }
 
 .settings-about-logo img {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 44px;
+  height: 44px;
   object-fit: contain;
 }
 
