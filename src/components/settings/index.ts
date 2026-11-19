@@ -5,6 +5,7 @@ import { ShortcutSection } from "./ShortcutSection";
 import { StorageSection } from "./StorageSection";
 import { BackupSection } from "./BackupSection";
 import { CanvasSettings } from "./CanvasSettings";
+import { AboutSection } from "./AboutSection";
 
 export {
   ClipboardSection,
@@ -14,4 +15,5 @@ export {
   StorageSection,
   BackupSection,
   CanvasSettings,
+  AboutSection,
 };

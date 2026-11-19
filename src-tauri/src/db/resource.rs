@@ -3310,6 +3310,38 @@ pub fn reveal_resource_file(app: AppHandle, path: String) -> Result<(), String> 
     Err("当前系统不支持打开文件所在位置".to_string())
 }
 
+/// 打开外部 URL（官网 / 更新日志 / 仓库等）：仅放行 http(s)，唤起系统默认浏览器。
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("仅支持 http/https 链接".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    return std::process::Command::new("explorer")
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开链接失败: {e}"));
+
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("open")
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开链接失败: {e}"));
+
+    #[cfg(target_os = "linux")]
+    return std::process::Command::new("xdg-open")
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("打开链接失败: {e}"));
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    Err("当前系统不支持打开链接".to_string())
+}
+
 #[tauri::command]
 pub async fn select_storage_folder(app: AppHandle) -> Result<String, String> {
     crate::dialog::dialog_path(&app, |dialog, tx| {

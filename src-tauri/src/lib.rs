@@ -627,6 +627,7 @@ pub fn run() {
             db::open_resource_group,
             db::open_resource_file,
             db::reveal_resource_file,
+            db::open_external_url,
             db::move_resource_records,
             db::move_resource_group,
             db::rename_resource_file,

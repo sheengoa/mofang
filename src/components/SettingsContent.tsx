@@ -5,13 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useShallow } from "zustand/react/shallow";
-import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings } from "./settings";
+import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection } from "./settings";
 import { useShortcutRecording } from "./settings/useShortcutRecording";
 import { Icons } from "./Icons";
 
 // 设置页分类：设置从纵向长列表升级为「左导航 + 右独立页」，
 // 每个分类一个单独页（画布页承载画布专属设置）。
-type SettingsCat = "general" | "shortcut" | "clipboard" | "radial" | "canvas" | "storage" | "backup";
+type SettingsCat = "general" | "shortcut" | "clipboard" | "radial" | "canvas" | "storage" | "backup" | "about";
 
 const SETTINGS_CATS: { key: SettingsCat; icon: ReactNode; labelKey: string }[] = [
   { key: "general", icon: Icons.slidersHorizontal, labelKey: "settings.nav.general" },
@@ -22,6 +22,7 @@ const SETTINGS_CATS: { key: SettingsCat; icon: ReactNode; labelKey: string }[] =
   { key: "canvas", icon: Icons.canvas, labelKey: "settings.nav.canvas" },
   { key: "storage", icon: Icons.hardDrive, labelKey: "settings.nav.storage" },
   { key: "backup", icon: Icons.archive, labelKey: "settings.nav.backup" },
+  { key: "about", icon: Icons.info, labelKey: "settings.nav.about" },
 ];
 
 interface Props {
@@ -430,6 +431,7 @@ export default function SettingsContent({ embedded }: Props) {
     canvas: <CanvasSettings />,
     storage: <StorageSection storagePath={storagePath} setStoragePath={setStoragePath} />,
     backup: <BackupSection />,
+    about: <AboutSection />,
   };
 
   const content = (

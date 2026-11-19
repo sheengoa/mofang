@@ -137,6 +137,10 @@ interface SettingsState {
   resourceCardSize: number;
   /** 主窗口失焦自动隐藏（启动器式行为，默认关）。 */
   autoHideOnBlur: boolean;
+  /** 自动下载更新：开启时 App 启动静默检查并下载安装，就绪后 toast 提示重启。 */
+  autoUpdateEnabled: boolean;
+  /** 关于页 Star 横幅关闭记忆（× 后不再展示）。 */
+  starBannerDismissed: boolean;
   /** 采集暂停（托盘/设置页可切）：暂停期间复制内容完全不记录。 */
   clipboardPaused: boolean;
   /** 历史条数上限（0=不限），随保留期清理一同生效。 */
@@ -170,6 +174,8 @@ interface SettingsState {
   setContentSort: (mode: ContentSortMode) => Promise<void>;
   setResourceCardSize: (size: number) => Promise<void>;
   setAutoHideOnBlur: (enabled: boolean) => Promise<void>;
+  setAutoUpdateEnabled: (enabled: boolean) => Promise<void>;
+  dismissStarBanner: () => Promise<void>;
   setClipboardPaused: (enabled: boolean) => Promise<void>;
   setLanguage: (lang: string) => Promise<void>;
   setClipboardMaxRecords: (max: number) => Promise<void>;
@@ -231,6 +237,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   contentSort: "recent",
   resourceCardSize: RESOURCE_CARD_SIZE_DEFAULT,
   autoHideOnBlur: false,
+  autoUpdateEnabled: false,
+  starBannerDismissed: false,
   clipboardPaused: false,
   clipboardMaxRecords: 0,
   clipboardExclusions: "",
@@ -295,6 +303,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         contentSort: parseContentSort(settings.content_sort),
         resourceCardSize: parseResourceCardSize(settings.resource_card_size),
         autoHideOnBlur: settings.auto_hide_on_blur === "1",
+        autoUpdateEnabled: settings.auto_update_enabled === "1",
+        starBannerDismissed: settings.star_banner_dismissed === "1",
         clipboardPaused: settings.clipboard_paused === "1",
         clipboardMaxRecords: parseMaxRecords(settings.clipboard_max_records),
         clipboardExclusions: settings.clipboard_exclusions || "",
@@ -423,6 +433,26 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       await invoke("set_setting", { key: "auto_hide_on_blur", value: enabled ? "1" : "0" });
     } catch (e) {
       console.error("Failed to save auto-hide setting:", e);
+    }
+  },
+
+  // 自动下载更新：即时持久化，App 启动钩子按最新值决定是否静默检查。
+  setAutoUpdateEnabled: async (enabled) => {
+    set({ autoUpdateEnabled: enabled });
+    try {
+      await invoke("set_setting", { key: "auto_update_enabled", value: enabled ? "1" : "0" });
+    } catch (e) {
+      console.error("Failed to save auto-update setting:", e);
+    }
+  },
+
+  // Star 横幅关闭记忆：即时持久化，关于页按最新值决定是否渲染横幅。
+  dismissStarBanner: async () => {
+    set({ starBannerDismissed: true });
+    try {
+      await invoke("set_setting", { key: "star_banner_dismissed", value: "1" });
+    } catch (e) {
+      console.error("Failed to save star banner dismissal:", e);
     }
   },
 

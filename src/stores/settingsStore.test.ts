@@ -92,6 +92,33 @@ describe("settingsStore 主题与隐私设置 wiring", () => {
     });
   });
 
+  it("setAutoUpdateEnabled 以 1/0 持久化", async () => {
+    await useSettingsStore.getState().setAutoUpdateEnabled(true);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "auto_update_enabled",
+      value: "1",
+    });
+    expect(useSettingsStore.getState().autoUpdateEnabled).toBe(true);
+
+    await useSettingsStore.getState().setAutoUpdateEnabled(false);
+    expect(invokeMock).toHaveBeenLastCalledWith("set_setting", {
+      key: "auto_update_enabled",
+      value: "0",
+    });
+    expect(useSettingsStore.getState().autoUpdateEnabled).toBe(false);
+  });
+
+  it("dismissStarBanner 置位并持久化（关于页横幅关闭记忆）", async () => {
+    useSettingsStore.setState({ starBannerDismissed: false });
+    await useSettingsStore.getState().dismissStarBanner();
+
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "star_banner_dismissed",
+      value: "1",
+    });
+    expect(useSettingsStore.getState().starBannerDismissed).toBe(true);
+  });
+
   it("setFindReplaceHistory 函数式更新并持久化广播", async () => {
     useSettingsStore.setState({
       findReplaceHistory: [{ query: "a", replacement: "", replaced: false }],

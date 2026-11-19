@@ -1105,3 +1105,196 @@
   color: var(--accent);
   font-weight: var(--weight-semibold);
 }
+
+/* === About（关于页：版本 + 检查更新 + 自动下载 + 外链 + Star 横幅） === */
+.settings-about-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px;
+}
+
+.settings-about-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--card-inner-bg);
+  border: 1px solid var(--card-border);
+  flex-shrink: 0;
+}
+
+.settings-about-logo img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+/* logo 随主题换装：暗/亮两版各渲染一枚，按 data-theme 择一显示
+   （与 layout.css 的 .sidebar-logo 同款机制）。 */
+.settings-about-logo-light {
+  display: none;
+}
+
+[data-theme="light"] .settings-about-logo-dark {
+  display: none;
+}
+
+[data-theme="light"] .settings-about-logo-light {
+  display: block;
+}
+
+.settings-about-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-about-name {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.settings-about-version {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* 状态行：检查结果 / 下载进度 / 就绪重启 / 行内报错 */
+.settings-about-status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--separator);
+}
+
+.settings-about-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-about-status svg {
+  width: 14px;
+  height: 14px;
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.settings-about-status.is-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.settings-about-progress {
+  flex: 1;
+  max-width: 160px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--separator);
+  overflow: hidden;
+}
+
+.settings-about-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+/* 新版本发布说明：原文展示，限高滚动（latest.json body 为纯文本/markdown 混排） */
+.settings-about-notes {
+  padding: 8px 12px;
+  border-top: 1px solid var(--separator);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+/* 外链行 */
+.settings-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--separator);
+}
+
+.settings-about-links .ui-btn svg {
+  color: var(--text-secondary);
+}
+
+/* Star 横幅：暖底提示条，× 关闭后经设置记忆不再展示 */
+.settings-about-star {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--warning-border);
+  background: var(--warning-bg);
+}
+
+.settings-about-star-icon {
+  display: flex;
+  align-items: center;
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+.settings-about-star-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-about-star-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.settings-about-star-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.settings-about-star-close:hover {
+  background: var(--warning-border);
+  color: var(--text-primary);
+}
+
+.settings-about-star-close svg {
+  width: 12px;
+  height: 12px;
+}

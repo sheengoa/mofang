@@ -11,6 +11,8 @@ import CanvasPage from "./pages/CanvasPage";
 import SettingsContent from "./components/SettingsContent";
 import ApiKeyToast from "./components/ApiKeyToast";
 import ShortcutToast from "./components/ShortcutToast";
+import UpdateReadyToast from "./components/UpdateReadyToast";
+import { runStartupUpdateCheck } from "./domain/updater";
 import { WindowResizeHandles } from "./components/WindowResizeHandles";
 import { usePersistWindowSize } from "./hooks/usePersistWindowSize";
 import { useSettingsStore } from "./stores/settingsStore";
@@ -115,6 +117,13 @@ function App() {
         }
       } catch {
         // validate_autostart command not available (older backend)
+      }
+
+      // 自动下载更新：开关开启时启动静默检查（有更新则后台下载安装，
+      // 就绪后广播 update-ready 由 UpdateReadyToast 提示重启；失败只落
+      // 日志不打扰启动）。浏览器 mock 下 check 走 plugin: 静默兜底为无更新。
+      if (useSettingsStore.getState().autoUpdateEnabled) {
+        void runStartupUpdateCheck();
       }
     });
     // zustand action 引用恒定，仅满足 exhaustive-deps，不会引发重跑。
@@ -359,6 +368,7 @@ function App() {
     </div>
     <ApiKeyToast />
     <ShortcutToast />
+    <UpdateReadyToast />
     </>
   );
 }

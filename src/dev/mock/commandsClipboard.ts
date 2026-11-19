@@ -292,6 +292,7 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       return { content: "第一场：地铁站\n小雨在末班车驶离后奔下台阶，身后传来金属撞击的回响……", truncated: false };
     case "open_resource_file":
     case "reveal_resource_file":
+    case "open_external_url":
     case "save_resource_video_poster":
     case "set_setting":
     case "set_settings_batch":
