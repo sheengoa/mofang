@@ -116,6 +116,8 @@
       "ready": "Update ready — restart to apply",
       "restartNow": "Restart Now",
       "retry": "Retry",
+      "checkFailed": "Couldn't check for updates — check your connection and try again",
+      "installFailed": "Couldn't download or install the update — please try again later",
       "autoDownload": "Auto-download updates",
       "autoDownloadHint": "Check and download new versions in the background on launch, then prompt to restart.",
       "officialSite": "Website",

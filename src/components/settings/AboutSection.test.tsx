@@ -108,9 +108,11 @@ describe("AboutSection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
 
+    // 正文为本地化文案，插件原始报错降级为悬停提示（title），不再直接上屏
     await waitFor(() => {
-      expect(screen.getByText(/endpoint unreachable/)).toBeTruthy();
+      expect(screen.getByText("检查更新失败，请检查网络后重试")).toBeTruthy();
     });
+    expect(screen.getByTitle(/endpoint unreachable/)).toBeTruthy();
 
     checkMock.mockResolvedValue(null);
     fireEvent.click(screen.getByRole("button", { name: "重试" }));

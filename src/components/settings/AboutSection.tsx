@@ -27,7 +27,8 @@ type UpdatePhase =
   | { kind: "downloading"; percent: number | null }
   | { kind: "installing" }
   | { kind: "ready"; version: string }
-  | { kind: "error"; message: string };
+  // detail 存插件原始报错（英文），仅供悬停提示与排查，UI 正文用本地化文案
+  | { kind: "error"; message: string; detail?: string };
 
 export function AboutSection() {
   const { t } = useTranslation();
@@ -58,7 +59,7 @@ export function AboutSection() {
       }
     } catch (e) {
       console.error("检查更新失败:", e);
-      setPhase({ kind: "error", message: String(e) });
+      setPhase({ kind: "error", message: t("settings.about.checkFailed"), detail: String(e) });
     }
   };
 
@@ -76,7 +77,7 @@ export function AboutSection() {
       setPhase({ kind: "ready", version });
     } catch (e) {
       console.error("下载更新失败:", e);
-      setPhase({ kind: "error", message: String(e) });
+      setPhase({ kind: "error", message: t("settings.about.installFailed"), detail: String(e) });
     }
   };
 
@@ -169,7 +170,12 @@ export function AboutSection() {
             )}
             {phase.kind === "error" && (
               <>
-                <span className="settings-about-status is-error">{phase.message}</span>
+                <span
+                  className="settings-about-status is-error"
+                  title={phase.detail}
+                >
+                  {phase.message}
+                </span>
                 <button className="ui-btn" onClick={() => void handleCheck()}>
                   {t("settings.about.retry")}
                 </button>
