@@ -720,6 +720,7 @@ pub fn run() {
             canvas_media::canvas_seek_video_frame,
             canvas_media::canvas_convert_video_gif,
             canvas_media::canvas_extract_audio,
+            canvas_media::canvas_trim_video,
             ai::ai_cancel_generation,
             media_server::get_media_server_origin,
             shortcut::update_shortcut,

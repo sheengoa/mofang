@@ -94,7 +94,13 @@ export function useVideoToolRuntimeController(): VideoToolRuntime {
     const node = store.getState().nodes.find((n) => n.id === nodeId);
     if (!node) return;
     const meta = node.metadata;
-    if (meta.kind !== "video_seek_frame" && meta.kind !== "video_to_gif" && meta.kind !== "video_extract_audio") return;
+    if (
+      meta.kind !== "video_seek_frame" &&
+      meta.kind !== "video_to_gif" &&
+      meta.kind !== "video_extract_audio" &&
+      meta.kind !== "video_trim"
+    )
+      return;
     const patch: Record<string, unknown> = {};
     if (d.t !== undefined) patch.start_secs = d.t;
     if (d.start !== undefined) patch.start_secs = d.start;
@@ -107,7 +113,7 @@ export function useVideoToolRuntimeController(): VideoToolRuntime {
   const runVideoTool = useCallback(
     async (node: CanvasNode) => {
       const kind = node.metadata.kind;
-      if (kind !== "video_seek_frame" && kind !== "video_to_gif" && kind !== "video_extract_audio") return;
+      if (kind !== "video_seek_frame" && kind !== "video_to_gif" && kind !== "video_extract_audio" && kind !== "video_trim") return;
       const videoPath = node.metadata.video_path;
       if (!videoPath) return;
       // 抽帧的播放头除了轨道拖动（松手即落 metadata）还会被原生进度条
@@ -132,6 +138,13 @@ export function useVideoToolRuntimeController(): VideoToolRuntime {
             path: videoPath,
             start: meta.start_secs,
             duration: meta.duration_secs > 0 ? meta.duration_secs : 3.0,
+          });
+        } else if (kind === "video_trim") {
+          res = await invoke<{ path: string }>("canvas_trim_video", {
+            path: videoPath,
+            start: meta.start_secs,
+            duration: meta.duration_secs,
+            mode: meta.mode || "precise",
           });
         } else {
           res = await invoke<{ path: string }>("canvas_extract_audio", {
@@ -193,16 +206,21 @@ export function useVideoToolRuntimeController(): VideoToolRuntime {
         delete next[node.id];
         return next;
       });
-      // 音轨节点的格式选择与视频无关，清片换片时保留（applyFrameVideo 读
-      // prevMeta.format 回写）；卸载的监视器元素引用一并清掉。
+      // 音轨节点的格式选择与剪辑节点的模式选择都和视频无关，清片换片时
+      // 保留（applyFrameVideo 读 prevMeta.format/prevMeta.mode 回写）；
+      // 卸载的监视器元素引用一并清掉。
       const keepFormat =
         node.metadata.kind === "video_extract_audio" && node.metadata.format
           ? { format: node.metadata.format }
           : {};
+      const keepMode =
+        node.metadata.kind === "video_trim" && node.metadata.mode
+          ? { mode: node.metadata.mode }
+          : {};
       delete videoElsRef.current[node.id];
       void store.getState().updateNode(node.id, {
         resourcePath: "",
-        metadata: JSON.stringify({ kind: node.type, video_path: "", ...keepFormat }),
+        metadata: JSON.stringify({ kind: node.type, video_path: "", ...keepFormat, ...keepMode }),
       });
     },
     [store],

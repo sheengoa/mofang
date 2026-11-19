@@ -33,7 +33,7 @@ export const saveVideoDef: NodeDefinition = {
   minSize: { w: 180, h: 120 },
   fallbackSize: { w: 280, h: 150 },
   ports: {
-    ins: [{ id: "in", accepts: ["gen_video"], mediaKind: "video" }],
+    ins: [{ id: "in", accepts: ["gen_video", "video_trim"], mediaKind: "video" }],
     out: null,
   },
   ready: (node) => node.metadata.kind === "save_video" && !!node.metadata.auto_target,

@@ -11,10 +11,12 @@ import { NodeHint } from "./NodeHint";
 import { useVideoToolRuntime } from "./videoToolRuntimeCtx";
 import type { NodeProps } from "./types";
 
-// 视频工具节点内容层（抽帧/转GIF/抽音轨，2026-11-02 定稿）：监视器预览
-// （随视频真实宽高比自适应）+ ffmpeg 缩略图时间轴 + 侧栏参数的横向长方
-// 形。视频进节点（拖入/选片），产物写节点行 resource_path（抽帧/GIF 归
-// 图像族、音轨归音频）。isGif/isAudio 双布尔参数化三类型（272 行同构块）。
+// 视频工具节点内容层（抽帧/转GIF/抽音轨/剪辑，2026-11-02 定稿；2026-11-19
+// 增剪辑）：监视器预览（随视频真实宽高比自适应）+ ffmpeg 缩略图时间轴 +
+// 侧栏参数的横向长方形。视频进节点（拖入/选片），产物写节点行
+// resource_path（抽帧/GIF 归图像族、音轨归音频、剪辑归视频族——产物是
+// 视频故完成态监视器保持播源片，同音轨行为）。isGif/isAudio/isTrim 三布
+// 尔参数化四类型（同构块）。
 export function VideoToolBody({ node, services }: NodeProps) {
   const { t } = useTranslation();
   const nodeErrors = useNodeErrors((s) => s.errors);
@@ -27,8 +29,15 @@ export function VideoToolBody({ node, services }: NodeProps) {
   const [measured, setMeasured] = useState<{ path: string; w: number; h: number } | null>(null);
   const isGif = node.type === "video_to_gif";
   const isAudio = node.type === "video_extract_audio";
+  const isTrim = node.type === "video_trim";
   const meta = node.metadata;
-  if (meta.kind !== "video_seek_frame" && meta.kind !== "video_to_gif" && meta.kind !== "video_extract_audio") return null;
+  if (
+    meta.kind !== "video_seek_frame" &&
+    meta.kind !== "video_to_gif" &&
+    meta.kind !== "video_extract_audio" &&
+    meta.kind !== "video_trim"
+  )
+    return null;
   const videoPath = meta.video_path ?? "";
   const productPath = node.resource_path;
   const toolBusy = !!rt.frameBusy[node.id];
@@ -46,8 +55,8 @@ export function VideoToolBody({ node, services }: NodeProps) {
   const rangeStart = draft?.start ?? meta.start_secs ?? 0;
   const rangeDurRaw = draft?.dur ?? meta.duration_secs ?? 0;
   // 选区值合成：draft 优先；GIF 永远有具体时长（未拖过 =
-  // 默认 3s，与侧栏显示、执行兜底一致）；音轨未拖过（≤0）
-  // 显示整段。
+  // 默认 3s，与侧栏显示、执行兜底一致）；音轨/剪辑未拖过
+  // （≤0）显示整段。
   const rangeValue =
     rangeDurRaw > 0
       ? { start: rangeStart, duration: rangeDurRaw }
@@ -55,8 +64,9 @@ export function VideoToolBody({ node, services }: NodeProps) {
   const rangeLimits = isGif
     ? { min: 0.5, max: 10 }
     : { min: 0.5, max: Math.max(trackDur, 0.5) };
-  const isRange = isGif || isAudio;
+  const isRange = isGif || isAudio || isTrim;
   const fmtNow = (meta.format || "mp3") as "mp3" | "aac" | string;
+  const fmtMode = meta.mode || "precise";
   return (
     <div className="fc-node-form">
       {/* 视频来源入口：选定后与加载节点同款「溜走」收合，×清除后滑回 */}
@@ -111,8 +121,9 @@ export function VideoToolBody({ node, services }: NodeProps) {
               }
             >
               {/* 抽帧/GIF 完成态显示产物图（原位展示，点击放大已移除）；
-                  音轨完成态保留视频画面；其余一律视频预览。 */}
-              {productPath && !toolBusy && !isAudio ? (
+                  音轨/剪辑完成态保留视频画面（剪辑产物是视频，监视器
+                  播源片）；其余一律视频预览。 */}
+              {productPath && !toolBusy && !isAudio && !isTrim ? (
                 <div className="fc-frame-thumb">
                   <ResourceThumb path={productPath} className="fc-media-box" />
                 </div>
@@ -160,7 +171,9 @@ export function VideoToolBody({ node, services }: NodeProps) {
                     ? t("canvas.gifBadge", { d: (rangeDurRaw > 0 ? rangeDurRaw : 3).toFixed(1) })
                     : isAudio
                       ? t("canvas.audioBadge", { fmt: String(fmtNow).toUpperCase() })
-                      : formatTimecode(seekT)}
+                      : isTrim
+                        ? t("canvas.trimBadge", { d: rangeValue.duration.toFixed(1) })
+                        : formatTimecode(seekT)}
                 </span>
               )}
               {/* 悬浮右上角的圆形 ×（与加载节点同款）：清除视频回
@@ -185,7 +198,7 @@ export function VideoToolBody({ node, services }: NodeProps) {
               {productPath && !toolBusy ? (
                 <>
                   <div className="fc-vt-time-big is-ok">
-                    {isGif ? t("canvas.gifDone") : t("canvas.seekDone")}
+                    {isGif ? t("canvas.gifDone") : isTrim ? t("canvas.trimDone") : t("canvas.seekDone")}
                   </div>
                   {isAudio && (
                     <MediaPlayback kind="audio" path={productPath} />
@@ -248,6 +261,48 @@ export function VideoToolBody({ node, services }: NodeProps) {
                   </div>
                   <div className="fc-vt-sidehint">{t("canvas.audioHint")}</div>
                 </>
+              ) : isTrim ? (
+                <>
+                  {/* 剪辑模式两枚 pill（样式复用音轨格式 pill）：precise
+                      重编码帧级精准（默认）/ fast 流直拷秒出。 */}
+                  <div className="fc-vt-pills">
+                    <button
+                      type="button"
+                      className={`fc-vt-pill${fmtMode === "precise" ? " is-on" : ""}`}
+                      onClick={() =>
+                        void updateNode(node.id, {
+                          metadata: JSON.stringify({ ...meta, mode: "precise" }),
+                        })
+                      }
+                    >
+                      {t("canvas.trimModePrecise")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`fc-vt-pill${fmtMode === "fast" ? " is-on" : ""}`}
+                      onClick={() =>
+                        void updateNode(node.id, {
+                          metadata: JSON.stringify({ ...meta, mode: "fast" }),
+                        })
+                      }
+                    >
+                      {t("canvas.trimModeFast")}
+                    </button>
+                  </div>
+                  <div className="fc-vt-duo">
+                    <div>
+                      <div className="k">{t("canvas.trimStart")}</div>
+                      <div className="v">{formatTimecode(rangeStart)}</div>
+                    </div>
+                    <div>
+                      <div className="k">{t("canvas.trimDur")}</div>
+                      <div className="v">
+                        {rangeDurRaw > 0 ? `${rangeDurRaw.toFixed(1)}s` : t("canvas.trimWhole")}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="fc-vt-sidehint">{t("canvas.trimHint")}</div>
+                </>
               ) : (
                 <>
                   <div className="fc-vt-time-big">{formatTimecode(seekT)}</div>
@@ -267,12 +322,16 @@ export function VideoToolBody({ node, services }: NodeProps) {
                     : productPath
                       ? isGif
                         ? t("canvas.gifRedo")
-                        : t("canvas.seekRedo")
+                        : isTrim
+                          ? t("canvas.trimRedo")
+                          : t("canvas.seekRedo")
                       : isGif
                         ? t("canvas.gifExec")
                         : isAudio
                           ? t("canvas.audioExec")
-                          : t("canvas.seekExec")}
+                          : isTrim
+                            ? t("canvas.trimExec")
+                            : t("canvas.seekExec")}
                 </button>
               </NodeHint>
             </div>

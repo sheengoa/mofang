@@ -195,19 +195,28 @@ export default function FreeCanvas({ canvasId, renderWires, onOpenNodeDetail, ov
   };
 
   /** 视频工具节点换视频：清旧产物（resource_path）+ 写新视频路径并重置
-   *  选点/选区参数（format 与视频无关，保留用户选择），下游自动保存对
-   *  空产物自然停摆。useCallback 化：OS 拖入命中节点时也走这里，引用
-   *  稳定才不致全局拖放监听随渲染反复重挂。 */
+   *  选点/选区参数（format/mode 与视频无关，保留用户选择），下游自动保
+   *  存对空产物自然停摆。useCallback 化：OS 拖入命中节点时也走这里，引
+   *  用稳定才不致全局拖放监听随渲染反复重挂。 */
   const applyFrameVideo = useCallback(
     async (nodeId: string, type: CanvasNodeType, videoPath: string) => {
       const prev = data.nodes().find((n) => n.id === nodeId);
-      const prevMeta = prev?.metadata as { format?: unknown } | undefined;
+      const prevMeta = prev?.metadata as { format?: unknown; mode?: unknown } | undefined;
       const prevFormat = typeof prevMeta?.format === "string" ? prevMeta.format : "";
+      const prevMode = typeof prevMeta?.mode === "string" ? prevMeta.mode : "";
       const base: Record<string, unknown> = { kind: type, video_path: videoPath };
-      if (type === "video_seek_frame" || type === "video_to_gif" || type === "video_extract_audio") {
+      if (
+        type === "video_seek_frame" ||
+        type === "video_to_gif" ||
+        type === "video_extract_audio" ||
+        type === "video_trim"
+      ) {
         base.start_secs = 0;
         base.duration_secs = 0;
         base.format = prevFormat;
+      }
+      if (type === "video_trim") {
+        base.mode = prevMode;
       }
       // 换视频后旧选点/选区不再成立，会话态一并清；旧视频的轨道失败
       // 记账也清掉（同一坏路径重新选入时允许再试一次），旧错误文案随

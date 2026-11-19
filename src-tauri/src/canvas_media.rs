@@ -659,6 +659,62 @@ pub async fn canvas_extract_audio(
     .map_err(|e| format!("抽音轨任务中断：{e}"))?
 }
 
+/// 视频剪辑（视频剪辑节点 2026-11-19）：选区起点 + 时长（≤0 为整段），
+/// mode = "precise"（重编码 H.264 crf18 veryfast + AAC + yuv420p，帧级
+/// 精准，空串按此）| "fast"（-c copy 流直拷，秒出，切点对齐关键帧——源
+/// 编码与 mp4 容器不兼容时由 ffmpeg 报真实错误，前端可切精确）。产物
+/// mp4 写节点行 resource_path（视频族，下游 video 口通用分支消费）。
+#[tauri::command]
+pub async fn canvas_trim_video(
+    app: AppHandle,
+    path: String,
+    start: f64,
+    duration: f64,
+    mode: String,
+) -> Result<serde_json::Value, String> {
+    let path = path.trim().to_string();
+    if path.is_empty() {
+        return Err("未加载视频".to_string());
+    }
+    canvas_authorize_media(app.clone(), path.clone())?;
+    let ffmpeg = resolve_ffmpeg(&app)?;
+    let start = if start.is_finite() { start.max(0.0) } else { 0.0 };
+    let whole = !(duration.is_finite() && duration > 0.0);
+    let duration = if whole { 0.0 } else { duration };
+    let fast = mode == "fast";
+    let out_dir = crate::db::get_storage_dir(&app).join("canvas-gen");
+    tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        std::fs::create_dir_all(&out_dir).map_err(|e| format!("创建产物目录失败：{e}"))?;
+        let out = out_dir.join(format!("{}.mp4", uuid::Uuid::new_v4()));
+        let mut cmd = spawn_ffmpeg(&ffmpeg);
+        cmd.args(["-y", "-nostdin", "-hide_banner", "-loglevel", "error"]);
+        cmd.arg("-ss").arg(format!("{start:.3}"));
+        if !whole {
+            cmd.arg("-t").arg(format!("{duration:.3}"));
+        }
+        cmd.arg("-i").arg(&path);
+        if fast {
+            // 流直拷：不重编码，切点吸附到 ≤ 起点的最近关键帧。
+            cmd.args(["-c", "copy", "-movflags", "+faststart"]);
+        } else {
+            // 精确剪：重编码保证切点即所选帧；无音轨源 -c:a aac 无害空过。
+            cmd.args([
+                "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-movflags", "+faststart",
+            ]);
+        }
+        cmd.arg(&out);
+        run_ffmpeg_checked(&mut cmd, "ffmpeg 剪辑失败")?;
+        let written = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+        if written == 0 {
+            return Err("ffmpeg 未产出视频文件".to_string());
+        }
+        Ok(json!({ "path": out.to_string_lossy() }))
+    })
+    .await
+    .map_err(|e| format!("剪辑任务中断：{e}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -20,6 +20,7 @@ export type CanvasNodeType =
   | "video_seek_frame"
   | "video_to_gif"
   | "video_extract_audio"
+  | "video_trim"
   | "save_image"
   | "save_video"
   | "save_audio"
@@ -75,16 +76,19 @@ export type FrameNodeMeta = {
   video_path: string;
 };
 
-/** 视频工具节点（2026-11-02）：抽帧（任意时刻）/ 转 GIF / 抽音轨，与
- *  首帧/尾帧同构——视频进节点，产物写节点行 resource_path 供下游通用
- *  分支消费。start_secs 为播放头/选区起点；duration_secs 为选区时长
- *  （≤0 表示整段，仅音轨语义）；format = "mp3" | "aac"（空串按 mp3）。 */
+/** 视频工具节点（2026-11-02；2026-11-19 增视频剪辑）：抽帧（任意时刻）/
+ *  转 GIF / 抽音轨 / 剪辑，与首帧/尾帧同构——视频进节点，产物写节点行
+ *  resource_path 供下游通用分支消费。start_secs 为播放头/选区起点；
+ *  duration_secs 为选区时长（≤0 表示整段，音轨与剪辑语义）；format =
+ *  "mp3" | "aac"（空串按 mp3，仅音轨）；mode = "precise" | "fast"
+ *  （空串按 precise，仅剪辑）。 */
 export type VideoToolMeta = {
-  kind: "video_seek_frame" | "video_to_gif" | "video_extract_audio";
+  kind: "video_seek_frame" | "video_to_gif" | "video_extract_audio" | "video_trim";
   video_path: string;
   start_secs: number;
   duration_secs: number;
   format: string;
+  mode?: string;
 };
 
 export type NodeMeta =

@@ -15,10 +15,10 @@ import { noteDef } from "./note";
 import { previewAudioDef, previewImageDef, previewVideoDef } from "./previewMedia";
 import { saveAudioDef, saveImageDef, saveVideoDef } from "./saveMedia";
 import type { MenuGroup, NodeDefinition, NodeIO, PortDef } from "./types";
-import { videoExtractAudioDef, videoSeekFrameDef, videoToGifDef } from "./videoTool";
+import { videoExtractAudioDef, videoSeekFrameDef, videoToGifDef, videoTrimDef } from "./videoTool";
 import { PROJECT_NODE_DEFS } from "./project";
 
-// 节点注册表（画布节点基座化）：自由画布 22 种 + 工程作用域 8 种节点
+// 节点注册表（画布节点基座化）：自由画布 23 种 + 工程作用域 8 种节点
 // 类型的 def 单点登记（工程视图节点化 2026-11-05 阶段 B，键放宽为
 // string——工程作用域自注册类型 id）。下方的派生表（端口/颜色/尺寸/
 // 菜单/扩展名）保持原表形状导出，引擎调用点零改动。
@@ -36,6 +36,7 @@ const FREE_NODE_DEFS: Record<string, NodeDefinition> = {
   video_seek_frame: videoSeekFrameDef,
   video_to_gif: videoToGifDef,
   video_extract_audio: videoExtractAudioDef,
+  video_trim: videoTrimDef,
   save_image: saveImageDef,
   save_video: saveVideoDef,
   save_audio: saveAudioDef,
@@ -88,7 +89,7 @@ export const LIBRARY_PICKER_KINDS: Partial<Record<string, string[]>> = Object.fr
 /** 加载/视频工具节点允许的文件扩展名（原 loadAllowedExts，读 def）。 */
 export const loadAllowedExts = (type: string): string[] => [...(NODE_DEFS[type]?.dropExtensions ?? [])];
 
-/** 视频进节点的五类型（首/尾帧 + 任意抽帧/转 GIF/抽音轨）：OS 拖入与
+/** 视频进节点的六类型（首/尾帧 + 任意抽帧/转 GIF/抽音轨/剪辑）：OS 拖入与
  *  资源库/本地选片都写 metadata.video_path 并清旧产物，语义与抽帧一致。 */
 export const VIDEO_TOOL_TYPES: readonly string[] = MENU_TYPE_ORDER.filter(
   (t) => NODE_DEFS[t].applyMode === "video-tool",

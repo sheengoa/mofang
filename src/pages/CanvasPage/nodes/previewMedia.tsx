@@ -30,7 +30,7 @@ export const previewVideoDef: NodeDefinition = {
   minSize: { w: 220, h: 160 },
   fallbackSize: { w: 360, h: 240 },
   ports: {
-    ins: [{ id: "in", accepts: ["gen_video", "load_video"], mediaKind: "video" }],
+    ins: [{ id: "in", accepts: ["gen_video", "load_video", "video_trim"], mediaKind: "video" }],
     out: null,
   },
   Component: PreviewMediaBody,

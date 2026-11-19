@@ -239,6 +239,24 @@ pub(crate) enum NodeMeta {
         #[serde(default)]
         error: String,
     },
+    /// 视频剪辑（2026-11-19）：选区起点与时长，duration_secs ≤ 0 表示整段；
+    /// mode = "precise"（重编码 H.264，帧级精准，空串按此）| "fast"（流直拷
+    /// -c copy，切点对齐关键帧）；产物 mp4 写节点行 resource_path（视频族，
+    /// 下游 preview/save/collection_video 与 gen_video 视频口通用分支消费）。
+    VideoTrim {
+        #[serde(default)]
+        video_path: String,
+        #[serde(default)]
+        start_secs: f64,
+        #[serde(default)]
+        duration_secs: f64,
+        #[serde(default)]
+        mode: String,
+        #[serde(default)]
+        status: String,
+        #[serde(default)]
+        error: String,
+    },
 
     // ── 画布备注（不属于三类链路） ──
     Note {
@@ -401,6 +419,16 @@ impl NodeMeta {
                 status: String::new(),
                 error: String::new(),
             }),
+            "video_trim" => Ok(NodeMeta::VideoTrim {
+                video_path: String::new(),
+                start_secs: 0.0,
+                // 剪辑时长 ≤0 = 整段（同音轨语义），不预设默认时长。
+                duration_secs: 0.0,
+                // 空串按 precise（精确剪）。
+                mode: String::new(),
+                status: String::new(),
+                error: String::new(),
+            }),
             "collection_image" => Ok(NodeMeta::CollectionImage { order: Vec::new() }),
             "collection_text" => Ok(NodeMeta::CollectionText { order: Vec::new() }),
             "collection_video" => Ok(NodeMeta::CollectionVideo { order: Vec::new() }),
@@ -437,6 +465,7 @@ impl NodeMeta {
             NodeMeta::VideoSeekFrame { .. } => "video_seek_frame",
             NodeMeta::VideoToGif { .. } => "video_to_gif",
             NodeMeta::VideoExtractAudio { .. } => "video_extract_audio",
+            NodeMeta::VideoTrim { .. } => "video_trim",
             NodeMeta::CollectionImage { .. } => "collection_image",
             NodeMeta::CollectionText { .. } => "collection_text",
             NodeMeta::CollectionVideo { .. } => "collection_video",

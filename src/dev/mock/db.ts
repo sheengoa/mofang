@@ -8,7 +8,7 @@
 // （/src/...），会被媒体解析当成 POSIX 绝对本地路径转进媒体服务（浏览器
 // mock 无服务，实测「媒体无法加载」）；补全为完整 http URL 走直通分支。
 import mockClipSrc from "../mock-clip.mp4?url";
-const mockClipUrl = new URL(mockClipSrc, window.location.origin).href;
+export const mockClipUrl = new URL(mockClipSrc, window.location.origin).href;
 
 
 export interface MockSegment {
@@ -55,7 +55,7 @@ export interface MockCanvasNode {
     | "gen_image" | "gen_video" | "gen_audio"
     | "load_text" | "load_image" | "load_audio" | "load_video"
     | "video_first_frame" | "video_last_frame"
-    | "video_seek_frame" | "video_to_gif" | "video_extract_audio"
+    | "video_seek_frame" | "video_to_gif" | "video_extract_audio" | "video_trim"
     | "save_image" | "save_video" | "save_audio"
     | "preview_image" | "preview_video" | "preview_audio"
     | "collection_image" | "collection_text" | "collection_video"
@@ -369,6 +369,8 @@ export function canvasDefaultMeta(type: MockCanvasNode["type"]): MockCanvasMeta 
       return { kind: type, video_path: "" };
     case "video_seek_frame": case "video_extract_audio":
       return { kind: type, video_path: "", start_secs: 0, duration_secs: 0, format: "" };
+    case "video_trim":
+      return { kind: type, video_path: "", start_secs: 0, duration_secs: 0, format: "", mode: "precise" };
     case "video_to_gif":
       return { kind: type, video_path: "", start_secs: 0, duration_secs: 3, format: "" };
     case "gen_image":

@@ -45,8 +45,9 @@ fn member_text(conn: &rusqlite::Connection, node_id: &str) -> Result<Option<Stri
 }
 
 /// 合集成员的媒体贡献：加载媒体的资源路径 / 生成图像的主图路径。
-/// 视频工具节点（首帧/尾帧等）的产物同写节点行 resource_path，走同一
-/// 「行级路径」臂——此前落到 `_ => {}` 被静默丢弃（2026-11-01 修复）。
+/// 视频工具节点（首帧/尾帧等，含剪辑）的产物同写节点行 resource_path，
+/// 走同一「行级路径」臂——此前落到 `_ => {}` 被静默丢弃（2026-11-01
+/// 修复；2026-11-19 增补视频剪辑，勿再遗漏新视频产物节点）。
 fn member_reference(conn: &rusqlite::Connection, node_id: &str) -> Result<Option<PathBuf>, String> {
     let (node_type, meta_raw, resource_path): (String, String, String) = conn
         .query_row(
@@ -63,7 +64,8 @@ fn member_reference(conn: &rusqlite::Connection, node_id: &str) -> Result<Option
         | NodeMeta::VideoFirstFrame { .. }
         | NodeMeta::VideoLastFrame { .. }
         | NodeMeta::VideoSeekFrame { .. }
-        | NodeMeta::VideoToGif { .. } => {
+        | NodeMeta::VideoToGif { .. }
+        | NodeMeta::VideoTrim { .. } => {
             if resource_path.trim().is_empty() {
                 None
             } else {
@@ -122,7 +124,8 @@ pub(super) fn collect_upstream(conn: &rusqlite::Connection, node_id: &str) -> Re
             | NodeMeta::VideoFirstFrame { .. }
             | NodeMeta::VideoLastFrame { .. }
             | NodeMeta::VideoSeekFrame { .. }
-            | NodeMeta::VideoToGif { .. } => {
+            | NodeMeta::VideoToGif { .. }
+            | NodeMeta::VideoTrim { .. } => {
                 if !resource_path.trim().is_empty() {
                     references.push(PathBuf::from(resource_path));
                 }
@@ -238,6 +241,8 @@ mod tests {
     fn collect_upstream_video_tool_reference() {
         // 帧产物（节点行 resource_path）经连线进 gen_image 参考——此前
         // match 缺臂被静默丢弃；load_image 同臂回归对照，文本拼提示词。
+        // 剪辑产物（video_trim，2026-11-19）同臂：日后新增持
+        // resource_path 产物的节点再漏臂时此测试即红。
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         crate::db::ensure_schema(&conn).unwrap();
         let now = "2026-11-01T00:00:00Z";
@@ -255,6 +260,12 @@ mod tests {
                 r#"{"kind":"video_first_frame","video_path":"v.mp4"}"#,
                 "C:\\cache\\canvas-gen\\u1-first.png",
             ),
+            (
+                "n_trim",
+                "video_trim",
+                r#"{"kind":"video_trim","video_path":"v.mp4","mode":"fast"}"#,
+                "C:\\cache\\canvas-gen\\u2.mp4",
+            ),
         ] {
             conn.execute(
                 "INSERT INTO canvas_nodes (id, canvas_id, type, metadata, resource_path, created_at, updated_at) \
@@ -269,7 +280,7 @@ mod tests {
             params![now],
         )
         .unwrap();
-        for (cid, from) in [("c1", "n_text"), ("c2", "n_img"), ("c3", "n_frame")] {
+        for (cid, from) in [("c1", "n_text"), ("c2", "n_img"), ("c3", "n_frame"), ("c4", "n_trim")] {
             conn.execute(
                 "INSERT INTO canvas_connections (id, canvas_id, from_node, to_node, to_port, created_at) \
                  VALUES (?1, 'cv', ?2, 'g', 'image', ?3)",
@@ -284,6 +295,7 @@ mod tests {
             vec![
                 PathBuf::from("lib/cat.png"),
                 PathBuf::from("C:\\cache\\canvas-gen\\u1-first.png"),
+                PathBuf::from("C:\\cache\\canvas-gen\\u2.mp4"),
             ]
         );
     }}

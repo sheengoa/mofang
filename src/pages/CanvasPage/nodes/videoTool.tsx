@@ -4,9 +4,10 @@ import { VIDEO_EXTS } from "./exts";
 import { VideoToolBody } from "./VideoToolBody";
 import type { NodeDefinition } from "./types";
 
-// 视频工具三节点（2026-11-02 定稿）：剪辑器式横向长方形——监视器 + 侧栏
-// + 缩略图时间轴，460 宽才有可拖的轨道。抽帧/GIF 产物归图像族；音轨
-// 产物按音频类型走，下游 save_audio/preview_audio 通用分支消费。
+// 视频工具四节点（2026-11-02 定稿；2026-11-19 增视频剪辑）：剪辑器式横
+// 向长方形——监视器 + 侧栏 + 缩略图时间轴，460 宽才有可拖的轨道。抽帧/
+// GIF 产物归图像族；音轨产物按音频类型走，下游 save_audio/preview_audio
+// 通用分支消费；剪辑产物是工具家族首个视频族，下游 video 口通用分支消费。
 // 轨道+监视器再窄就摆不下（监视器 224 + 侧栏最低可读），min 宽 380。
 const toolSize = { w: 460, h: null as number | null };
 const toolMin = { w: 380, h: 220 };
@@ -54,6 +55,20 @@ export const videoExtractAudioDef: NodeDefinition = {
   minSize: toolMin,
   fallbackSize: toolFallback,
   ports: { ins: [], out: { mediaKind: "audio" } },
+  ...toolMedia,
+  Component: VideoToolBody,
+};
+
+export const videoTrimDef: NodeDefinition = {
+  type: "video_trim",
+  chrome: "standard",
+  // 剪辑产物是视频族，出口与图标跟产物（裁剪义）。
+  menu: { group: "load", icon: Icons.crop },
+  accent: MEDIA_COLOR.video,
+  size: toolSize,
+  minSize: toolMin,
+  fallbackSize: toolFallback,
+  ports: { ins: [], out: { mediaKind: "video" } },
   ...toolMedia,
   Component: VideoToolBody,
 };

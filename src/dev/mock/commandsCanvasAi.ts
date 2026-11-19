@@ -7,6 +7,7 @@ import {
   canvasSummaryOf,
   clone,
   db,
+  mockClipUrl,
   mockEmit,
   MOCK_NOT_HANDLED,
   nextId,
@@ -16,6 +17,7 @@ import {
   type MockCanvasMeta,
   type MockCanvasNode,
 } from "./db";
+import { fileMediaKindFromPath } from "../../domain/mediaKind";
 import { makeMockWav, mockGenRuns, MOCK_THUMBS, simulateAiGenerateImage } from "./media";
 
 export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown>): unknown {
@@ -172,16 +174,25 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
       return "";
     case "canvas_save_to_library":
       // 保存节点入库模拟：按分组/基名拼库内相对路径（与真实现同构，
-      // 便于联调目标行/浮层与重存反馈）。
+      // 便于联调目标行/浮层与重存反馈）。kind 按扩展名派生（对齐后端
+      // media_kind_for_path；视频剪辑等视频产物入库不再误标 image），
+      // dataURL 产物按前缀嗅探（mock 音轨是 data:audio wav）。
       return (() => {
         const source = String(args.sourcePath ?? "");
         const raw = source.split(/[\\/]/).pop() ?? "产物.png";
         const base = String(args.baseName ?? "").trim();
         const group = String(args.groupPath ?? "").trim();
         const name = base || raw;
+        const kind =
+          fileMediaKindFromPath(name) ??
+          (source.startsWith("data:audio")
+            ? "audio"
+            : source.startsWith("data:video")
+              ? "video"
+              : "image");
         return {
           file_path: group ? `${group}/${name}` : name,
-          kind: "image",
+          kind,
           name,
         };
       })();
@@ -230,6 +241,11 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
         setTimeout(() => resolve({ path: makeMockWav(2) }), 900);
       });
     }
+    case "canvas_trim_video":
+      // 视频剪辑：产物是视频，回 mock 短片自身（video 元素可直接播）。
+      return new Promise((resolve) => {
+        setTimeout(() => resolve({ path: mockClipUrl }), 1200);
+      });
     case "ai_cancel_generation": {
       const run = mockGenRuns.get(String(args.requestId ?? ""));
       if (run) run.cancelled = true;

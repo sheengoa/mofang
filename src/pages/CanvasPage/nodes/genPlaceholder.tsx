@@ -16,7 +16,7 @@ export const genVideoDef: NodeDefinition = {
   ports: {
     ins: [
       { id: "text", accepts: ["load_text", "collection_text"], mediaKind: "text" },
-      { id: "video", accepts: ["load_video", "collection_video"], mediaKind: "video" },
+      { id: "video", accepts: ["load_video", "collection_video", "video_trim"], mediaKind: "video" },
       {
         id: "image",
         accepts: ["load_image", "collection_image", "video_first_frame", "video_last_frame", "video_seek_frame", "video_to_gif"],

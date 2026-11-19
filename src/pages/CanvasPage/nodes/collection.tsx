@@ -53,7 +53,7 @@ export const collectionVideoDef: NodeDefinition = {
   minSize: { w: 180, h: 110 },
   fallbackSize: { w: 260, h: 160 },
   ports: {
-    ins: [{ id: "video", accepts: ["load_video", "gen_video"], mediaKind: "video", multi: true }],
+    ins: [{ id: "video", accepts: ["load_video", "gen_video", "video_trim"], mediaKind: "video", multi: true }],
     out: { mediaKind: "video" },
   },
   Component: CollectionBody,
