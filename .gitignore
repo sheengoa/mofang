@@ -12,6 +12,7 @@ com.copycreator.app/
 # Local browser QA and prototype artifacts
 .playwright-cli/
 prototype/
+prototypes/
 HANDOVER.md
 IMPLEMENTATION_PLAN.md
 output/
