@@ -10,18 +10,21 @@ import { computeResourceColumnCount } from "../utils/cardGrid";
 export function useCardColumns(
   listElement: HTMLElement | null,
   minColumnWidth: number,
+  /** 列数上限：缺省历史 5 列口径；资源页传 RESOURCE_COLUMN_MAX_EXPANDED
+   *  放开到 8（滑块小档列宽跟随），剪切板/快捷输入不传维持不变。 */
+  maxColumns?: number,
 ): number {
   const [columnCount, setColumnCount] = useState(2);
 
   useEffect(() => {
     if (!listElement) return;
     const update = () =>
-      setColumnCount(computeResourceColumnCount(listElement.clientWidth, minColumnWidth));
+      setColumnCount(computeResourceColumnCount(listElement.clientWidth, minColumnWidth, maxColumns));
     update();
     const observer = new ResizeObserver(update);
     observer.observe(listElement);
     return () => observer.disconnect();
-  }, [listElement, minColumnWidth]);
+  }, [listElement, minColumnWidth, maxColumns]);
 
   return columnCount;
 }

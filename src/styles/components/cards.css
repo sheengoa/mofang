@@ -552,6 +552,36 @@
   }
 }
 
+/* ---------- 资源页原生比例预览（.is-native-ratio） ----------
+   预览框 aspect-ratio 由卡片 inline style 给定（媒体实测比例走
+   domain/mediaRatios 上报缓存，非媒体按 cardGrid 档位），未测量时
+   无 inline style、回退统一 16:10；contain 在比例吻合时即满铺零留白。
+   剪切板/快捷输入不启用（容器无 .is-native-ratio 即整组失效）。 */
+.resource-columns.is-native-ratio .resource-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.45;
+}
+
+/* 超高素材钳制提示（长截图等）：预览框已按 1/2.1 钳制、图内 contain，
+   点开详情看全图。深底白字与时长/类型角标同族，亮暗主题通用。 */
+.resource-card-tall-hint {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(20, 20, 24, 0.62);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: calc(var(--text-xs) * var(--card-scale, 1));
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .resource-card {
     animation: none;

@@ -10,11 +10,27 @@ export const RESOURCE_COLUMN_MIN_WIDTH = 460;
 // 小一档，1440px 主窗口排 3-4 列。
 export const COMPACT_CARD_MIN_WIDTH = 300;
 const RESOURCE_COLUMN_GAP = 10;
+// 列数上限（历史口径，剪切板/快捷输入沿用）：防止超宽窗口出现过窄卡片。
 const RESOURCE_COLUMN_MAX = 5;
+/** 资源页专用更高列数上限：卡片大小滑块 360px 以下需要列宽真的跟随变小
+ *  （此前 5 列触顶、列宽冻结，200~360 成无效区；原生比例排布无留白浪费，
+ *  小卡可用），文字可读性仍由 resourceCardScale 的 0.8 缩放地板兜底。
+ *  仅资源页经 useCardColumns 第三参启用，剪切板/快捷输入维持 5 列不变。 */
+export const RESOURCE_COLUMN_MAX_EXPANDED = 8;
 
 // 卡片内部尺寸的缩放系数钳制：极端滑块值下保持文字可读、版面不失真。
 const CARD_SCALE_MIN = 0.8;
 const CARD_SCALE_MAX = 1.35;
+
+// 原生比例排布下非媒体卡的预览框档位（宽/高比，资源页专用）：媒体卡
+// 比例由素材实测（domain/mediaRatios），这三类没有素材比例可言，按
+// 内容价值定档——文本卡最高（盒子越高可见正文越多）、音频方档、
+// 文件卡最矮（仅图标与元信息）。
+export const NON_MEDIA_PREVIEW_RATIOS: Record<"text" | "audio" | "file", number> = {
+  text: 0.8,
+  audio: 1,
+  file: 1.3,
+};
 
 /** 卡片内部尺寸（字号/内边距等）相对基准的等比缩放系数。 */
 export function resourceCardScale(cardSize: number): number {
@@ -25,6 +41,7 @@ export function resourceCardScale(cardSize: number): number {
 export function computeResourceColumnCount(
   width: number,
   minColumnWidth: number = RESOURCE_COLUMN_MIN_WIDTH,
+  maxColumns: number = RESOURCE_COLUMN_MAX,
 ): number {
   if (!Number.isFinite(width) || width <= 0) return 2;
   const usable = width + RESOURCE_COLUMN_GAP;
@@ -33,7 +50,7 @@ export function computeResourceColumnCount(
   // 下限 1 列：主窗口 minWidth 480 下内容区 ~390px 排两列只有 ~190px/列，
   // 卡片文字换行破碎——窄窗宁团单列（与 <560px 单列的响应式意图一致）。
   // 宽度非法/未量得时仍回退 2（初始渲染的安全默认）。
-  return Math.min(RESOURCE_COLUMN_MAX, Math.max(1, count));
+  return Math.min(maxColumns, Math.max(1, count));
 }
 
 // 交错分配保证双列布局按行阅读时与时间顺序一致。

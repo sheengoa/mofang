@@ -1,4 +1,5 @@
 import { getResourceFileThumbnail, openResourceFile } from "../../domain/mediaAssets";
+import { mediaRatioKey, rememberMediaRatio } from "../../domain/mediaRatios";
 import { useEffect, useRef, useState } from "react";
 import { useInViewOnce } from "../../hooks/useInViewOnce";
 import { useResourceMediaSrc } from "../../hooks/useResourceMediaSrc";
@@ -117,6 +118,14 @@ export function ResourceFileImage({
         alt={alt}
         draggable={false}
         decoding="async"
+        onLoad={(event) => {
+          // 缩略图等比缩放，natural 宽高即素材原始比例（原生比例预览数据源）。
+          rememberMediaRatio(
+            mediaRatioKey(path, version),
+            event.currentTarget.naturalWidth,
+            event.currentTarget.naturalHeight,
+          );
+        }}
       />
     </div>
   );
@@ -166,6 +175,12 @@ export function ResourceImage({
       onLoad={(event) => {
         const image = event.currentTarget;
         if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
+        // 原图分支同样上报比例（缩略图解不了的 svg/heic 等格式的兜底数据源）。
+        rememberMediaRatio(
+          mediaRatioKey(path, version),
+          image.naturalWidth,
+          image.naturalHeight,
+        );
         const sizeKey = `${image.naturalWidth}x${image.naturalHeight}`;
         if (reportedSizeRef.current === sizeKey) return;
         reportedSizeRef.current = sizeKey;
@@ -232,6 +247,12 @@ export function ResourceImageOriginal({
       onLoad={(event) => {
         const image = event.currentTarget;
         if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return;
+        // 原图分支同样上报比例（缩略图解不了的 svg/heic 等格式的兜底数据源）。
+        rememberMediaRatio(
+          mediaRatioKey(path, version),
+          image.naturalWidth,
+          image.naturalHeight,
+        );
         const sizeKey = `${image.naturalWidth}x${image.naturalHeight}`;
         if (reportedSizeRef.current === sizeKey) return;
         reportedSizeRef.current = sizeKey;

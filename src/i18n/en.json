@@ -312,6 +312,7 @@
     "deletedWithMissing": "Moved to trash; {{count}} of them had no file on disk before deletion — records only",
     "trashFileMissing": "File missing",
     "fileMissing": "Missing",
+    "tallPreviewHint": "Tall media · click for full view",
     "missingFilterChip": "Missing {{count}}",
     "missingBarText": "{{count}} resources' files are not on disk",
     "recheck": "Recheck",

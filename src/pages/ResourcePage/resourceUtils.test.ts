@@ -133,7 +133,7 @@ describe("resourceUtils", () => {
     expect(formatResourceFileSize(undefined)).toBe("");
   });
 
-  it("drops to a single column when too narrow, grows with width, caps at five", () => {
+  it("drops to a single column when too narrow, grows with width, caps at five (legacy pages)", () => {
     expect(computeResourceColumnCount(0)).toBe(2);
     expect(computeResourceColumnCount(440)).toBe(1);
     expect(computeResourceColumnCount(1326)).toBe(2);
@@ -142,13 +142,22 @@ describe("resourceUtils", () => {
     expect(computeResourceColumnCount(4000)).toBe(5);
   });
 
+  it("expanded cap lets wide windows grow past five columns (resource page only)", () => {
+    expect(computeResourceColumnCount(2400, 460, 8)).toBe(5);
+    expect(computeResourceColumnCount(2900, 460, 8)).toBe(6);
+    expect(computeResourceColumnCount(3400, 460, 8)).toBe(7);
+    expect(computeResourceColumnCount(4000, 460, 8)).toBe(8);
+  });
+
   it("lets the card-size setting narrow the column slot for more columns", () => {
-    // 200px 档：同宽下容纳更多列（受 5 列上限钳制）；460 档与默认行为一致。
+    // 200px 档：同宽下容纳更多列——历史 5 列口径下受限；资源页放开 8 列后
+    // 小档真正生效。460 档与默认行为一致。
     expect(computeResourceColumnCount(1326, 200)).toBe(5);
-    expect(computeResourceColumnCount(1326, 200)).toBeGreaterThan(
-      computeResourceColumnCount(1326, 460),
+    expect(computeResourceColumnCount(1326, 200, 8)).toBe(6);
+    expect(computeResourceColumnCount(1326, 200, 8)).toBeGreaterThan(
+      computeResourceColumnCount(1326, 460, 8),
     );
-    expect(computeResourceColumnCount(1326, 460)).toBe(
+    expect(computeResourceColumnCount(1326, 460, 8)).toBe(
       computeResourceColumnCount(1326),
     );
   });

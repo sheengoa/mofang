@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadResourceVideoPoster, saveResourceVideoPoster } from "../domain/mediaAssets";
+import { mediaRatioKey, rememberMediaRatio } from "../domain/mediaRatios";
 import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
 import { Icons } from "./Icons";
 
@@ -110,6 +111,10 @@ export function VideoPoster({
 
   const handleLoadedMetadata = (event: React.SyntheticEvent<HTMLVideoElement>) => {
     const media = event.currentTarget;
+    // 现场抽帧分支上报视频宽高比（原生比例预览数据源；海报图分支在 img onLoad）。
+    if (media.videoWidth > 0 && media.videoHeight > 0) {
+      rememberMediaRatio(mediaRatioKey(path, version), media.videoWidth, media.videoHeight);
+    }
     // 首帧常为黑场，跳到约 10% 处取代表性画面；seek 失败则退回首帧。
     const target = Number.isFinite(media.duration) && media.duration > 0
       ? Math.min(media.duration * 0.1, 3)
@@ -131,7 +136,20 @@ export function VideoPoster({
   return (
     <div ref={containerRef} className="resource-video-poster" aria-hidden="true">
       {useSavedPoster ? (
-        <img className="resource-video-poster-frame is-ready" src={savedPoster} alt="" draggable={false} />
+        <img
+          className="resource-video-poster-frame is-ready"
+          src={savedPoster}
+          alt=""
+          draggable={false}
+          onLoad={(event) => {
+            // 持久化海报等比导出，natural 宽高即视频原始比例。
+            rememberMediaRatio(
+              mediaRatioKey(path, version),
+              event.currentTarget.naturalWidth,
+              event.currentTarget.naturalHeight,
+            );
+          }}
+        />
       ) : inView && !resolveFailed && !videoFailed && src ? (
         <>
           <canvas ref={canvasRef} className="resource-video-poster-bg" width={48} height={27} />

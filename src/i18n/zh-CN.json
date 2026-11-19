@@ -325,6 +325,7 @@
     "deletedWithMissing": "已移入回收站；其中 {{count}} 条的文件在删除前已不在磁盘，仅删除了记录",
     "trashFileMissing": "文件已丢失",
     "fileMissing": "文件缺失",
+    "tallPreviewHint": "超高素材 · 点开看全图",
     "missingFilterChip": "缺失 {{count}}",
     "missingBarText": "共 {{count}} 条资源的文件不在磁盘上",
     "recheck": "重新检查",

@@ -13,6 +13,13 @@ import { revealResourceFile } from "../../domain/mediaAssets";
 import { UsageCountBadge } from "../../components/UsageCountBadge";
 import { CardMoreTrigger, CardSelectionCheckbox } from "../../components/CardShell";
 import { cardActionMenuAnchor } from "../../utils/cardShell";
+import { NON_MEDIA_PREVIEW_RATIOS } from "../../utils/cardGrid";
+import {
+  clampPreviewRatio,
+  mediaRatioKey,
+  PREVIEW_RATIO_MIN,
+} from "../../domain/mediaRatios";
+import { useMediaRatio } from "../../hooks/useMediaRatio";
 import { type ResourceMediaKind } from "../../domain/mediaKind";
 import type { RecordView } from "../../domain/recordView";
 
@@ -27,6 +34,10 @@ interface ResourceCardProps {
   showGroupTag?: boolean;
   /** 「最多使用」模式且处于「全部分组」时显示次数徽标；分组浏览不应用。 */
   showUsageBadge?: boolean;
+  /** 原生比例预览（资源页专属）：预览框随素材自身比例伸缩（媒体实测、
+   *  非媒体按 cardGrid 档位），contain 在比例吻合时满铺零留白。
+   *  剪切板/快捷输入不启用，保持统一 16:10。 */
+  nativeRatio?: boolean;
   onOpenDetail: (view: RecordView) => void;
   onDelete: (id: string) => void;
   onToggleSelected: (id: string) => void;
@@ -43,6 +54,7 @@ function ResourceCardInner({
   selected,
   showGroupTag,
   showUsageBadge,
+  nativeRatio,
   onOpenDetail,
   onDelete,
   onToggleSelected,
@@ -56,6 +68,27 @@ function ResourceCardInner({
   const revealPath = view.resourcePath ?? (view.recordType === "file" ? view.content : null);
   const [menuOpen, setMenuOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // 原生比例预览：媒体卡消费实测比例（缩略图/海报帧/video 元数据上报，
+  // 未测量时回退 CSS 统一 16:10），非媒体卡按固定档位；超高素材钳制后
+  // 图内 contain + 「点开看全图」提示。
+  const isMediaKind = kind === "image" || kind === "video";
+  const mediaRatio = useMediaRatio(
+    nativeRatio && isMediaKind
+      ? mediaRatioKey(view.resourcePath ?? view.content, view.mediaVersion)
+      : null,
+  );
+  const previewRatio = !nativeRatio
+    ? null
+    : isMediaKind
+      ? mediaRatio !== null
+        ? clampPreviewRatio(mediaRatio)
+        : null
+      : kind === "text" || kind === "audio" || kind === "file"
+        ? NON_MEDIA_PREVIEW_RATIOS[kind]
+        : null;
+  const isTallClamped =
+    isMediaKind && mediaRatio !== null && mediaRatio < PREVIEW_RATIO_MIN;
 
   useEffect(() => {
     if (!selectionMode) return;
@@ -88,12 +121,19 @@ function ResourceCardInner({
           onToggle={() => onToggleSelected(view.id)}
         />
       )}
-      <div className="resource-card-preview">
+      <div
+        className="resource-card-preview"
+        style={previewRatio !== null ? { aspectRatio: previewRatio } : undefined}
+      >
         <CardVisual
           view={view}
           search={search}
           typeLabel={typeLabel}
         />
+        {/* 选择模式左上角是勾选框，角标让位避免同位重叠。 */}
+        {isTallClamped && !selectionMode && (
+          <span className="resource-card-tall-hint">{t("resources.tallPreviewHint")}</span>
+        )}
         <span className="resource-card-kind">{typeLabel(kind)}</span>
         {onMove && !selectionMode && (
           <CardMoreTrigger

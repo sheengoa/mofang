@@ -32,7 +32,11 @@ import { RESOURCE_MEDIA_KIND_LABEL_KEYS } from "../domain/mediaKind";
 import { ResourceCard } from "./ResourcePage/ResourceCard";
 import { buildRecordView, type RecordView } from "../domain/recordView";
 import { type ResourceTypeFilter } from "../domain/mediaKind";
-import { resourceCardScale, splitResourceColumns } from "../utils/cardGrid";
+import {
+  RESOURCE_COLUMN_MAX_EXPANDED,
+  resourceCardScale,
+  splitResourceColumns,
+} from "../utils/cardGrid";
 import { findResourceFolder, getResourceFolderRoot } from "../domain/groups";
 import { matchesResourceType } from "../domain/mediaKind";
 import ProjectView from "./ResourcePage/ProjectView";
@@ -382,7 +386,7 @@ export default function ResourcePage() {
   }, [filteredRecords, recordLocale]);
   // 列数随列表宽度动态变化（最少两列）；卡片大小设置改变最小列宽槽位，
   // 紧凑档同宽容纳更多列。三页共用 hook，观察与钳制集中在其中。
-  const columnCount = useCardColumns(listElement, cardSize);
+  const columnCount = useCardColumns(listElement, cardSize, RESOURCE_COLUMN_MAX_EXPANDED);
   const columns = useMemo(
     () => splitResourceColumns(filteredRecords, columnCount),
     [filteredRecords, columnCount],
@@ -920,8 +924,10 @@ export default function ResourcePage() {
             data-resource-scroll
           >
             {/* 手动拖拽排序已移除：「全部分组」按排序偏好，分组浏览按时间序。 */}
+            {/* is-native-ratio：预览框随素材自身比例伸缩（媒体实测、超高钳制），
+                信息区标题两行完整展示——资源页专属，剪切板/快捷输入不启用。 */}
             <div
-              className="resource-columns"
+              className="resource-columns is-native-ratio"
               ref={columnsRef}
               onKeyDown={arrowNav}
               style={{
@@ -943,6 +949,7 @@ export default function ResourcePage() {
                         typeLabel={cardTypeLabel}
                         selectionMode={isSelecting}
                         selected={isSelected(view.id)}
+                        nativeRatio
                         showGroupTag={resourceGroup === null}
                         showUsageBadge={contentSort === "count" && resourceGroup === null}
                         onOpenDetail={openDetail}
