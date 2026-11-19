@@ -304,10 +304,10 @@ button.project-library-thumb:focus-visible {
   padding: 0;
   border: 0;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.14);
+  /* 深色底片：× 常压在亮色图片/卡片角上，白色半透明底会隐形 */
+  background: rgba(0, 0, 0, 0.5);
   color: #fff;
   font: inherit;
-  font-size: 22px;
   cursor: pointer;
 }
 
@@ -318,7 +318,7 @@ button.project-library-thumb:focus-visible {
 
 .project-picker-preview-close:hover,
 .project-picker-preview-close:focus-visible {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.65);
   outline: none;
 }
 

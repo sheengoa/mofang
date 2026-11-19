@@ -558,11 +558,16 @@ export default function ProjectFilePickerDialog({
             </div>
           )}
         </div>
-        {/* 缩略图灯箱：与选择浮层同 portal 挂载，z 压过 .project-dialog——
-            背板点击/Esc/× 关闭，图片 contain、视频音频带控件播放、文本读
-            库内截断预览（库内文件走 read_resource_text_preview 的库根约束
-            天然满足），其余文件给元信息卡 + 系统应用打开。× 锚定在各内容
-            容器右上角（跟随内容尺寸），不再漂到遮罩层远角。 */}
+      </div>
+        {/* 缩略图灯箱：必须挂在浮层根（.project-dialog-overlay）下、选择
+            面板之外——.project-dialog 的 pageEnter 动画（both 填充保持
+            transform 关键帧值）使其成为 fixed 后代的包含块，预览层的
+            inset:0 只等于面板盒，背板盖不住全窗、大图按视口宽度计算必然
+            被面板 overflow:hidden 裁剪。背板点击/Esc/× 关闭，图片 contain、
+            视频音频带控件播放、文本读库内截断预览（库内文件走
+            read_resource_text_preview 的库根约束天然满足），其余文件给
+            元信息卡 + 系统应用打开。× 锚定在各内容容器右上角（跟随内容
+            尺寸），不再漂到遮罩层远角。 */}
         {previewItem && (
           <div
             ref={previewFocusRef}
@@ -674,7 +679,6 @@ export default function ProjectFilePickerDialog({
             )}
           </div>
         )}
-      </div>
     </div>,
     document.body,
   );
