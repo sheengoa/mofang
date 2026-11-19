@@ -18,6 +18,9 @@
 //
 // 推送用显式的 main + tag 两条命令：脚本打的是轻量 tag，git push
 // --follow-tags 只推附注 tag 推不动它，历史上靠手工补推——此处一并修掉。
+// 网络抖动重试：GitHub SSH 偶发 kex_exchange_identification 瞬时断连
+// （0.1.2 发布实战两次撞上：preflight 的 ls-remote 直接崩脚本、推 tag 靠
+// 手动补推）——网络面向的 git 命令统一过重试，间隔 5s 共 3 次。
 //
 // 构建产物由 build.yml 产出（deb/AppImage/exe/msi）；更新产物（latest.json）
 // 需在 GitHub Secrets 配置 TAURI_SIGNING_PRIVATE_KEY（及可选
@@ -34,6 +37,35 @@ const repoRoot = root; // 项目拍平后仓库根即项目根，CHANGELOG 在�
 const run = (cmd, cwd = root) => execSync(cmd, { cwd, encoding: "utf8" }).trim();
 // 前台直播执行（push / gh run watch 等 want 实时输出的命令）。
 const runLive = (args, cwd = root) => spawnSync(args[0], args.slice(1), { cwd, stdio: "inherit" });
+// 网络面向命令的重试：execSync 形态成功返回 trim 后 stdout，全败抛最后一次
+// 错误；runLive 形态成功返回 0，全败返回最后一次退出码（git 自身的报错
+// 已随 stdio 透出，重试无需额外解释）。本地命令不走重试，失败即刻上抛。
+const NETWORK_ATTEMPTS = 3;
+const NETWORK_RETRY_DELAY_MS = 5000;
+const execRetry = (cmd, attempts = NETWORK_ATTEMPTS) => {
+  let lastError = null;
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) sleep(NETWORK_RETRY_DELAY_MS);
+    try {
+      return execSync(cmd, { cwd: root, encoding: "utf8" }).trim();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+};
+const runLiveRetry = (args, attempts = NETWORK_ATTEMPTS) => {
+  let status = null;
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) {
+      console.log(`网络命令失败，${NETWORK_RETRY_DELAY_MS / 1000}s 后重试（${i + 1}/${attempts - 1}）：${args.join(" ")}`);
+      sleep(NETWORK_RETRY_DELAY_MS);
+    }
+    status = runLive(args).status;
+    if (status === 0) return 0;
+  }
+  return status;
+};
 // 同步毫秒级等待（零依赖）：Atomics.wait 阻塞当前线程。
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 // gh api 查询。返回 null = gh 不可用（未装/未登录/网络），调用方决定降级策略。
@@ -139,7 +171,7 @@ function preflight({ requireTagAbsent = true } = {}) {
 
   // 与 origin/main 同步（fetch 失败视作离线，降级为跳过，推送阶段自然会拦）。
   try {
-    run("git fetch origin main");
+    execRetry("git fetch origin main");
   } catch {
     /* 离线等场景 */
   }
@@ -167,7 +199,15 @@ function preflight({ requireTagAbsent = true } = {}) {
         return "";
       }
     })();
-    const remoteTag = run(`git ls-remote --tags origin refs/tags/v${version}`);
+    let remoteTag = "";
+    try {
+      remoteTag = execRetry(`git ls-remote --tags origin refs/tags/v${version}`);
+    } catch {
+      // 此前直接崩脚本（0.1.2 发布实战：瞬时断连把 execSync 的 throw 透传成
+      // 满屏堆栈）——改为明示网络问题给指引后干净退出。
+      console.error(`无法查询远端 tag（网络不通或仓库不可达），网络恢复后重跑 pnpm release ${isRepair ? "--repair " : ""}${version ?? ""}.`);
+      process.exit(1);
+    }
     const tagFree = !localTag && !remoteTag;
     report(tagFree, `tag v${version} 未被占用`, tagFree ? "" : localTag ? "本地已存在" : "远端已存在");
   }
@@ -270,8 +310,8 @@ if (isRepair) {
   }
   run(`git tag -f v${version} HEAD`);
   console.log(`已把 tag v${version} 强制移到 HEAD，推送…`);
-  const tagPush = runLive(["git", "push", "--force", "origin", `v${version}`]);
-  if (tagPush.status !== 0) {
+  const tagPushStatus = runLiveRetry(["git", "push", "--force", "origin", `v${version}`]);
+  if (tagPushStatus !== 0) {
     console.error("tag 推送失败——检查网络后重跑 pnpm release --repair。");
     process.exit(1);
   }
@@ -373,14 +413,14 @@ if (!OPT.push) {
   process.exit(0);
 }
 console.log("推送 main…");
-const mainPush = runLive(["git", "push", "origin", "main"]);
-if (mainPush.status !== 0) {
+const mainPushStatus = runLiveRetry(["git", "push", "origin", "main"]);
+if (mainPushStatus !== 0) {
   console.error("main 推送失败（多为远端有新提交被拒）——git pull --rebase 后重跑。tag 未推送，不会触发构建。");
   process.exit(1);
 }
 console.log(`推送 tag v${version}…`);
-const tagPush = runLive(["git", "push", "origin", `v${version}`]);
-if (tagPush.status !== 0) {
+const tagPushStatus = runLiveRetry(["git", "push", "origin", `v${version}`]);
+if (tagPushStatus !== 0) {
   console.error(`tag 推送失败——网络恢复后手动执行：git push origin v${version}`);
   process.exit(1);
 }
