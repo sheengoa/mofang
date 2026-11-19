@@ -257,6 +257,14 @@ export function ResourceSegments({
           <pre className="resource-segment-text" key={`text-${index}`}>
             {segment.content}
           </pre>
+        ) : segment.type === "file" ? (
+          <div
+            className="resource-segment-file"
+            key={`file-${index}-${segment.path}`}
+            title={segment.path}
+          >
+            {segment.name}
+          </div>
         ) : (
           <ResourceImage
             key={`image-${index}-${segment.path}-${segment.version ?? ""}`}

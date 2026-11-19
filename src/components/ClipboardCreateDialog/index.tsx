@@ -14,8 +14,9 @@ import FindReplaceBar from "../../components/FindReplaceBar";
 import { GroupTwistButton } from "../GroupTwistButton";
 import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
 import i18n from "../../i18n";
-import StashEditor, { type StashEditorHandle, type StashImage } from "./StashEditor";
-import { classifyStashPaths, createStashFileItem, type StashFileItem } from "./stashFiles";
+import StashEditor, { type StashEditorHandle, type StashFile, type StashImage } from "./StashEditor";
+import { classifyStashPaths } from "./stashFiles";
+import { splitStashAttachments } from "../../domain/preview";
 import { WindowResizeHandles } from "../WindowResizeHandles";
 import { usePersistWindowSize } from "../../hooks/usePersistWindowSize";
 import type { ClipboardStorageMode, ResourceFolder } from "../../types";
@@ -48,10 +49,10 @@ export default function ClipboardCreateDialog() {
   const { t } = useTranslation();
   const [content, setContent] = useState("");
   const [images, setImages] = useState<StashImage[]>([]);
-  // 附件托盘（非图片文件）：保存时按当前保存位置落库——剪藏板建引用
-  // 原路径的 file 记录，资源复制进所选分组。图片不进托盘，走编辑器
-  // 图片占位流（与粘贴图片同语义）。
-  const [files, setFiles] = useState<StashFileItem[]>([]);
+  // 文件附件镜像（编辑器 [File #N] 标记的同步态）：保存时按当前保存
+  // 位置落库——剪藏板引用原路径追加进 attachments，资源复制进附件目录。
+  // 图片走编辑器占位流（与粘贴图片同语义），不进此列表。
+  const [files, setFiles] = useState<StashFile[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -91,31 +92,20 @@ export default function ClipboardCreateDialog() {
     height: 420,
   });
 
-  const resetDraft = useCallback((nextContent = "", nextImages: StashImage[] = []) => {
+  const resetDraft = useCallback((nextContent = "", nextImages: StashImage[] = [], nextFiles: StashFile[] = []) => {
     setContent(nextContent);
     setImages(nextImages);
-    setFiles([]);
+    setFiles(nextFiles);
     setResourceName("");
     setEditorVersion((version) => version + 1);
     lastEnterAtRef.current = 0;
   }, []);
 
-  // 文件入口统一分流：图片交编辑器占位流，其余进托盘（按路径去重）。
+  // 文件入口统一分流：图片交编辑器占位流，其余插入 [File #N] 标记。
   const addStashPaths = useCallback((paths: string[]) => {
     const { imagePaths, filePaths } = classifyStashPaths(paths);
     if (imagePaths.length > 0) void editorRef.current?.insertImagePaths(imagePaths);
-    if (filePaths.length === 0) return;
-    setFiles((current) => {
-      const known = new Set(current.map((item) => item.path));
-      const additions = filePaths
-        .filter((path) => !known.has(path))
-        .map(createStashFileItem);
-      return additions.length > 0 ? [...current, ...additions] : current;
-    });
-  }, []);
-
-  const removeStashFile = useCallback((id: string) => {
-    setFiles((current) => current.filter((item) => item.id !== id));
+    if (filePaths.length > 0) editorRef.current?.insertFilePaths(filePaths);
   }, []);
 
   // 「添加文件」：原生多选对话框。取消静默（ResourceTraceDialog 同款
@@ -336,7 +326,7 @@ export default function ClipboardCreateDialog() {
 
   const handleSave = useCallback(async () => {
     const trimmed = content.trim();
-    if ((!trimmed && files.length === 0) || saving || images.some((image) => image.pending)) return;
+    if (!trimmed || saving || images.some((image) => image.pending)) return;
     setSaving(true);
     setError(null);
     try {
@@ -344,7 +334,7 @@ export default function ClipboardCreateDialog() {
         id: editingId,
         content: trimmed,
         images: images.map((image) => image.sourcePath || image.dataUrl),
-        files: files.map((item) => item.path),
+        files: files.map((file) => file.sourcePath),
         storageMode,
         ...(storageMode === "resource"
           ? {
@@ -390,17 +380,24 @@ export default function ClipboardCreateDialog() {
     setLoadingRecordId(record.id);
     setError(null);
     try {
-      const [fullContent, imagePaths] = await Promise.all([
+      const [fullContent, attachmentPaths] = await Promise.all([
         record.content_truncated || record.has_images
           ? invoke<string>("get_clipboard_record_content", { id: record.id })
           : Promise.resolve(record.content),
         invoke<string[]>("get_stash_record_images", { id: record.id }),
       ]);
+      // attachments 约定：图片在前、文件在后，按正文图片占位数拆分。
+      const { imagePaths, filePaths } = splitStashAttachments(fullContent, attachmentPaths);
       const imageData = await Promise.all(imagePaths.map(async (path, index) => ({
         id: `${record.id}-${index}`,
         dataUrl: `data:image/png;base64,${await invoke<string>("get_image_base64", { path })}`,
         sourcePath: path,
       })));
+      const fileData: StashFile[] = filePaths.map((path, index) => ({
+        id: `${record.id}-file-${index}`,
+        name: getResourceFileName(path),
+        sourcePath: path,
+      }));
       setEditingId(record.id);
       setStorageMode(record.storage_mode === "resource" ? "resource" : "database");
       // 预填完整分组路径，避免编辑子分组资源保存后被挪回顶层分组。
@@ -418,7 +415,7 @@ export default function ClipboardCreateDialog() {
           ? getResourceFileName(record.resource_path)
           : "",
       );
-      resetDraft(fullContent, imageData);
+      resetDraft(fullContent, imageData, fileData);
       setTimeout(() => editorRef.current?.focus(), 0);
     } catch (e) {
       console.error("Failed to load clipboard record content:", e);
@@ -616,41 +613,18 @@ export default function ClipboardCreateDialog() {
           ref={editorRef}
           initialContent={content}
           initialImages={images}
+          initialFiles={files}
           placeholder={isResource ? t("resources.createPlaceholder") : t("resources.createPlaceholderClipboard")}
           previewAlt={t("resources.imagePreview")}
           closePreviewLabel={t("resources.closeImagePreview")}
-          onChange={(nextContent, nextImages) => {
+          onChange={(nextContent, nextImages, nextFiles) => {
             setContent(nextContent);
             setImages(nextImages);
+            setFiles(nextFiles);
           }}
           onImageError={() => setError(t("resources.readImageError"))}
         />
       </div>
-      {files.length > 0 && (
-        <div className="clipboard-create-file-tray" role="list" aria-label={t("resources.fileTray")}>
-          {files.map((item) => (
-            <span key={item.id} className="clipboard-create-file-chip" role="listitem" title={item.path}>
-              <svg className="clipboard-create-file-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-                <polyline points="13 2 13 9 20 9" />
-              </svg>
-              <span className="clipboard-create-file-chip-name">{getResourceFileName(item.path)}</span>
-              <button
-                type="button"
-                className="clipboard-create-file-chip-remove"
-                aria-label={t("resources.removeFile")}
-                title={t("resources.removeFile")}
-                onClick={() => removeStashFile(item.id)}
-              >
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
       {error && <div className="clipboard-create-error" role="alert">{error}</div>}
       <div className="clipboard-create-action-bar">
         <div className="clipboard-create-bar-left">
@@ -818,7 +792,7 @@ export default function ClipboardCreateDialog() {
           <button
             className="dialog-btn save"
             onClick={handleSave}
-            disabled={(!content.trim() && files.length === 0) || saving || loadingRecordId !== null || images.some((image) => image.pending)}
+            disabled={!content.trim() || saving || loadingRecordId !== null || images.some((image) => image.pending)}
           >
             {saving
               ? t("common.saving")

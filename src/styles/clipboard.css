@@ -803,65 +803,24 @@
   background: var(--input-focus-bg);
 }
 
-/* 附件托盘（非图片文件）：编辑器与错误行之间的可移除文件 chips。 */
-.clipboard-create-file-tray {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-  flex-shrink: 0;
-}
-
-.clipboard-create-file-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 4px 6px 4px 8px;
-  border: 1px solid var(--card-border);
-  border-radius: 8px;
-  background: var(--input-bg);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-}
-
-.clipboard-create-file-chip-icon {
-  flex-shrink: 0;
-  width: 12px;
-  height: 12px;
-  color: var(--text-secondary);
-}
-
-.clipboard-create-file-chip-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.clipboard-create-file-chip-remove {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+/* 文件行内标记按钮：与图片标记同族（accent 色文本按钮，可 Backspace/
+   Delete 删除），但不承载灯箱预览——光标保持默认。 */
+.clipboard-create-file-marker {
+  display: inline-block;
+  margin: 0 2px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
   background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  line-height: inherit;
+  cursor: default;
+  user-select: none;
 }
 
-.clipboard-create-file-chip-remove:hover {
-  background: var(--hover-bg, rgba(0, 0, 0, 0.06));
-  color: var(--danger);
-}
-
-[data-theme="dark"] .clipboard-create-file-chip-remove:hover {
-  background: rgba(255, 255, 255, 0.08);
+.clipboard-create-file-marker:hover {
+  text-decoration: underline;
 }
 
 /* 已有内容 chip：占据分段控件与动作按钮之间的剩余宽度。

@@ -1049,6 +1049,18 @@ html {
   white-space: pre-wrap;
 }
 
+/* 文件附件段：文件名条（tooltip 带完整路径），非媒体无内嵌预览。 */
+.content-preview-file {
+  padding: 9px 11px;
+  border: 1px dashed var(--separator);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .content-preview-image {
   display: block;
   width: 100%;

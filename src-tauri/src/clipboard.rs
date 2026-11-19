@@ -218,7 +218,8 @@ fn read_image_source<R: Runtime>(app: &AppHandle<R>, value: &str) -> Result<Vec<
 fn sanitize_resource_file_stem(content: &str, max_bytes: usize) -> String {
     let cleaned_content = content
         .replace(crate::paste::STASH_IMAGE_PLACEHOLDER, "")
-        .replace("[Image #1]", "");
+        .replace("[Image #1]", "")
+        .replace("[File #1]", "");
     let source = cleaned_content
         .lines()
         .map(str::trim)
@@ -264,23 +265,75 @@ fn sanitize_resource_file_stem(content: &str, max_bytes: usize) -> String {
 fn render_resource_markdown(
     content: &str,
     relative_image_paths: &[String],
+    relative_file_paths: &[String],
 ) -> Result<String, String> {
-    let mut output = String::new();
-    let mut remaining = content;
     let uses_object_placeholders = content.contains(crate::paste::STASH_IMAGE_PLACEHOLDER);
-
-    for (index, relative_path) in relative_image_paths.iter().enumerate() {
-        let token = if uses_object_placeholders {
+    let image_token = |index: usize| -> String {
+        if uses_object_placeholders {
             crate::paste::STASH_IMAGE_PLACEHOLDER.to_string()
         } else {
             format!("[Image #{}]", index + 1)
+        }
+    };
+    let file_token = |index: usize| -> String { format!("[File #{}]", index + 1) };
+
+    let mut output = String::new();
+    let mut remaining = content;
+    let mut image_index = 0usize;
+    let mut file_index = 0usize;
+
+    // 图片与文件占位符可任意交错：每轮在剩余正文里定位「下一个该消费的
+    // 图片 token」与「下一个该消费的文件 token」，先出现者先替换成对应
+    // 链接；与图片序列同语义，缺 token（乱序/缺失）在收尾时报错。
+    loop {
+        let image_candidate = if image_index < relative_image_paths.len() {
+            remaining.find(&image_token(image_index))
+        } else {
+            None
         };
-        let position = remaining
-            .find(&token)
-            .ok_or_else(|| format!("缺少图片占位符 {}", index + 1))?;
-        output.push_str(&remaining[..position]);
-        output.push_str(&format!("![截图 {}]({relative_path})", index + 1));
-        remaining = &remaining[position + token.len()..];
+        let file_candidate = if file_index < relative_file_paths.len() {
+            remaining.find(&file_token(file_index))
+        } else {
+            None
+        };
+        if image_candidate.is_none() && file_candidate.is_none() {
+            break;
+        }
+        let take_image = match (image_candidate, file_candidate) {
+            // (None, None) 已在上方 break，此处仅为穷尽性。
+            (Some(image_at), Some(file_at)) => image_at <= file_at,
+            (Some(_), None) => true,
+            (None, Some(_)) | (None, None) => false,
+        };
+        if take_image {
+            let position = image_candidate.unwrap_or_default();
+            let token = image_token(image_index);
+            output.push_str(&remaining[..position]);
+            output.push_str(&format!(
+                "![截图 {}]({})",
+                image_index + 1,
+                relative_image_paths[image_index]
+            ));
+            remaining = &remaining[position + token.len()..];
+            image_index += 1;
+        } else {
+            let position = file_candidate.unwrap_or_default();
+            let token = file_token(file_index);
+            output.push_str(&remaining[..position]);
+            output.push_str(&format!(
+                "[附件 {}]({})",
+                file_index + 1,
+                relative_file_paths[file_index]
+            ));
+            remaining = &remaining[position + token.len()..];
+            file_index += 1;
+        }
+    }
+    if image_index < relative_image_paths.len() {
+        return Err(format!("缺少图片占位符 {}", image_index + 1));
+    }
+    if file_index < relative_file_paths.len() {
+        return Err(format!("缺少文件占位符 [File #{}]", file_index + 1));
     }
     output.push_str(remaining);
     if !output.ends_with('\n') {
@@ -299,6 +352,7 @@ fn write_resource_record<R: Runtime>(
     record_id: &str,
     content: &str,
     images: &[String],
+    files: &[String],
     group_name: &str,
     custom_name: Option<&str>,
     allow_overwrite_path: &str,
@@ -319,10 +373,14 @@ fn write_resource_record<R: Runtime>(
         .join(".copy-creator")
         .join("attachments")
         .join(&attachment_dir_name);
-    let mut attachment_paths = Vec::with_capacity(images.len());
+    let mut attachment_paths = Vec::with_capacity(images.len() + files.len());
+    // 附件统一存放在资源库根目录的 .copy-creator 下，md 内相对路径
+    // 前缀按分组深度补齐（顶层分组一层 ../，嵌套分组逐层递增）。
+    let depth = group_name.split('/').filter(|part| !part.is_empty()).count();
+    let prefix = "../".repeat(depth);
 
     let result = (|| -> Result<ResourceWriteResult, String> {
-        if !images.is_empty() {
+        if !images.is_empty() || !files.is_empty() {
             std::fs::create_dir_all(&attachment_dir)
                 .map_err(|e| format!("创建资源附件目录失败: {e}"))?;
         }
@@ -339,7 +397,44 @@ fn write_resource_record<R: Runtime>(
                 .map_err(|e| format!("资源图片保存失败: {e}"))?;
         }
 
-        let extension = if images.is_empty() { "txt" } else { "md" };
+        // 文件附件复制进同一事务目录，保留原文件名（扩展名决定取回后的
+        // 可用性）；目录内撞名时在扩展名前插 -n 序号。附件目录用户不可
+        // 见且不参与资源发现，短横线序号即足够。
+        let mut relative_file_paths = Vec::with_capacity(files.len());
+        for file_source in files {
+            let source = std::path::PathBuf::from(file_source.trim());
+            if !source.is_file() {
+                return Err(format!("文件不存在或不是有效文件: {file_source}"));
+            }
+            let original_name = source
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .ok_or_else(|| format!("文件路径没有文件名: {file_source}"))?;
+            let mut target = attachment_dir.join(&original_name);
+            let mut serial = 2usize;
+            while target.exists() {
+                let candidate_name = match original_name.rsplit_once('.') {
+                    Some((stem, extension)) if !stem.is_empty() => {
+                        format!("{stem}-{serial}.{extension}")
+                    }
+                    _ => format!("{original_name}-{serial}"),
+                };
+                target = attachment_dir.join(candidate_name);
+                serial += 1;
+            }
+            std::fs::copy(&source, &target).map_err(|e| format!("资源文件附件复制失败: {e}"))?;
+            let target_string = target.to_string_lossy().to_string();
+            attachment_paths.push(target_string);
+            let stored_name = target
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| original_name.clone());
+            relative_file_paths.push(format!(
+                "{prefix}.copy-creator/attachments/{attachment_dir_name}/{stored_name}"
+            ));
+        }
+
+        let extension = if images.is_empty() && files.is_empty() { "txt" } else { "md" };
         // 临时名 .{stem}.tmp 比最终名 {stem}.{ext} 更长，按临时名扣减固定开销
         // 得出内容部分字节预算，保证两种文件名都不超过单文件名 255 字节上限。
         let stem_prefix = format!("copy-creator-{record_id}-{transaction_id}-");
@@ -350,21 +445,17 @@ fn write_resource_record<R: Runtime>(
             sanitize_resource_file_stem(content, stem_byte_budget)
         );
         let mut resource_path = resource_dir.join(format!("{file_stem}.{extension}"));
-        let file_content = if images.is_empty() {
+        let file_content = if images.is_empty() && files.is_empty() {
             format!("{content}\n")
         } else {
-            // 附件统一存放在资源库根目录的 .copy-creator 下，相对路径
-            // 前缀按分组深度补齐（顶层分组一层 ../，嵌套分组逐层递增）。
-            let depth = group_name.split('/').filter(|part| !part.is_empty()).count();
-            let prefix = "../".repeat(depth);
-            let relative_paths = (1..=images.len())
+            let relative_image_paths = (1..=images.len())
                 .map(|index| {
                     format!(
                         "{prefix}.copy-creator/attachments/{attachment_dir_name}/image-{index}.png"
                     )
                 })
                 .collect::<Vec<_>>();
-            render_resource_markdown(content, &relative_paths)?
+            render_resource_markdown(content, &relative_image_paths, &relative_file_paths)?
         };
         let temp_path = resource_dir.join(format!(".{file_stem}.tmp"));
         std::fs::write(&temp_path, file_content).map_err(|e| format!("资源文件写入失败: {e}"))?;
@@ -438,7 +529,7 @@ fn resource_paths_equivalent(left: &Path, right: &str) -> bool {
         == normalize_resource_path_text(right)
 }
 
-fn validate_stash_content(content: &str, image_count: usize) -> Result<(), String> {
+fn validate_stash_content(content: &str, image_count: usize, file_count: usize) -> Result<(), String> {
     let object_count = content
         .chars()
         .filter(|character| *character == crate::paste::STASH_IMAGE_PLACEHOLDER)
@@ -449,31 +540,37 @@ fn validate_stash_content(content: &str, image_count: usize) -> Result<(), Strin
                 "图片位置数量为 {object_count}，附件数量为 {image_count}"
             ));
         }
-        return Ok(());
+    } else {
+        let mut remaining = content;
+        for index in 1..=image_count {
+            let token = format!("[Image #{index}]");
+            let position = remaining
+                .find(&token)
+                .ok_or_else(|| format!("缺少图片占位符 {token}"))?;
+            remaining = &remaining[position + token.len()..];
+        }
     }
 
+    // 文件占位符与图片独立有序配对（两类 token 文本不重叠，全文扫描
+    // 互不干扰），顺序即 attachments 中图片之后的文件顺序。
     let mut remaining = content;
-    for index in 1..=image_count {
-        let token = format!("[Image #{index}]");
+    for index in 1..=file_count {
+        let token = format!("[File #{index}]");
         let position = remaining
             .find(&token)
-            .ok_or_else(|| format!("缺少图片占位符 {token}"))?;
+            .ok_or_else(|| format!("缺少文件占位符 {token}"))?;
         remaining = &remaining[position + token.len()..];
     }
     Ok(())
 }
 
-/// 保存前校验：正文与文件至少有其一——有文件时允许纯文件无正文；
-/// 图片仍由正文占位符承载，占位配对走 validate_stash_content（文件是
-/// 独立记录不进正文，不参与占位符配对）。
+/// 保存前校验：图片与文件都必须由正文占位符承载——占位符本身就是正文，
+/// 纯附件记录的正文不会为空；配对走 validate_stash_content。
 fn validate_stash_save(content: &str, image_count: usize, file_count: usize) -> Result<(), String> {
     if content.is_empty() {
-        if image_count > 0 || file_count == 0 {
-            return Err("内容不能为空".to_string());
-        }
-        return Ok(());
+        return Err("内容不能为空".to_string());
     }
-    validate_stash_content(content, image_count)
+    validate_stash_content(content, image_count, file_count)
 }
 
 pub(crate) fn stash_content_for_display(content: &str) -> String {
@@ -545,31 +642,6 @@ fn normalize_stash_files(files: Option<Vec<String>>) -> Result<Vec<String>, Stri
     Ok(paths)
 }
 
-/// 文件各自成条落库：database 引用原路径建 file 记录（与资源管理器复制
-/// 文件同语义，insert_and_emit 自带 2s 去重与事件）；resource 复制进目标
-/// 分组（重名加「 (n)」序号，watcher 同款登记）。单文件时 base_name 生效
-/// （自定义名场景，由调用方决定是否授予）。中途失败报错带文件名，已成
-/// 功的文件保留不回滚——这些条目本身有效，用户按提示处理后重试剩余。
-fn persist_stash_files<R: Runtime>(
-    app: &AppHandle<R>,
-    paths: &[String],
-    storage_mode: &str,
-    group_name: &str,
-    base_name: Option<&str>,
-) -> Result<(), String> {
-    for path in paths {
-        match storage_mode {
-            crate::db::RESOURCE_STORAGE_MODE => {
-                let name = if paths.len() == 1 { base_name.unwrap_or("") } else { "" };
-                crate::db::import_file_into_library_opts(app, path, group_name, name)
-                    .map_err(|error| format!("文件导入失败（{path}）: {error}"))?;
-            }
-            _ => insert_and_emit(app, "file", path),
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn save_stash_record_inner<R: Runtime>(
     app: &AppHandle<R>,
     id: Option<String>,
@@ -583,32 +655,6 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
     let content = content.trim().to_string();
     let file_paths = normalize_stash_files(files)?;
     validate_stash_save(&content, images.len(), file_paths.len())?;
-
-    // 纯文件保存（无正文）：没有可写的正文记录，文件各自成条后即返。
-    // 编辑态被清空正文再加文件时也走这里——旧记录保持原样不受影响。
-    // 非法保存位置与主流程同语义报错，不静默回退 database。
-    if content.is_empty() {
-        let mode = match storage_mode.as_deref() {
-            Some(crate::db::DATABASE_STORAGE_MODE) | None => crate::db::DATABASE_STORAGE_MODE,
-            Some(crate::db::RESOURCE_STORAGE_MODE) => crate::db::RESOURCE_STORAGE_MODE,
-            Some(_) => return Err("保存位置无效".to_string()),
-        };
-        let group = if mode == crate::db::RESOURCE_STORAGE_MODE {
-            crate::db::normalize_resource_folder_path(Some(group_name.as_deref().unwrap_or("")))?
-        } else {
-            String::new()
-        };
-        persist_stash_files(app, &file_paths, mode, &group, None)?;
-        if mode == crate::db::RESOURCE_STORAGE_MODE {
-            app.emit("resource-groups-changed", ()).ok();
-        }
-        return Ok(serde_json::json!({
-            "id": serde_json::Value::Null,
-            "storage_mode": mode,
-            "resource_path": "",
-            "resource_group": group,
-        }));
-    }
 
     let record_type = classify_text_record(&content);
     let record_id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -696,6 +742,7 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
                 &record_id,
                 &content,
                 &images,
+                &file_paths,
                 &target_group_name,
                 custom_name,
                 &old_resource_path,
@@ -707,7 +754,10 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
                 result.attachment_paths,
             )
         } else {
-            let (paths, created_paths) = write_stash_images(app, &images, &reusable_paths)?;
+            let (mut paths, created_paths) = write_stash_images(app, &images, &reusable_paths)?;
+            // 文件引用原路径追加在图片之后（attachments 约定：图片在前、
+            // 文件在后，消费端按正文图片占位数拆分）；引用不落盘、无需回滚。
+            paths.extend(file_paths.iter().cloned());
             (paths, created_paths, String::new(), Vec::new())
         };
     let attachments = serde_json::to_string(&new_paths).map_err(|e| e.to_string())?;
@@ -811,9 +861,6 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
     if target_storage_mode == crate::db::RESOURCE_STORAGE_MODE || current_is_resource {
         app.emit("resource-groups-changed", ()).ok();
     }
-    // 文件各自成条：正文记录成功后逐个落库。自定义名已归正文资源（既有
-    // 行为），文件一律沿用原名。
-    persist_stash_files(app, &file_paths, target_storage_mode, &target_group_name, None)?;
     Ok(serde_json::json!({
         "id": record_id,
         "storage_mode": target_storage_mode,
@@ -1810,7 +1857,8 @@ mod tests {
     fn validates_object_placeholders_and_preserves_visible_tokens() {
         let content = "字面 [Image #1]\u{FFFC}结束";
 
-        validate_stash_content(content, 1).unwrap();
+        // object 模式只认 \uFFFC，字面 [Image #1] 是可见文本不计数。
+        validate_stash_content(content, 1, 0).unwrap();
         assert_eq!(
             stash_content_for_display(content),
             "字面 [Image #1][Image #1]结束"
@@ -1819,21 +1867,25 @@ mod tests {
 
     #[test]
     fn rejects_mismatched_or_out_of_order_stash_placeholders() {
-        assert!(validate_stash_content("\u{FFFC}", 2).is_err());
-        assert!(validate_stash_content("[Image #2][Image #1]", 2).is_err());
+        assert!(validate_stash_content("\u{FFFC}", 2, 0).is_err());
+        assert!(validate_stash_content("[Image #2][Image #1]", 2, 0).is_err());
     }
 
     #[test]
-    fn stash_save_requires_content_or_files() {
-        // 空内容无文件报错；有文件放行（纯文件入库）；空内容配图片仍拒绝
-        // （图片必须由正文占位符承载）。
+    fn stash_save_requires_placeholders_for_attachments() {
+        // 正文恒非空：占位符本身就是正文，纯附件记录的正文不会为空；
+        // 文件占位符与图片独立有序配对。
         assert!(validate_stash_save("", 0, 0).is_err());
-        assert!(validate_stash_save("", 1, 1).is_err());
-        validate_stash_save("", 0, 2).unwrap();
+        assert!(validate_stash_save("", 0, 1).is_err());
+        validate_stash_save("[File #1]", 0, 1).unwrap();
+        validate_stash_save("正文[File #1][File #2]", 0, 2).unwrap();
+        assert!(validate_stash_save("[File #2]", 0, 1).is_err());
+        assert!(validate_stash_save("正文", 0, 1).is_err());
         validate_stash_save("正文", 0, 0).unwrap();
-        // 有正文时图片占位配对照常校验，文件不参与配对。
-        assert!(validate_stash_save("正文", 1, 1).is_err());
-        validate_stash_save("正文\u{FFFC}", 1, 1).unwrap();
+        // 图片占位配对不受文件参数影响，混合占位可任意交错。
+        assert!(validate_stash_save("正文", 1, 0).is_err());
+        // object 模式优先：字面 [Image #1] 是可见文本，仅 \uFFFC 计入图片。
+        validate_stash_save("前\u{FFFC}中[File #1]后[Image #1]尾", 1, 1).unwrap();
     }
 
     #[test]
@@ -1841,6 +1893,7 @@ mod tests {
         let markdown = render_resource_markdown(
             "截图前\u{FFFC}截图后",
             &[".copy-creator/attachments/item/image-1.png".to_string()],
+            &[],
         )
         .unwrap();
 
@@ -1848,6 +1901,37 @@ mod tests {
             markdown,
             "截图前![截图 1](.copy-creator/attachments/item/image-1.png)截图后\n"
         );
+    }
+
+    #[test]
+    fn renders_interleaved_image_and_file_tokens_in_position_order() {
+        let markdown = render_resource_markdown(
+            "开头[File #1]中间\u{FFFC}结尾[File #2]",
+            &[".copy-creator/attachments/item/image-1.png".to_string()],
+            &[
+                ".copy-creator/attachments/item/报告.pdf".to_string(),
+                ".copy-creator/attachments/item/数据.zip".to_string(),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(
+            markdown,
+            "开头[附件 1](.copy-creator/attachments/item/报告.pdf)\
+             中间![截图 1](.copy-creator/attachments/item/image-1.png)\
+             结尾[附件 2](.copy-creator/attachments/item/数据.zip)\n"
+        );
+    }
+
+    #[test]
+    fn rejects_missing_or_out_of_order_file_tokens_in_markdown() {
+        assert!(render_resource_markdown("无占位", &[], &["a.pdf".to_string()]).is_err());
+        assert!(render_resource_markdown(
+            "[File #2][File #1]",
+            &[],
+            &["a.pdf".to_string(), "b.zip".to_string()],
+        )
+        .is_err());
     }
 
     #[test]

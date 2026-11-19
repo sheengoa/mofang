@@ -91,15 +91,19 @@ fn clipboard_drag_paths(app: &AppHandle, id: &str) -> Result<Vec<PathBuf>, Strin
     let attachment_paths = serde_json::from_str::<Vec<String>>(&attachments)
         .map_err(|error| format!("解析图片附件失败: {error}"))?;
     // 附件路径属于历史快照，资源记录移动后可能仍保留旧附件字符串。
-    // 逐个尝试可用附件，失败时继续使用当前 resource_path/content，避免拖动
+    // 逐个尝试可用附件（全部可用时整组拖出），失败项跳过避免拖动
     // 因一条过期附件路径被提前中止。
+    let mut drag_paths = Vec::new();
     for path in attachment_paths {
         let Ok(stored_path) = stored_file_path(app, &path) else {
             continue;
         };
         if let Ok(canonical_path) = canonical_file_path(stored_path) {
-            return Ok(vec![canonical_path]);
+            drag_paths.push(canonical_path);
         }
+    }
+    if !drag_paths.is_empty() {
+        return Ok(drag_paths);
     }
 
     match record_type.as_str() {

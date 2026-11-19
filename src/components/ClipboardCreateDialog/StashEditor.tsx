@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getResourceFileThumbnail } from "../../domain/mediaAssets";
+import { getResourceFileName } from "../../domain/fileName";
 import { findMatchPositions } from "../../utils/findReplace";
 
 export interface StashImage {
@@ -10,11 +11,21 @@ export interface StashImage {
   sourcePath?: string;
 }
 
+/** 文件附件（行内 [File #N] 标记）：无位图预览、无 pending 态——路径即
+ * 刻可得；name 仅用于 tooltip，保存只取 sourcePath。 */
+export interface StashFile {
+  id: string;
+  name: string;
+  sourcePath: string;
+}
+
 export interface StashEditorHandle {
   focus: () => void;
   /** 外部图片文件路径入编辑器（拖拽/文件选择入口）：占位标记 → 缩略图
    *  预览，保存时按 sourcePath 原路径直读。 */
   insertImagePaths: (paths: string[]) => Promise<void>;
+  /** 外部文件路径入编辑器：即插 [File #N] 标记（无需异步解析）。 */
+  insertFilePaths: (paths: string[]) => void;
   /** 可见文本中 query 的匹配总数（图片标记截断文本，匹配不跨标记）。 */
   countMatches: (query: string, caseSensitive: boolean) => number;
   /** 选中第 index（0 基）个匹配并滚入可视区；返回是否命中。 */
@@ -33,16 +44,18 @@ export interface StashEditorHandle {
 interface Props {
   initialContent: string;
   initialImages: StashImage[];
+  initialFiles: StashFile[];
   placeholder: string;
   previewAlt: string;
   closePreviewLabel: string;
-  onChange: (content: string, images: StashImage[]) => void;
+  onChange: (content: string, images: StashImage[], files: StashFile[]) => void;
   onImageError: () => void;
 }
 
 interface EditorSnapshot {
   content: string;
   images: StashImage[];
+  files: StashFile[];
   html: string;
   selection: EditorSelectionSnapshot | null;
 }
@@ -69,12 +82,26 @@ const createImageMarker = (image: StashImage, index: number) => {
   return marker;
 };
 
+const createFileMarker = (file: StashFile, index: number) => {
+  const marker = document.createElement("button");
+  marker.type = "button";
+  marker.className = "clipboard-create-file-marker";
+  marker.contentEditable = "false";
+  marker.dataset.fileId = file.id;
+  marker.title = file.name;
+  marker.textContent = `[File #${index + 1}]`;
+  return marker;
+};
+
 const createCaretAnchor = () => document.createTextNode(CARET_ANCHOR);
 
 const getEditorContent = (editor: HTMLDivElement) => {
   const clone = editor.cloneNode(true) as HTMLDivElement;
   clone.querySelectorAll<HTMLElement>("[data-image-id]").forEach((marker, index) => {
     marker.textContent = `[Image #${index + 1}]`;
+  });
+  clone.querySelectorAll<HTMLElement>("[data-file-id]").forEach((marker, index) => {
+    marker.textContent = `[File #${index + 1}]`;
   });
   clone.contentEditable = "false";
   clone.setAttribute("aria-hidden", "true");
@@ -102,11 +129,14 @@ const stripAdjacentCaretAnchor = (node: ChildNode | null, edge: "start" | "end")
   if (node.length === 0) node.remove();
 };
 
-const removeImageMarker = (marker: HTMLElement) => {
+const removeMarker = (marker: HTMLElement) => {
   stripAdjacentCaretAnchor(marker.previousSibling, "end");
   stripAdjacentCaretAnchor(marker.nextSibling, "start");
   marker.remove();
 };
+
+// 图片与文件两类标记共用同一套光标锚点/删除/选区机制。
+const MARKER_SELECTOR = "[data-image-id],[data-file-id]";
 
 const removeOrphanCaretAnchors = (editor: HTMLDivElement) => {
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
@@ -119,9 +149,9 @@ const removeOrphanCaretAnchors = (editor: HTMLDivElement) => {
   textNodes.forEach((node) => {
     if (!node.data.includes(CARET_ANCHOR)) return;
     const followsMarker = node.previousSibling instanceof HTMLElement
-      && node.previousSibling.matches("[data-image-id]");
+      && node.previousSibling.matches(MARKER_SELECTOR);
     const precedesMarker = node.nextSibling instanceof HTMLElement
-      && node.nextSibling.matches("[data-image-id]");
+      && node.nextSibling.matches(MARKER_SELECTOR);
     const text = node.data.replaceAll(CARET_ANCHOR, "");
     const normalized = `${followsMarker ? CARET_ANCHOR : ""}${text}${precedesMarker ? CARET_ANCHOR : ""}`;
     if (node.data !== normalized) {
@@ -136,7 +166,7 @@ const removeOrphanCaretAnchors = (editor: HTMLDivElement) => {
     if (node.length === 0) node.remove();
   });
 
-  editor.querySelectorAll<HTMLElement>("[data-image-id]").forEach((marker) => {
+  editor.querySelectorAll<HTMLElement>(MARKER_SELECTOR).forEach((marker) => {
     const previous = marker.previousSibling;
     if (!(previous instanceof Text) || !previous.data.endsWith(CARET_ANCHOR)) {
       marker.before(createCaretAnchor());
@@ -155,9 +185,9 @@ const readImage = (file: File): Promise<string> => new Promise((resolve, reject)
   reader.readAsDataURL(file);
 });
 
-// 编辑器可见文本运行段：相邻文本节点合并为一段，图片标记按钮截断文本
-// （标记内的说明文本经 FILTER_REJECT 整棵跳过，不属于可搜索正文）。
-// 查找匹配不跨运行段——与渲染语义一致：图片天然打断连续文本。
+// 编辑器可见文本运行段：相邻文本节点合并为一段，图片/文件标记按钮截断
+// 文本（标记内的说明文本经 FILTER_REJECT 整棵跳过，不属于可搜索正文）。
+// 查找匹配不跨运行段——与渲染语义一致：附件标记天然打断连续文本。
 interface EditorTextRun {
   text: string;
   parts: Array<{ node: Text; start: number }>;
@@ -168,7 +198,7 @@ const collectEditorTextRuns = (editor: HTMLDivElement): EditorTextRun[] => {
     acceptNode(node) {
       let parent: Node | null = node.parentNode;
       while (parent && parent !== editor) {
-        if (parent instanceof HTMLElement && parent.matches("[data-image-id]")) {
+        if (parent instanceof HTMLElement && parent.matches(MARKER_SELECTOR)) {
           return NodeFilter.FILTER_REJECT;
         }
         parent = parent.parentNode;
@@ -312,6 +342,8 @@ const placeCaretInAnchor = (editor: HTMLDivElement, anchor: Text) => {
 
 const cloneImages = (images: StashImage[]) => images.map((image) => ({ ...image }));
 
+const cloneFiles = (files: StashFile[]) => files.map((file) => ({ ...file }));
+
 const imagesEqual = (left: StashImage[], right: StashImage[]) => (
   left.length === right.length
   && left.every((image, index) => (
@@ -319,6 +351,15 @@ const imagesEqual = (left: StashImage[], right: StashImage[]) => (
     && image.dataUrl === right[index].dataUrl
     && image.pending === right[index].pending
     && image.sourcePath === right[index].sourcePath
+  ))
+);
+
+const filesEqual = (left: StashFile[], right: StashFile[]) => (
+  left.length === right.length
+  && left.every((file, index) => (
+    file.id === right[index].id
+    && file.name === right[index].name
+    && file.sourcePath === right[index].sourcePath
   ))
 );
 
@@ -384,14 +425,16 @@ const createSnapshot = (
   editor: HTMLDivElement,
   content: string,
   images: StashImage[],
+  files: StashFile[],
 ): EditorSnapshot => ({
   content,
   images: cloneImages(images),
+  files: cloneFiles(files),
   html: editor.innerHTML,
   selection: captureEditorSelection(editor),
 });
 
-const findAdjacentImageMarker = (range: Range, key: "Backspace" | "Delete") => {
+const findAdjacentMarker = (range: Range, key: "Backspace" | "Delete") => {
   if (!range.collapsed) return null;
   const container = range.startContainer;
   const moveSibling = (node: ChildNode | null) => (key === "Backspace" ? node?.previousSibling : node?.nextSibling) || null;
@@ -415,7 +458,7 @@ const findAdjacentImageMarker = (range: Range, key: "Backspace" | "Delete") => {
   ) {
     candidate = moveSibling(candidate);
   }
-  return candidate instanceof HTMLElement && candidate.matches("[data-image-id]")
+  return candidate instanceof HTMLElement && candidate.matches(MARKER_SELECTOR)
     ? candidate
     : null;
 };
@@ -423,6 +466,7 @@ const findAdjacentImageMarker = (range: Range, key: "Backspace" | "Delete") => {
 const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   initialContent,
   initialImages,
+  initialFiles,
   placeholder,
   previewAlt,
   closePreviewLabel,
@@ -433,7 +477,9 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   const previewRef = useRef<HTMLDivElement>(null);
   const initialContentRef = useRef(initialContent);
   const initialImagesRef = useRef(initialImages);
+  const initialFilesRef = useRef(initialFiles);
   const imagesRef = useRef(initialImages);
+  const filesRef = useRef(initialFiles);
   const onChangeRef = useRef(onChange);
   const historyRef = useRef<EditorSnapshot[]>([]);
   const historyIndexRef = useRef(-1);
@@ -453,33 +499,63 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     }
   }, []);
 
-  const renderPersistedContent = useCallback((content: string, images: StashImage[]) => {
+  // 占位正文还原：图片（\uFFFC 或字面 [Image #N]）与文件（字面
+  // [File #N]）两类 token 可任意交错，按「先出现者先消费」重建标记；
+  // 缺 token 的标记容错追加到末尾（与既有图片行为一致）。
+  const renderPersistedContent = useCallback((content: string, images: StashImage[], files: StashFile[]) => {
     const editor = editorRef.current;
     if (!editor) return;
     imagesRef.current = cloneImages(images);
+    filesRef.current = cloneFiles(files);
     editor.replaceChildren();
 
     const usesObjectPlaceholders = content.includes(IMAGE_PLACEHOLDER);
+    const imageToken = (index: number) => usesObjectPlaceholders
+      ? IMAGE_PLACEHOLDER
+      : `[Image #${index + 1}]`;
+    const fileToken = (index: number) => `[File #${index + 1}]`;
     let remaining = content;
-    const missingImages: Array<{ image: StashImage; index: number }> = [];
-    imagesRef.current.forEach((image, index) => {
-      const token = usesObjectPlaceholders ? IMAGE_PLACEHOLDER : `[Image #${index + 1}]`;
-      const position = remaining.indexOf(token);
-      if (position === -1) {
-        missingImages.push({ image, index });
-        return;
+    let imageIndex = 0;
+    let fileIndex = 0;
+    for (;;) {
+      const imageAt = imageIndex < imagesRef.current.length
+        ? remaining.indexOf(imageToken(imageIndex))
+        : -1;
+      const fileAt = fileIndex < filesRef.current.length
+        ? remaining.indexOf(fileToken(fileIndex))
+        : -1;
+      if (imageAt === -1 && fileAt === -1) break;
+      const takeImage = imageAt !== -1 && (fileAt === -1 || imageAt <= fileAt);
+      if (takeImage) {
+        editor.append(document.createTextNode(remaining.slice(0, imageAt)));
+        editor.append(createCaretAnchor());
+        editor.append(createImageMarker(imagesRef.current[imageIndex], imageIndex));
+        editor.append(createCaretAnchor());
+        remaining = remaining.slice(imageAt + imageToken(imageIndex).length);
+        imageIndex += 1;
+      } else {
+        editor.append(document.createTextNode(remaining.slice(0, fileAt)));
+        editor.append(createCaretAnchor());
+        editor.append(createFileMarker(filesRef.current[fileIndex], fileIndex));
+        editor.append(createCaretAnchor());
+        remaining = remaining.slice(fileAt + fileToken(fileIndex).length);
+        fileIndex += 1;
       }
-      editor.append(document.createTextNode(remaining.slice(0, position)));
-      editor.append(createCaretAnchor());
-      editor.append(createImageMarker(image, index));
-      editor.append(createCaretAnchor());
-      remaining = remaining.slice(position + token.length);
-    });
+    }
     editor.append(document.createTextNode(remaining));
-    missingImages.forEach(({ image, index }) => {
-      editor.append(createCaretAnchor());
-      editor.append(createImageMarker(image, index));
-      editor.append(createCaretAnchor());
+    imagesRef.current.forEach((image, index) => {
+      if (index >= imageIndex) {
+        editor.append(createCaretAnchor());
+        editor.append(createImageMarker(image, index));
+        editor.append(createCaretAnchor());
+      }
+    });
+    filesRef.current.forEach((file, index) => {
+      if (index >= fileIndex) {
+        editor.append(createCaretAnchor());
+        editor.append(createFileMarker(file, index));
+        editor.append(createCaretAnchor());
+      }
     });
   }, []);
 
@@ -487,21 +563,23 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const editor = editorRef.current;
     if (!editor) return;
     imagesRef.current = cloneImages(snapshot.images);
+    filesRef.current = cloneFiles(snapshot.files);
     editor.innerHTML = snapshot.html;
     editor.focus();
     if (!restoreEditorSelection(editor, snapshot.selection)) placeCaretAtEnd(editor);
   }, []);
 
-  const pushHistorySnapshot = useCallback((content: string, images: StashImage[]) => {
+  const pushHistorySnapshot = useCallback((content: string, images: StashImage[], files: StashFile[]) => {
     if (suppressHistoryRef.current) return;
     const editor = editorRef.current;
     if (!editor) return;
-    const nextSnapshot = createSnapshot(editor, content, images);
+    const nextSnapshot = createSnapshot(editor, content, images, files);
     const currentSnapshot = historyRef.current[historyIndexRef.current];
     if (
       currentSnapshot
       && currentSnapshot.content === nextSnapshot.content
       && imagesEqual(currentSnapshot.images, nextSnapshot.images)
+      && filesEqual(currentSnapshot.files, nextSnapshot.files)
     ) {
       historyRef.current[historyIndexRef.current] = nextSnapshot;
       return;
@@ -516,23 +594,39 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const editor = editorRef.current;
     if (!editor) return;
     const imageMap = new Map(imagesRef.current.map((image) => [image.id, image]));
-    const markers = Array.from(editor.querySelectorAll<HTMLElement>("[data-image-id]"));
+    const fileMap = new Map(filesRef.current.map((file) => [file.id, file]));
     let imageIndex = 0;
-    const orderedImages = markers.flatMap((marker) => {
-      const image = imageMap.get(marker.dataset.imageId || "");
-      if (!image) {
-        removeImageMarker(marker);
-        return [];
+    let fileIndex = 0;
+    const orderedImages: StashImage[] = [];
+    const orderedFiles: StashFile[] = [];
+    editor.querySelectorAll<HTMLElement>(MARKER_SELECTOR).forEach((marker) => {
+      if (marker.dataset.imageId !== undefined) {
+        const image = imageMap.get(marker.dataset.imageId || "");
+        if (!image) {
+          removeMarker(marker);
+          return;
+        }
+        imageIndex += 1;
+        const token = `[Image #${imageIndex}]`;
+        if (marker.textContent !== token) marker.textContent = token;
+        orderedImages.push(image);
+      } else {
+        const file = fileMap.get(marker.dataset.fileId || "");
+        if (!file) {
+          removeMarker(marker);
+          return;
+        }
+        fileIndex += 1;
+        const token = `[File #${fileIndex}]`;
+        if (marker.textContent !== token) marker.textContent = token;
+        orderedFiles.push(file);
       }
-      imageIndex += 1;
-      const token = `[Image #${imageIndex}]`;
-      if (marker.textContent !== token) marker.textContent = token;
-      return [image];
     });
     imagesRef.current = orderedImages;
+    filesRef.current = orderedFiles;
     const content = getEditorContent(editor);
-    if (recordHistory) pushHistorySnapshot(content, orderedImages);
-    onChangeRef.current(content, orderedImages);
+    if (recordHistory) pushHistorySnapshot(content, orderedImages, orderedFiles);
+    onChangeRef.current(content, orderedImages, orderedFiles);
   }, [pushHistorySnapshot]);
 
   const finishInputBatch = useCallback(() => {
@@ -550,12 +644,13 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     if (!editor) return;
     const seededContent = initialContentRef.current;
     const seededImages = initialImagesRef.current;
-    renderPersistedContent(seededContent, seededImages);
+    const seededFiles = initialFilesRef.current;
+    renderPersistedContent(seededContent, seededImages, seededFiles);
     placeCaretAtEnd(editor);
     const content = getEditorContent(editor);
-    historyRef.current = [createSnapshot(editor, content, imagesRef.current)];
+    historyRef.current = [createSnapshot(editor, content, imagesRef.current, filesRef.current)];
     historyIndexRef.current = 0;
-    onChangeRef.current(content, cloneImages(imagesRef.current));
+    onChangeRef.current(content, cloneImages(imagesRef.current), cloneFiles(filesRef.current));
   }, [renderPersistedContent]);
 
   const buildEditorMatches = useCallback((query: string, caseSensitive: boolean) => {
@@ -681,12 +776,12 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     pendingImages.forEach((image) => {
       const marker = editorRef.current
         ?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(image.id)}"]`);
-      if (marker) removeImageMarker(marker);
+      if (marker) removeMarker(marker);
     });
     syncEditor();
     const editor = editorRef.current;
     if (editor) {
-      historyRef.current = [createSnapshot(editor, getEditorContent(editor), imagesRef.current)];
+      historyRef.current = [createSnapshot(editor, getEditorContent(editor), imagesRef.current, filesRef.current)];
       historyIndexRef.current = 0;
     }
   }, [syncEditor]);
@@ -747,11 +842,30 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     ), paths);
   }, [ingestImageFiles]);
 
+  // 外部文件路径入编辑器：即插 [File #N] 标记（路径即刻可得，无 pending
+  // 解析）；tooltip 用文件名，保存按 sourcePath 引用。
+  const insertFilePaths = useCallback((paths: string[]) => {
+    if (paths.length === 0) return;
+    const added = paths.map((path) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name: getResourceFileName(path),
+      sourcePath: path,
+    }));
+    filesRef.current = [...filesRef.current, ...added];
+    const nodes = added.flatMap((file) => [
+      createCaretAnchor(),
+      createFileMarker(file, filesRef.current.indexOf(file)),
+      createCaretAnchor(),
+    ]);
+    insertNodes(nodes);
+  }, [insertNodes]);
+
   useImperativeHandle(ref, () => ({
     focus: () => {
       if (editorRef.current) placeCaretAtEnd(editorRef.current);
     },
     insertImagePaths,
+    insertFilePaths,
     countMatches: (query: string, caseSensitive: boolean) =>
       buildEditorMatches(query, caseSensitive).length,
     selectMatch: (query: string, index: number, caseSensitive: boolean) => {
@@ -785,7 +899,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       if (matches.length > 0) syncEditor();
       return matches.length;
     },
-  }), [buildEditorMatches, insertImagePaths, syncEditor]);
+  }), [buildEditorMatches, insertFilePaths, insertImagePaths, syncEditor]);
 
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     finishInputBatch();
@@ -824,7 +938,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       suppressHistoryRef.current = true;
       historyIndexRef.current = nextIndex;
       restoreSnapshot(snapshot);
-      onChangeRef.current(snapshot.content, cloneImages(snapshot.images));
+      onChangeRef.current(snapshot.content, cloneImages(snapshot.images), cloneFiles(snapshot.files));
       suppressHistoryRef.current = false;
       return;
     }
@@ -834,9 +948,9 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const range = selection.getRangeAt(0);
     const editor = editorRef.current;
     if (!range.collapsed && editor) {
-      const containsImage = Array.from(editor.querySelectorAll<HTMLElement>("[data-image-id]"))
+      const containsMarker = Array.from(editor.querySelectorAll<HTMLElement>(MARKER_SELECTOR))
         .some((item) => range.intersectsNode(item));
-      if (!containsImage) return;
+      if (!containsMarker) return;
       event.preventDefault();
       finishInputBatch();
       range.deleteContents();
@@ -851,7 +965,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       syncEditor();
       return;
     }
-    const marker = findAdjacentImageMarker(range, event.key);
+    const marker = findAdjacentMarker(range, event.key);
     const parent = marker?.parentNode;
     if (!marker || !parent || !editor?.contains(marker)) return;
 
@@ -860,7 +974,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const caretRange = document.createRange();
     caretRange.setStartBefore(marker);
     caretRange.collapse(true);
-    removeImageMarker(marker);
+    removeMarker(marker);
     selection.removeAllRanges();
     selection.addRange(caretRange);
     syncEditor();
@@ -870,7 +984,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     if (inputBatchRef.current || suppressHistoryRef.current) return;
     const editor = editorRef.current;
     if (!editor) return;
-    pushHistorySnapshot(getEditorContent(editor), imagesRef.current);
+    pushHistorySnapshot(getEditorContent(editor), imagesRef.current, filesRef.current);
     inputBatchRef.current = true;
   }, [pushHistorySnapshot]);
 

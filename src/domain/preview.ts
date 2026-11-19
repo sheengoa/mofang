@@ -2,6 +2,7 @@
 // 径向菜单预览面板、资源详情页与主窗口展开预览共用 loadRecordPreviewSegments。
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipboardRecord } from "../types";
+import { getResourceFileName } from "./fileName";
 import { fileMediaKindFromPath, getResourceExtension, TEXT_EXTENSIONS } from "./mediaKind";
 
 // 预览条带的设计像素宽度：后端开窗时按 440 × scale × dpi 一次性预留条带
@@ -15,7 +16,8 @@ export type RadialPreviewSegment =
   | { type: "text"; content: string }
   | { type: "image"; path: string; version?: string }
   | { type: "video"; path: string; version?: string }
-  | { type: "audio"; path: string; version?: string };
+  | { type: "audio"; path: string; version?: string }
+  | { type: "file"; name: string; path: string };
 
 export const STASH_IMAGE_PLACEHOLDER = "\uFFFC";
 
@@ -72,43 +74,82 @@ function pushText(segments: RadialPreviewSegment[], content: string) {
   if (content) segments.push({ type: "text", content });
 }
 
+/** attachments 拆分约定：图片在前、文件在后，分界 = 正文中的图片占位符
+ *  数量（\uFFFC 或按序消费的字面 [Image #N] 计数，与后端同构——正文里
+ *  手打的更高编号字面量不会误计）。旧记录全图片，天然兼容。 */
+export function splitStashAttachments(
+  content: string,
+  attachments: string[],
+): { imagePaths: string[]; filePaths: string[] } {
+  const imageCount = content.includes(STASH_IMAGE_PLACEHOLDER)
+    ? [...content].filter((character) => character === STASH_IMAGE_PLACEHOLDER).length
+    : (() => {
+        let remaining = content;
+        let count = 0;
+        for (;;) {
+          const token = `[Image #${count + 1}]`;
+          const position = remaining.indexOf(token);
+          if (position === -1) break;
+          remaining = remaining.slice(position + token.length);
+          count += 1;
+        }
+        return count;
+      })();
+  const splitAt = Math.min(imageCount, attachments.length);
+  return {
+    imagePaths: attachments.slice(0, splitAt),
+    filePaths: attachments.slice(splitAt),
+  };
+}
+
 export function buildRadialPreviewSegments(
   content: string,
   imagePaths: string[],
+  filePaths: string[] = [],
 ): RadialPreviewSegment[] {
-  if (imagePaths.length === 0) return [{ type: "text", content }];
+  if (imagePaths.length === 0 && filePaths.length === 0) {
+    return [{ type: "text", content }];
+  }
 
+  const usesObjectPlaceholders = content.includes(STASH_IMAGE_PLACEHOLDER);
+  const imageToken = (index: number) => usesObjectPlaceholders
+    ? STASH_IMAGE_PLACEHOLDER
+    : `[Image #${index + 1}]`;
+  const fileToken = (index: number) => `[File #${index + 1}]`;
+
+  // 图片与文件占位符可任意交错：每轮消费剩余正文中先出现的那个；缺
+  // token 的附件容错追加到末尾（预览是只读展示，尽量不丢信息）。
   const segments: RadialPreviewSegment[] = [];
-  if (content.includes(STASH_IMAGE_PLACEHOLDER)) {
-    const parts = content.split(STASH_IMAGE_PLACEHOLDER);
-    parts.forEach((part, index) => {
-      pushText(segments, part);
-      if (index < imagePaths.length) {
-        segments.push({ type: "image", path: imagePaths[index] });
-      }
-    });
-    return segments;
+  let remaining = content;
+  let imageIndex = 0;
+  let fileIndex = 0;
+  for (;;) {
+    const imageAt = imageIndex < imagePaths.length
+      ? remaining.indexOf(imageToken(imageIndex))
+      : -1;
+    const fileAt = fileIndex < filePaths.length
+      ? remaining.indexOf(fileToken(fileIndex))
+      : -1;
+    if (imageAt === -1 && fileAt === -1) break;
+    const takeImage = imageAt !== -1 && (fileAt === -1 || imageAt <= fileAt);
+    if (takeImage) {
+      pushText(segments, remaining.slice(0, imageAt));
+      segments.push({ type: "image", path: imagePaths[imageIndex] });
+      remaining = remaining.slice(imageAt + imageToken(imageIndex).length);
+      imageIndex += 1;
+    } else {
+      pushText(segments, remaining.slice(0, fileAt));
+      const path = filePaths[fileIndex];
+      segments.push({ type: "file", name: getResourceFileName(path), path });
+      remaining = remaining.slice(fileAt + fileToken(fileIndex).length);
+      fileIndex += 1;
+    }
   }
-
-  const markerPattern = /\[Image #(\d+)\]/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = markerPattern.exec(content)) !== null) {
-    const imageIndex = Number(match[1]) - 1;
-    const path = imagePaths[imageIndex];
-    if (!path) continue;
-    pushText(segments, content.slice(lastIndex, match.index));
-    segments.push({ type: "image", path });
-    lastIndex = match.index + match[0].length;
-  }
-  pushText(segments, content.slice(lastIndex));
-
-  if (!segments.some((segment) => segment.type === "image")) {
-    return [
-      { type: "text", content },
-      ...imagePaths.map((path) => ({ type: "image" as const, path })),
-    ];
-  }
+  pushText(segments, remaining);
+  imagePaths.slice(imageIndex).forEach((path) => segments.push({ type: "image", path }));
+  filePaths.slice(fileIndex).forEach((path) => {
+    segments.push({ type: "file", name: getResourceFileName(path), path });
+  });
   return segments;
 }
 
@@ -160,9 +201,10 @@ export async function loadRecordPreviewSegments(
     return [{ type: "text", content: record.content }];
   }
 
-  const [content, imagePaths] = await Promise.all([
+  const [content, attachments] = await Promise.all([
     getRecordFullContent(record),
     record.hasImages ? getStashImages(record.id) : Promise.resolve([]),
   ]);
-  return buildRadialPreviewSegments(content, imagePaths);
+  const { imagePaths, filePaths } = splitStashAttachments(content, attachments);
+  return buildRadialPreviewSegments(content, imagePaths, filePaths);
 }

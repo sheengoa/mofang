@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildRadialPreviewSegments,
   isContentPreviewAvailable,
+  splitStashAttachments,
   splitTextChunks,
   STASH_IMAGE_PLACEHOLDER,
   TEXT_DETAIL_CHUNK_CHARS,
@@ -84,5 +85,54 @@ describe("splitTextChunks", () => {
       expect(/[\uD800-\uDBFF]$/.test(chunk)).toBe(false);
       expect(/^[\uDC00-\uDFFF]/.test(chunk)).toBe(false);
     }
+  });
+});
+
+describe("splitStashAttachments", () => {
+  it("splits attachments images before files by placeholder count", () => {
+    // 字面计数按序消费：正文里手打的更高编号字面量不计入分界。
+    expect(splitStashAttachments(
+      "正文[Image #1]提到[Image #5]字样",
+      ["a.png", "b.png", "c.pdf"],
+    )).toEqual({ imagePaths: ["a.png"], filePaths: ["b.png", "c.pdf"] });
+
+    expect(splitStashAttachments(
+      `图${STASH_IMAGE_PLACEHOLDER}附件[File #1]`,
+      ["a.png", "c.pdf"],
+    )).toEqual({ imagePaths: ["a.png"], filePaths: ["c.pdf"] });
+
+    // 旧记录全图片：拆分恒为全部图片、无文件。
+    expect(splitStashAttachments("图[Image #1]", ["a.png"]))
+      .toEqual({ imagePaths: ["a.png"], filePaths: [] });
+  });
+});
+
+describe("buildRadialPreviewSegments with file attachments", () => {
+  it("renders interleaved image and file segments in position order", () => {
+    expect(buildRadialPreviewSegments(
+      `前[File #1]中${STASH_IMAGE_PLACEHOLDER}又[File #2]后`,
+      ["first.png"],
+      ["a.pdf", "b.zip"],
+    )).toEqual([
+      { type: "text", content: "前" },
+      { type: "file", name: "a.pdf", path: "a.pdf" },
+      { type: "text", content: "中" },
+      { type: "image", path: "first.png" },
+      { type: "text", content: "又" },
+      { type: "file", name: "b.zip", path: "b.zip" },
+      { type: "text", content: "后" },
+    ]);
+  });
+
+  it("appends attachments without markers at the tail instead of dropping them", () => {
+    expect(buildRadialPreviewSegments(
+      "纯文字",
+      ["a.png"],
+      ["b.pdf"],
+    )).toEqual([
+      { type: "text", content: "纯文字" },
+      { type: "image", path: "a.png" },
+      { type: "file", name: "b.pdf", path: "b.pdf" },
+    ]);
   });
 });

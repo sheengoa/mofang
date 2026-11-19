@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { classifyStashPaths, createStashFileItem } from "./stashFiles";
+import { classifyStashPaths } from "./stashFiles";
 
 describe("classifyStashPaths", () => {
-  it("可解码图片扩展走图片流，其余一切归文件托盘", () => {
+  it("可解码图片扩展走图片流，其余一切归文件标记流", () => {
     const split = classifyStashPaths([
       "C:\\素材\\截图.PNG",
       "D:/报告.pdf",
@@ -28,14 +28,5 @@ describe("classifyStashPaths", () => {
 
   it("空输入返回两个空数组", () => {
     expect(classifyStashPaths([])).toEqual({ imagePaths: [], filePaths: [] });
-  });
-});
-
-describe("createStashFileItem", () => {
-  it("生成的 id 不重复", () => {
-    const items = Array.from({ length: 50 }, () => createStashFileItem("C:\\x.bin"));
-    const ids = new Set(items.map((item) => item.id));
-    expect(ids.size).toBe(items.length);
-    items.forEach((item) => expect(item.path).toBe("C:\\x.bin"));
   });
 });

@@ -386,6 +386,19 @@
   object-fit: contain;
 }
 
+/* 文件附件段：文件名条（tooltip 带完整路径），非媒体无内嵌预览。 */
+.resource-segment-file {
+  padding: 9px 11px;
+  border: 1px dashed var(--separator);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
 .resource-media-loading {
   width: 100%;
   min-height: 120px;

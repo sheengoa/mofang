@@ -85,6 +85,14 @@ export function ContentPreviewPanel({
               version={segment.version}
               key={`image-${index}-${segment.path}-${segment.version ?? ""}`}
             />
+          ) : segment.type === "file" ? (
+            <div
+              className="content-preview-file"
+              key={`file-${index}-${segment.path}`}
+              title={segment.path}
+            >
+              {segment.name}
+            </div>
           ) : (
             <ResourceMediaPlayer
               kind={segment.type}

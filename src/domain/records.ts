@@ -137,6 +137,7 @@ export function getResourceTitle(
   const firstLine = record.content
     .replaceAll("\uFFFC", "")
     .replace(/\[Image #\d+\]/g, "")
+    .replace(/\[File #\d+\]/g, "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find(Boolean);
@@ -170,6 +171,7 @@ export function getResourceSummary(
 ): string {
   const summary = record.content
     .replaceAll("\uFFFC", `[${imagePlaceholder}]`)
+    .replace(/\[File #\d+\]/g, "[文件]")
     .replace(/\s+/g, " ")
     .trim();
   return summary.length > 180 ? `${summary.slice(0, 180)}…` : summary;

@@ -251,8 +251,6 @@
     "destinationClipboard": "剪切板",
     "destinationResource": "资源",
     "addFile": "添加文件",
-    "removeFile": "移除文件",
-    "fileTray": "附件文件",
     "pickFileError": "选择文件失败",
     "edit": "编辑资源",
     "existing": "已有资源",

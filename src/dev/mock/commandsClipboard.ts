@@ -73,6 +73,7 @@ interface MockRecord {
   created_at: string;
   has_images?: boolean;
   storage_mode?: string;
+  attachments?: string[];
   resource_path?: string;
   resource_kind?: string;
   resource_group?: string | null;
@@ -441,13 +442,16 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
         `${libraryRoot}/mock-assets/产品需求说明.pdf`,
         `${libraryRoot}/mock-assets/素材包.zip`,
       ];
-    case "get_stash_record_images":
-      // 编辑回填图片附件：mock 保存的文字记录不带可回读的附件文件，
-      // 恒回空数组走「无图」分支。
-      return [];
+    case "get_stash_record_images": {
+      // 编辑回填/预览分段取附件：按 id 返回该记录的全量 attachments
+      // （图片在前文件在后，消费端按正文图片占位数拆分），无记录回空。
+      const record = stashSavedRecords.find((item) => item.id === args?.id);
+      return Array.isArray(record?.attachments) ? (record!.attachments as string[]) : [];
+    }
     case "save_stash_record": {
-      // 与真实后端同语义：文字成 text/link 记录；文件各自成条——
-      // database 引用原路径建 file 记录，resource 建库内资源记录。
+      // 与真实后端同语义：一次保存整体一条记录——正文（含 [Image #N]/
+      // [File #N] 字面占位）+ attachments（图片在前文件在后）；资源模式
+      // 附加 resource_path/group 指向 mock 库内 md。
       const content = String(args?.content ?? "").trim();
       const images = Array.isArray(args?.images) ? (args!.images as unknown[]).map(String) : [];
       const files = Array.isArray(args?.files) ? (args!.files as unknown[]).map(String) : [];
@@ -456,46 +460,23 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       const groupPrefix = groupName ? `${groupName}/` : "";
       const stamp = Date.now();
       const isUrl = /^(https?|ftp|ftps):\/\//i.test(content);
-      if (content) {
-        stashSavedRecords.unshift({
-          id: `stash-${stamp}-0`,
-          type: isUrl ? "link" : "text",
-          content,
-          source_app: "新建",
-          created_at: ts(),
-          storage_mode: storageMode,
-          has_images: images.length > 0,
-          ...(storageMode === "resource"
-            ? {
-                resource_path: `${libraryRoot}/${groupPrefix}copy-creator-${stamp}.md`,
-                resource_group: groupName || null,
-              }
-            : {}),
-        });
-      }
-      files.forEach((path, index) => {
-        const fileName = path.split(/[\\/]/).pop() ?? path;
-        stashSavedRecords.unshift(storageMode === "resource"
-          ? {
-              id: `stash-${stamp}-${index + 1}`,
-              type: "file",
-              content: path,
-              source_app: "新建",
-              created_at: ts(),
-              storage_mode: "resource",
-              resource_path: `${libraryRoot}/${groupPrefix}${fileName}`,
-              resource_kind: "file",
-              resource_group: groupName || null,
-            }
-          : {
-              id: `stash-${stamp}-${index + 1}`,
-              type: "file",
-              content: path,
-              source_app: "新建",
-              created_at: ts(),
-            });
+      const resourcePath = storageMode === "resource"
+        ? `${libraryRoot}/${groupPrefix}copy-creator-${stamp}.${images.length + files.length > 0 ? "md" : "txt"}`
+        : undefined;
+      stashSavedRecords.unshift({
+        id: `stash-${stamp}`,
+        type: isUrl ? "link" : "text",
+        content,
+        source_app: "新建",
+        created_at: ts(),
+        storage_mode: storageMode,
+        has_images: images.length + files.length > 0,
+        attachments: [...images, ...files],
+        ...(storageMode === "resource"
+          ? { resource_path: resourcePath, resource_group: groupName || null }
+          : {}),
       });
-      return { id: null, storage_mode: storageMode, resource_path: "", resource_group: groupName };
+      return { id: `stash-${stamp}`, storage_mode: storageMode, resource_path: resourcePath ?? "", resource_group: groupName };
     }
 
     default:
