@@ -630,7 +630,7 @@ mod resource_command_tests {
         forget_resource_records, get_clipboard_records_inner, get_resource_groups_inner,
         is_collectable_resource_file,
         move_resource_group_inner, move_resource_records_inner, normalize_file_backed_text_records,
-        read_resource_text_preview_file, ResourceTextPreview,
+        read_resource_text_preview_file, read_stash_text_preview, ResourceTextPreview,
         RESOURCE_TEXT_DETAIL_LIMIT_BYTES, RESOURCE_TEXT_PREVIEW_TRUNCATE_BYTES,
         read_resource_text_detail_bounded,
         add_resource_annotation_inner, annotation_count, get_resource_annotations_inner,
@@ -1685,6 +1685,23 @@ mod resource_command_tests {
         .is_err());
         let _ = std::fs::remove_file(outside);
         cleanup(&root);
+    }
+
+    #[test]
+    fn stash_text_preview_reads_external_files_beyond_library_root() {
+        // 剪藏建档文件标记可落在磁盘任意位置：绝对路径直读（不走资源库根
+        // 约束），相对路径拒绝；文本判定与截断口径与资源库预览同源。
+        let outside = std::env::temp_dir().join(format!(
+            "mofang-stash-preview-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&outside, "{\"key\": \"值\"}").unwrap();
+        let preview = read_stash_text_preview(outside.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(preview.content, "{\"key\": \"值\"}");
+        assert!(!preview.truncated);
+
+        assert!(read_stash_text_preview("relative/notes.txt".to_string()).is_err());
+        let _ = std::fs::remove_file(outside);
     }
 
     #[test]

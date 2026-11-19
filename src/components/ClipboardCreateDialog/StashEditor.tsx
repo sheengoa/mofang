@@ -1,8 +1,10 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getResourceFileThumbnail } from "../../domain/mediaAssets";
+import { getResourceFileThumbnail, openResourceFile, readStashTextPreview, type ResourceTextPreview } from "../../domain/mediaAssets";
 import { getResourceFileName } from "../../domain/fileName";
+import { isTextPreviewableFile } from "../../domain/mediaKind";
 import { findMatchPositions } from "../../utils/findReplace";
+import { Icons } from "../Icons";
 
 export interface StashImage {
   id: string;
@@ -12,11 +14,26 @@ export interface StashImage {
 }
 
 /** 文件附件（行内 [File #N] 标记）：无位图预览、无 pending 态——路径即
- * 刻可得；name 仅用于 tooltip，保存只取 sourcePath。 */
+ * 刻可得；name 用于 tooltip 与灯箱标题，保存只取 sourcePath。 */
 export interface StashFile {
   id: string;
   name: string;
   sourcePath: string;
+}
+
+/** 文件标记灯箱文案包：组件保持 i18n 无关，由外层（index.tsx）统一供给，
+ * 与 previewAlt/closePreviewLabel 同一供给模式。 */
+export interface StashFilePreviewLabels {
+  /** 灯箱 dialog 的 aria-label */
+  alt: string;
+  /** 非文本文件的「用系统应用打开」按钮 */
+  open: string;
+  /** 文本预览截断提示 */
+  truncated: string;
+  /** 文本预览读取失败 */
+  readError: string;
+  /** 文本预览加载中 */
+  loading: string;
 }
 
 export interface StashEditorHandle {
@@ -48,6 +65,7 @@ interface Props {
   placeholder: string;
   previewAlt: string;
   closePreviewLabel: string;
+  filePreviewLabels: StashFilePreviewLabels;
   onChange: (content: string, images: StashImage[], files: StashFile[]) => void;
   onImageError: () => void;
 }
@@ -470,6 +488,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   placeholder,
   previewAlt,
   closePreviewLabel,
+  filePreviewLabels,
   onChange,
   onImageError,
 }, ref) {
@@ -488,6 +507,9 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   const inputBatchTimerRef = useRef<number | null>(null);
   const previewSelectionRef = useRef<EditorSelectionSnapshot | null>(null);
   const [previewImage, setPreviewImage] = useState<StashImage | null>(null);
+  const [previewFile, setPreviewFile] = useState<StashFile | null>(null);
+  const [filePreviewText, setFilePreviewText] = useState<ResourceTextPreview | null>(null);
+  const [filePreviewFailed, setFilePreviewFailed] = useState(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -660,11 +682,32 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   }, []);
 
   useEffect(() => {
-    if (previewImage) previewRef.current?.focus();
-  }, [previewImage]);
+    if (previewImage || previewFile) previewRef.current?.focus();
+  }, [previewImage, previewFile]);
+
+  // 文件灯箱的文本预览：文本类文件读后端截断预览（1 MB，UTF-8 边界收尾），
+  // 非文本文件不取正文、走元信息卡。目标文件切换即重置，卸载竞态用
+  // cancelled 收口。
+  useEffect(() => {
+    setFilePreviewText(null);
+    setFilePreviewFailed(false);
+    if (!previewFile || !isTextPreviewableFile(previewFile.sourcePath)) return;
+    let cancelled = false;
+    readStashTextPreview(previewFile.sourcePath)
+      .then((preview) => {
+        if (!cancelled) setFilePreviewText(preview);
+      })
+      .catch(() => {
+        if (!cancelled) setFilePreviewFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewFile]);
 
   const closePreview = useCallback(() => {
     setPreviewImage(null);
+    setPreviewFile(null);
     const restoreFocus = () => {
       const editor = editorRef.current;
       if (!editor) return;
@@ -901,26 +944,38 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     },
   }), [buildEditorMatches, insertFilePaths, insertImagePaths, syncEditor]);
 
+  // 图片与文件标记都可点开灯箱：按下即快照编辑器选区，关闭灯箱后光标
+  // 回到原位。图片缺位图（pending）仍保持文本选区行为，文件标记恒可预览。
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     finishInputBatch();
-    const marker = (event.target as HTMLElement).closest<HTMLElement>("[data-image-id]");
+    const marker = (event.target as HTMLElement).closest<HTMLElement>(MARKER_SELECTOR);
     if (!marker) return;
-    const image = imagesRef.current.find((item) => item.id === marker.dataset.imageId);
-    if (!image?.dataUrl) return;
+    if (marker.dataset.imageId !== undefined) {
+      const image = imagesRef.current.find((item) => item.id === marker.dataset.imageId);
+      if (!image?.dataUrl) return;
+    }
     const editor = editorRef.current;
     previewSelectionRef.current = editor ? captureEditorSelection(editor) : null;
   }, [finishInputBatch]);
 
   const handleClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const marker = (event.target as HTMLElement).closest<HTMLElement>("[data-image-id]");
+    const marker = (event.target as HTMLElement).closest<HTMLElement>(MARKER_SELECTOR);
     if (!marker) return;
     finishInputBatch();
     const editor = editorRef.current;
-    const image = imagesRef.current.find((item) => item.id === marker.dataset.imageId);
-    if (!image?.dataUrl) return;
     if (event.detail === 0) {
       previewSelectionRef.current = editor ? captureEditorSelection(editor) : null;
     }
+    if (marker.dataset.fileId !== undefined) {
+      const file = filesRef.current.find((item) => item.id === marker.dataset.fileId);
+      if (!file) return;
+      setPreviewImage(null);
+      setPreviewFile(file);
+      return;
+    }
+    const image = imagesRef.current.find((item) => item.id === marker.dataset.imageId);
+    if (!image?.dataUrl) return;
+    setPreviewFile(null);
     setPreviewImage(image);
   }, [finishInputBatch]);
 
@@ -1048,6 +1103,84 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
             alt={previewAlt}
             onClick={(event) => event.stopPropagation()}
           />
+        </div>
+      ) : previewFile ? (
+        <div
+          ref={previewRef}
+          className="image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={filePreviewLabels.alt}
+          tabIndex={-1}
+          onClick={closePreview}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              closePreview();
+            }
+          }}
+        >
+          <button
+            type="button"
+            className="image-lightbox-close"
+            onClick={(event) => {
+              event.stopPropagation();
+              closePreview();
+            }}
+            aria-label={closePreviewLabel}
+          >
+            ×
+          </button>
+          {isTextPreviewableFile(previewFile.sourcePath) ? (
+            <div
+              className="clipboard-create-file-preview"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="clipboard-create-file-preview-head">
+                <span className="clipboard-create-file-preview-name">{previewFile.name}</span>
+                {filePreviewText?.truncated && (
+                  <span className="clipboard-create-file-preview-truncated">
+                    {filePreviewLabels.truncated}
+                  </span>
+                )}
+              </div>
+              {filePreviewFailed ? (
+                <div className="clipboard-create-file-preview-error" role="alert">
+                  {filePreviewLabels.readError}
+                </div>
+              ) : filePreviewText === null ? (
+                <div className="clipboard-create-file-preview-loading">
+                  {filePreviewLabels.loading}
+                </div>
+              ) : (
+                <pre className="clipboard-create-file-preview-text">{filePreviewText.content}</pre>
+              )}
+            </div>
+          ) : (
+            <div
+              className="clipboard-create-file-preview is-meta"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <span className="clipboard-create-file-preview-icon" aria-hidden="true">
+                {Icons.file}
+              </span>
+              <span className="clipboard-create-file-preview-name">{previewFile.name}</span>
+              <span className="clipboard-create-file-preview-path" title={previewFile.sourcePath}>
+                {previewFile.sourcePath}
+              </span>
+              <button
+                type="button"
+                className="ui-btn"
+                onClick={() => {
+                  void openResourceFile(previewFile.sourcePath).catch((e) =>
+                    console.error("系统应用打开失败:", e),
+                  );
+                }}
+              >
+                {filePreviewLabels.open}
+              </button>
+            </div>
+          )}
         </div>
       ) : null}
     </>

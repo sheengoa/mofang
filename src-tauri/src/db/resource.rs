@@ -13,6 +13,23 @@ pub fn read_resource_text_preview(
     read_resource_text_preview_file(path)
 }
 
+/// 剪藏建档（新建/编辑资源）的文件标记预览：文件可落在磁盘任意位置
+///（用户自选的外部路径），与资源库预览共用同一套「文本判定 + 1 MB 截断」
+/// 口径（read_resource_text_preview_file），仅路径解析不同——不做资源库
+/// 根约束，绝对路径直读（口径同 get_resource_file_thumbnail 的外部文件）。
+#[tauri::command]
+pub fn read_stash_text_preview(path: String) -> Result<ResourceTextPreview, String> {
+    let path = PathBuf::from(&path);
+    if !path.is_absolute() {
+        return Err("文件路径无效".to_string());
+    }
+    let metadata = std::fs::metadata(&path).map_err(|error| format!("读取文件失败: {error}"))?;
+    if !metadata.is_file() {
+        return Err("请选择一个文件".to_string());
+    }
+    read_resource_text_preview_file(path)
+}
+
 /// 详情页全文（与列表预览不同口径）：上限内整读，超上限报错由前端
 /// 回退 1 MB 截断预览。
 #[tauri::command]

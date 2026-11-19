@@ -617,6 +617,13 @@ export default function ClipboardCreateDialog() {
           placeholder={isResource ? t("resources.createPlaceholder") : t("resources.createPlaceholderClipboard")}
           previewAlt={t("resources.imagePreview")}
           closePreviewLabel={t("resources.closeImagePreview")}
+          filePreviewLabels={{
+            alt: t("resources.filePreview"),
+            open: t("resources.openWithSystemApp"),
+            truncated: t("resources.previewTruncated"),
+            readError: t("resources.previewReadFailed"),
+            loading: t("common.loading"),
+          }}
           onChange={(nextContent, nextImages, nextFiles) => {
             setContent(nextContent);
             setImages(nextImages);

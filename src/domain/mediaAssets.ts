@@ -18,6 +18,13 @@ export function readResourceTextPreview(path: string): Promise<ResourceTextPrevi
   return invoke<ResourceTextPreview>("read_resource_text_preview", { path });
 }
 
+/** 剪藏建档文件标记的文本预览：文件可落在磁盘任意位置（用户自选外部
+ *  路径），后端直读绝对路径——与资源库预览同一套文本判定与 1 MB 截断
+ *  口径，不做资源库根约束。 */
+export function readStashTextPreview(path: string): Promise<ResourceTextPreview> {
+  return invoke<ResourceTextPreview>("read_stash_text_preview", { path });
+}
+
 /** 资源详情页全文（64 MB 上限内整读不截断；超上限报错，调用方回退
  * 截断预览并引导用系统应用打开）。 */
 export function readResourceTextDetail(path: string): Promise<ResourceTextPreview> {

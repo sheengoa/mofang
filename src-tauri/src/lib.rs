@@ -570,6 +570,7 @@ pub fn run() {
             db::read_quick_input_text_preview,
             db::read_clipboard_text_preview,
             db::read_resource_text_preview,
+            db::read_stash_text_preview,
             db::read_resource_text_detail,
             db::list_resource_annotations,
             db::add_resource_annotation,

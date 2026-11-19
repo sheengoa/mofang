@@ -709,6 +709,98 @@
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
 }
 
+/* 文件标记灯箱内容：容器与关闭钮复用 .image-lightbox（chrome.css）。
+   文本类文件读后端截断预览进 pre 滚动区，非文本文件给元信息卡 +
+   系统应用打开。 */
+.clipboard-create-file-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(720px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+.clipboard-create-file-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.clipboard-create-file-preview-name {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  word-break: break-all;
+}
+
+.clipboard-create-file-preview-truncated {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.clipboard-create-file-preview-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.clipboard-create-file-preview-loading,
+.clipboard-create-file-preview-error {
+  padding: 24px 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.clipboard-create-file-preview-error {
+  color: var(--danger);
+}
+
+/* 非文本文件的元信息卡：图标 + 文件名 + 路径 + 系统应用打开，纵向居中。 */
+.clipboard-create-file-preview.is-meta {
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  min-width: 300px;
+  max-width: min(560px, 100%);
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.clipboard-create-file-preview-icon {
+  display: flex;
+  color: var(--text-tertiary);
+}
+
+.clipboard-create-file-preview-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+.clipboard-create-file-preview-path {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .clipboard-create-action-bar {
   display: flex;
   align-items: center;
@@ -804,7 +896,7 @@
 }
 
 /* 文件行内标记按钮：与图片标记同族（accent 色文本按钮，可 Backspace/
-   Delete 删除），但不承载灯箱预览——光标保持默认。 */
+   Delete 删除），点击打开灯箱预览——光标与悬停/焦点反馈对齐图片标记。 */
 .clipboard-create-file-marker {
   display: inline-block;
   margin: 0 2px;
@@ -815,12 +907,14 @@
   font: inherit;
   font-weight: var(--weight-medium);
   line-height: inherit;
-  cursor: default;
+  cursor: pointer;
   user-select: none;
 }
 
-.clipboard-create-file-marker:hover {
+.clipboard-create-file-marker:hover,
+.clipboard-create-file-marker:focus-visible {
   text-decoration: underline;
+  outline: none;
 }
 
 /* 已有内容 chip：占据分段控件与动作按钮之间的剩余宽度。
