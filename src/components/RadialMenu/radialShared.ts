@@ -22,6 +22,13 @@ export const NAV_TAB_ICONS: Record<TabKey, typeof Icons.clipboard> = {
 export const RADIAL_LAST_TAB_SETTING = "radial_last_tab";
 export const RADIAL_TAB_KEYS: TabKey[] = ["clipboard", "phrases", "resources"];
 
+// 搜索框占位文案（三 tab 常驻搜索，placeholder 随 tab 语境变化）。
+export const RADIAL_SEARCH_PLACEHOLDER_KEYS: Record<TabKey, string> = {
+  clipboard: "radialMenu.searchClipboard",
+  phrases: "radialMenu.searchPhrases",
+  resources: "radialMenu.searchResources",
+};
+
 export const MAX_ITEMS = 2000;
 // 快捷输入「全部」视图展示条数：覆盖高频短语，按最近使用倒序，
 // 更多内容通过搜索或切到具体分组查看。

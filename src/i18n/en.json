@@ -890,6 +890,10 @@
   },
   "radialMenu": {
     "empty": "No items",
+    "searchClipboard": "Search clipboard records…",
+    "searchPhrases": "Search quick input phrases…",
+    "searchResources": "Search resource files…",
+    "clearSearch": "Clear search",
     "previewTitle": "Full content",
     "openPreview": "Open preview",
     "closePreview": "Close preview",

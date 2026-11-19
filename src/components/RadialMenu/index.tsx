@@ -2,17 +2,18 @@ import { RadialImageBanner, ResourceItemVisual } from "./ResourceItemVisual";
 // 径向菜单窗口专属样式：随动态 import 的 root 分包，主窗口不加载。
 import "../../styles/radial-menu.css";
 import { useEffect, useRef, useState, useCallback, useMemo, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { Icons } from "../Icons";
-import { GroupTwistButton } from "../GroupTwistButton";
+import { HighlightText } from "../HighlightText";
 import { useRadialPreview } from "./useRadialPreview";
 import { useRadialPaste } from "./useRadialPaste";
 import { useRadialDrag } from "./useRadialDrag";
 import { buildRadialItems, filterRecordsByCategory } from "./radialItems";
+import RadialSearchBar from "./RadialSearchBar";
+import ResourceGroupDropdown from "./ResourceGroupDropdown";
 import { useRadialBootstrap } from "./useRadialBootstrap";
 import { useRadialTabs } from "./useRadialTabs";
 import { useRadialSelection } from "./useRadialSelection";
@@ -46,6 +47,7 @@ import { RECORD_CATEGORY_KEYS } from "../../domain/records";
 import { UsageCountBadge } from "../UsageCountBadge";
 import {
   NAV_TAB_ICONS,
+  RADIAL_SEARCH_PLACEHOLDER_KEYS,
   RADIAL_TAB_KEYS,
   flog,
   loadPasteLeftClickSetting,
@@ -72,6 +74,10 @@ export default function RadialMenu() {
   // 资源分组下拉的子分组折叠状态：菜单存活期内记忆。
   const [collapsedGroupPaths, setCollapsedGroupPaths] = useState<string[]>([]);
   const [phraseGroupId, setPhraseGroupId] = useState<string | null>(ALL_PHRASES_GROUP_ID);
+  // 搜索关键词：三 tab 共用一个输入行，过滤在 buildRadialItems 出口收口；
+  // 菜单收起（resetState）即清词——每次呼出是全新会话。
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   // 菜单收起动画播放中（后端已发出 radial-menu-hide，窗口尚未停泊）。
   const [menuClosing, setMenuClosing] = useState(false);
   const [dragSessionItemId, setDragSessionItemId] = useState<string | null>(null);
@@ -228,6 +234,7 @@ export default function RadialMenu() {
     shiftSelectionPointerItemIdRef.current = null;
     shiftToggleItemIdRef.current = null;
     shiftClickSelectionModeRef.current = false;
+    setSearchQuery("");
     setDragSessionItemId(null);
     setDraggingItemId(null);
     nativeDragRef.current = null;
@@ -358,6 +365,8 @@ export default function RadialMenu() {
           selectedItemIdsRef.current = [];
           shiftSelectionPointerItemIdRef.current = null;
           shiftClickSelectionModeRef.current = false;
+          // 防御重置（同选择态口径）：兜住未经理 hide 的重复 show，呼出即空搜索。
+          setSearchQuery("");
           // 每次打开菜单恢复「记住的上次模式」：手动切 tab 时已持久化，
           // 无记忆（首次使用）时保持初始「最近」；异步返回前用户已手动
           // 切换 tab 时以用户选择为准。
@@ -369,6 +378,8 @@ export default function RadialMenu() {
           resourceGroupTouchedRef.current = false;
           void restoreResourceGroup();
           void restoreLastTab();
+          // 打开即聚焦搜索框：呼出菜单直接打字即搜（启动器式零点击入口）。
+          window.setTimeout(() => searchInputRef.current?.focus(), 0);
           // Refresh data
           useClipboardStore.getState().setCategory("all");
           useClipboardStore.getState().loadRecords(false, "all");
@@ -517,9 +528,10 @@ export default function RadialMenu() {
       phrases,
       phraseGroupId,
       recordLocale,
+      searchQuery,
       t,
     }),
-    [activeTab, filteredRecords, records, resourceGroup, phrases, phraseGroupId, recordLocale, t],
+    [activeTab, filteredRecords, records, resourceGroup, phrases, phraseGroupId, recordLocale, searchQuery, t],
   );
 
   // 统一的「回到顶部」：tab / 分类 / 分组 / 内容变化后重新评估按钮可见性。
@@ -529,11 +541,18 @@ export default function RadialMenu() {
 
   // ── 滚动停留位置保持（滚动锚点）──
   // 视图标识不含 items.length：内容多寡变化恰恰是需要恢复对位的场景，
-  // 只有 tab/类别/分组本身切换（视图换内容）才放弃旧锚点。
-  const listViewKey = `${activeTab}|${clipboardCategory}|${phraseGroupId}|${resourceGroup ?? ""}`;
+  // 只有 tab/类别/分组本身切换（视图换内容）才放弃旧锚点；搜索词变化
+  // 同属「视图换内容」（结果集收窄），一并放弃旧锚点回到顶部。
+  const listViewKey = `${activeTab}|${clipboardCategory}|${phraseGroupId}|${resourceGroup ?? ""}|${searchQuery.trim()}`;
 
   // 滚动锚点收口于 useRadialScrollAnchor（items 变化重对位 + 滚动刷新）。
   useRadialScrollAnchor(listRef, listViewKey, items);
+
+  // Enter 粘贴首条「命中」；空词不动作——防自动聚焦下误按意外粘贴首条。
+  const handleSearchEnter = () => {
+    if (!searchQuery.trim() || items.length === 0) return;
+    handleItemPaste(items[0].id, shouldUseTerminalPasteForMouseTrigger(pasteLeftClick, "left"));
+  };
 
   const categories = activeTab === "clipboard"
     ? RECORD_CATEGORY_KEYS.map((key) => ({ key, label: t(`clipboard.${key}`) }))
@@ -584,51 +603,18 @@ export default function RadialMenu() {
     applyResourceGroupSwitch(groupPath);
   };
 
+  // 分组下拉渲染收口在 ResourceGroupDropdown（portal 模式同 SchedulePanel）。
   const resourceGroupMenu = resourceGroupMenuPath && resourceGroupMenuFolder
-    ? createPortal(
-      <div
-        ref={resourceGroupMenuRef}
-        className="radial-menu-resource-group-dropdown"
-        role="menu"
-        aria-label={t("resources.openSubfolders")}
-        style={{
-          left: resourceGroupMenuPosition?.left ?? 0,
-          top: resourceGroupMenuPosition?.top ?? 0,
-          visibility: resourceGroupMenuPosition ? "visible" : "hidden",
-        }}
-        onClick={(event) => event.stopPropagation()}
-      >
-        {resourceGroupMenuItems.map(({ folder, depth }, index) => {
-          const hasChildren = index > 0 && (folder.children ?? []).length > 0;
-          const collapsed = collapsedGroupPaths.includes(folder.path);
-          return (
-            <div
-              key={folder.path}
-              className="resource-group-menu-entry"
-              style={{ paddingLeft: `${8 + depth * 14}px` }}
-            >
-              <GroupTwistButton
-                hasChildren={hasChildren}
-                collapsed={collapsed}
-                tabIndex={hasChildren ? 0 : -1}
-                onToggle={() => toggleResourceGroupCollapsed(folder.path)}
-              />
-              <button
-                type="button"
-                className={`radial-menu-resource-group-menu-item${resourceGroup === folder.path ? " selected" : ""}`}
-                role="menuitem"
-                aria-current={resourceGroup === folder.path ? "page" : undefined}
-                title={folder.path}
-                onClick={() => applyResourceGroupSwitch(folder.path)}
-              >
-                {Icons.resources}
-                <span>{depth === 0 ? t("resources.allFiles") : folder.name}</span>
-              </button>
-            </div>
-          );
-        })}
-      </div>,
-      document.body,
+    ? (
+      <ResourceGroupDropdown
+        panelRef={resourceGroupMenuRef}
+        position={resourceGroupMenuPosition}
+        items={resourceGroupMenuItems}
+        collapsedPaths={collapsedGroupPaths}
+        activePath={resourceGroup}
+        onToggleCollapsed={toggleResourceGroupCollapsed}
+        onSwitch={applyResourceGroupSwitch}
+      />
     )
     : null;
 
@@ -657,6 +643,15 @@ export default function RadialMenu() {
             </button>
           ))}
           </div>
+
+          <RadialSearchBar
+            value={searchQuery}
+            inputRef={searchInputRef}
+            placeholder={t(RADIAL_SEARCH_PLACEHOLDER_KEYS[activeTab])}
+            onChange={(value) => { setSearchQuery(value); collapsePreview(); }}
+            onClear={() => setSearchQuery("")}
+            onEnter={handleSearchEnter}
+          />
 
           {activeTab === "resources" ? (
             <div
@@ -890,9 +885,12 @@ export default function RadialMenu() {
                       />
                     ) : (
                       <span className="radial-menu-item-text">
-                        {item.content.length > 300
-                          ? item.content.slice(0, 300) + "…"
-                          : item.content}
+                        <HighlightText
+                          text={item.content.length > 300
+                            ? item.content.slice(0, 300) + "…"
+                            : item.content}
+                          search={searchQuery}
+                        />
                       </span>
                     )}
                   </div>
@@ -902,7 +900,9 @@ export default function RadialMenu() {
                     <div className="radial-menu-item-footer">
                       <div className="radial-menu-item-meta">
                         {item.isResource && item.resourceTitle && (
-                          <strong className="radial-menu-resource-title">{item.resourceTitle}</strong>
+                          <strong className="radial-menu-resource-title">
+                            <HighlightText text={item.resourceTitle} search={searchQuery} />
+                          </strong>
                         )}
                         {(item.usedAtLabel || item.createdAt) && (
                           <span className="radial-menu-item-time">
@@ -914,7 +914,9 @@ export default function RadialMenu() {
                           <UsageCountBadge count={item.useCount} />
                         )}
                         {!item.isResource && item.title && (
-                          <span className="radial-menu-item-remark">{item.title}</span>
+                          <span className="radial-menu-item-remark">
+                            <HighlightText text={item.title} search={searchQuery} />
+                          </span>
                         )}
                         {item.sourceLabel && (
                           <span
@@ -940,6 +942,11 @@ export default function RadialMenu() {
                             {Icons.star}
                           </RadialItemAction>
                         )}
+                        <RadialScheduleAction
+                          aria-label={t("scheduledPaste.scheduleAction")}
+                          title={t("scheduledPaste.scheduleAction")}
+                          onClick={(event) => handleScheduleClick(item, event.currentTarget.getBoundingClientRect())}
+                        />
                         <RadialItemAction
                           className="radial-menu-preview-trigger"
                           data-radial-preview-trigger
@@ -961,11 +968,6 @@ export default function RadialMenu() {
                         >
                           {preview?.itemId === item.id ? Icons.collapse : Icons.expand}
                         </RadialItemAction>
-                        <RadialScheduleAction
-                          aria-label={t("scheduledPaste.scheduleAction")}
-                          title={t("scheduledPaste.scheduleAction")}
-                          onClick={(event) => handleScheduleClick(item, event.currentTarget.getBoundingClientRect())}
-                        />
                       </div>
                     </div>
                   )}

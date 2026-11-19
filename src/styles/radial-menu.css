@@ -130,6 +130,100 @@ html {
   height: 18px;
 }
 
+/* --- Search：三 tab 常驻搜索框（唯一新增行，视觉源同主窗口搜索框
+   --chip-bg，聚焦 accent 光圈；Esc 徽标仅聚焦时显现，× 仅有关键词时
+   挂载。样式与 components/base.css 的 .search-input-container 同语言，
+   但径向菜单无外层 page-search 定位壳，独立成块。） --- */
+.radial-menu-search {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin: 10px 12px 0;
+  border-radius: 8px;
+  background: var(--chip-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: box-shadow 0.2s, background 0.2s;
+}
+
+.radial-menu-search:focus-within {
+  background: var(--chip-hover-bg);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+.radial-menu-search-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 100%;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.radial-menu-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.radial-menu-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  padding: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 13px;
+  caret-color: var(--accent);
+}
+
+.radial-menu-search input::placeholder {
+  color: var(--text-secondary);
+}
+
+.radial-menu-search-esc {
+  display: none;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--separator);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  flex-shrink: 0;
+}
+
+.radial-menu-search:focus-within .radial-menu-search-esc {
+  display: block;
+}
+
+.radial-menu-search-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 20px;
+  margin-right: 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.radial-menu-search-clear:hover {
+  background: var(--chip-hover-bg);
+  color: var(--text-primary);
+}
+
+.radial-menu-search-clear svg {
+  width: 11px;
+  height: 11px;
+}
+
 /* --- Categories：分段槽（浅灰槽 + 选中白卡，配色走 base.css 的 --seg-* 令牌） --- */
 .radial-menu-categories {
   display: flex;

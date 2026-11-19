@@ -25,7 +25,21 @@ export function filterRecordsByCategory(
   return records.filter((r) => recordMatchesCategory(r, clipboardCategory));
 }
 
-/** 三类来源统一映射为条目列表（activeTab 决定来源与展示形态）。 */
+/** 搜索关键词过滤（三 tab 统一）：大小写不敏感子串匹配条目主文本，
+ *  兼及备注 title 与资源摘要 resourceSummary。空词原样返回（同一数组，
+ *  不触发下游 memo 抖动）。与主窗口 recordMatchesSearch 同语义子串匹配。 */
+export function filterItemsByQuery(items: RadialItem[], query: string): RadialItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((item) =>
+    item.content.toLowerCase().includes(q)
+    || (item.title ?? "").toLowerCase().includes(q)
+    || (item.resourceSummary ?? "").toLowerCase().includes(q),
+  );
+}
+
+/** 三类来源统一映射为条目列表（activeTab 决定来源与展示形态）。
+ *  searchQuery 非空时在映射结果上做关键词过滤（filterItemsByQuery）。 */
 export function buildRadialItems({
   activeTab,
   records,
@@ -34,6 +48,7 @@ export function buildRadialItems({
   phrases,
   phraseGroupId,
   recordLocale,
+  searchQuery,
   t,
 }: {
   activeTab: string;
@@ -44,6 +59,7 @@ export function buildRadialItems({
   phrases: Phrase[];
   phraseGroupId: string | null;
   recordLocale: RecordLocaleText;
+  searchQuery: string;
   t: TFunction;
 }): RadialItem[] {
   const recordToRadialItem = (r: ClipboardRecord): RadialItem => {
@@ -149,7 +165,7 @@ export function buildRadialItems({
   const usageTimeLabel = (r: ClipboardRecord): string =>
     formatRelativeTime(recordUsageTime(r.last_used_at, r.created_at));
 
-  return activeTab === "clipboard"
+  const built = activeTab === "clipboard"
     ? filteredRecords.slice(0, MAX_ITEMS).map((r) => ({
         ...recordToRadialItem(r),
         usedAtLabel: usageTimeLabel(r),
@@ -178,4 +194,5 @@ export function buildRadialItems({
           ? buildAllPhraseItems(phrases).slice(0, PHRASES_ALL_LIMIT)
           : phrases.map(phraseToRadialItem)
         : [];
+  return filterItemsByQuery(built, searchQuery);
 }
