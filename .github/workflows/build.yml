@@ -1,11 +1,17 @@
 name: Build
 
-# 手动触发用于验证编译打包；推送 v* 标签时先跑质量门禁（Linux：lint /
-# 前端测试 / 类型检查 / Rust 测试；Windows：Rust 编译检查与 lib 测试，
-# Windows 专属代码与分隔符敏感用例只在 Windows 上暴露），全部通过后才
-# 构建并发布 GitHub Release。
+# 手动触发用于验证编译打包（带 tag 输入则只重同步官网，见 sync-site）；
+# 推送 v* 标签时先跑质量门禁（Linux：lint / 前端测试 / 类型检查 / Rust 测试；
+# Windows：Rust 编译检查与 lib 测试，Windows 专属代码与分隔符敏感用例只在
+# Windows 上暴露），全部通过后才构建并发布 GitHub Release，最后把安装包
+# 自动同步到官网 mofang.sheengo.ai。
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "重同步官网的已发布 tag（如 v0.1.0）；留空则执行常规构建打包验证"
+        required: false
+        type: string
   push:
     tags:
       - "v*"
@@ -121,6 +127,8 @@ jobs:
 
   build:
     needs: [gate, gate-windows]
+    # dispatch 带 tag = 只重同步官网（sync-site 直接从既有 Release 拉资产），跳过构建
+    if: inputs.tag == ''
     strategy:
       fail-fast: false
       matrix:
@@ -242,3 +250,61 @@ jobs:
             src-tauri/target/release/bundle/**/*.AppImage
             src-tauri/target/release/bundle/**/*.exe
             src-tauri/target/release/bundle/**/*.msi
+
+  # 官网（mofang.sheengo.ai）自动同步：把 Release 的 4 类安装包推送到服务器，
+  # 更新固定名符号链接与 latest.json——官网下载区与 Hero 徽章由 latest.json
+  # 驱动，发新版无需重建官网。推送经受限部署密钥（Secrets.SITE_DEPLOY_KEY）：
+  # 服务器端 authorized_keys 用 forced command 把该密钥绑死在接收脚本上，
+  # 密钥泄露也只能触发同步落位，拿不到 shell。dispatch 带 tag 可对任意已
+  # 发布版本幂等重同步（此时 build 被跳过，直接从既有 Release 拉资产）。
+  sync-site:
+    needs: build
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Release 是唯一事实来源：tag 推送流程等 build 发布完成后拉取；手动
+      # 流程（dispatch 带 tag）从既有 Release 拉取，可重同步任意历史版本。
+      - name: 下载 Release 安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir site-sync
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D site-sync \
+            -p 'MoFang_*.exe' -p 'MoFang_*.msi' -p 'MoFang_*.AppImage' -p 'MoFang_*.deb'
+          count=$(ls site-sync | wc -l)
+          if [ "$count" -ne 4 ]; then
+            echo "::error::Release 资产应恰好 4 个（exe/msi/AppImage/deb），实际 $count 个"
+            ls -la site-sync
+            exit 1
+          fi
+          VERSION="${TAG#v}" node -e '
+            const fs = require("fs");
+            const files = {};
+            for (const name of fs.readdirSync("site-sync")) {
+              const key = name.endsWith(".exe") ? "exe"
+                : name.endsWith(".msi") ? "msi"
+                : name.endsWith(".AppImage") ? "appimage"
+                : name.endsWith(".deb") ? "deb"
+                : null;
+              if (!key) { console.error("未知资产类型: " + name); process.exit(1); }
+              files[key] = { filename: name, size: fs.statSync("site-sync/" + name).size };
+            }
+            fs.writeFileSync("site-sync/manifest.json",
+              JSON.stringify({ version: process.env.VERSION, files }, null, 2) + "\n");
+          '
+          cat site-sync/manifest.json
+
+      # 管道直推：服务器端 receive-mofang-release 校验后原子落位（先收全、
+      # 再换符号链接、最后换 latest.json——任一步失败官网都保持上个版本的
+      # 一致状态，重跑幂等）。
+      - name: 推送到官网服务器
+        env:
+          SITE_DEPLOY_KEY: ${{ secrets.SITE_DEPLOY_KEY }}
+        run: |
+          echo "$SITE_DEPLOY_KEY" > deploy_key
+          chmod 600 deploy_key
+          tar czf - -C site-sync . | ssh -i deploy_key -p 60433 \
+            -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
+            ao@45.207.222.131
