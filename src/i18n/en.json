@@ -563,6 +563,7 @@
       "unlink": "Unlink",
       "pickerTitle": "Link a library file",
       "pickerSearch": "Search file name…",
+      "previewHint": "Click to preview",
       "pickerSearchInGroup": "Search in {{group}}…",
       "pickerEmpty": "No linkable files in the library yet",
       "pickerEmptyInGroup": "No matching files in this group",

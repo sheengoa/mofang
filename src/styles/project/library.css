@@ -263,6 +263,172 @@
   cursor: pointer;
 }
 
+/* 缩略图按钮化（点击开灯箱预览）：清掉 UA 按钮默认样式，zoom-in 指针
+   与焦点描边给「可放大」的暗示；尺寸仍由各语境块给定（不受影响）。 */
+button.project-library-thumb {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: zoom-in;
+}
+
+button.project-library-thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 缩略图灯箱：与选择浮层同 portal 挂载（.project-dialog-overlay z200），
+   z +1 压过对话框；视觉与全局 .image-lightbox 同族（暗背板 + 右上关闭）。 */
+.project-picker-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 42px 24px 24px;
+  background: rgba(0, 0, 0, 0.72);
+  outline: none;
+}
+
+.project-picker-preview-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.project-picker-preview-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.project-picker-preview-close:hover,
+.project-picker-preview-close:focus-visible {
+  background: rgba(255, 255, 255, 0.24);
+  outline: none;
+}
+
+/* 图片：figure 收缩包裹图片本体（× 锚定其右上角），尺寸约束用视口
+   绝对值换算遮罩内边距（42/24），避免百分比相对自身高度的循环解析。
+   contain 完整呈现（同详情页原图口径，不做模糊铺底）。 */
+.project-picker-preview-stage {
+  position: relative;
+  display: flex;
+}
+
+.project-picker-preview-media {
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 66px);
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+/* 面板（视频/音频/文本/元信息卡）：× 锚定卡片右上角；头部行右侧留出
+   × 的位置（截断提示/路径不再被盖）。视频 62vh 封顶与详情页同口径。 */
+.project-picker-preview-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(720px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+.project-picker-preview-card.is-media .resource-media-video {
+  max-height: 62vh;
+}
+
+.project-picker-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 36px;
+}
+
+.project-picker-preview-name {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  word-break: break-all;
+}
+
+.project-picker-preview-path {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-picker-preview-note {
+  padding: 24px 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.project-picker-preview-note.is-error {
+  color: var(--danger);
+}
+
+.project-picker-preview-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 元信息卡（无法内联预览的文件）：图标 + 文件名 + 路径 + 系统打开。 */
+.project-picker-preview-card.is-meta {
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  min-width: 300px;
+  max-width: min(560px, 100%);
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.project-picker-preview-icon {
+  display: flex;
+  color: var(--text-tertiary);
+}
+
+.project-picker-preview-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
 .project-library-card.pick:hover {
   border-color: color-mix(in srgb, var(--text-primary) 22%, var(--card-border));
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);

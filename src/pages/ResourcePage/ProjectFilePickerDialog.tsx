@@ -1,11 +1,12 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import type { ClipboardRecord } from "../../types";
 import { Icons } from "../../components/Icons";
-import { inferResourceMediaKind } from "../../domain/mediaKind";
-import { ResourceFileImage, ResourceVideoPoster } from "./ResourceMedia";
+import { isTextPreviewableFile, inferResourceMediaKind } from "../../domain/mediaKind";
+import { openResourceFile, readResourceTextPreview, type ResourceTextPreview } from "../../domain/mediaAssets";
+import { ResourceFileImage, ResourceImageOriginal, ResourceMediaPlayer, ResourceVideoPoster } from "./ResourceMedia";
 import {
   assetKindLabelKey,
   joinLibraryPath,
@@ -53,37 +54,69 @@ interface PickerFolder {
 }
 
 /** 选择器卡片缩略图：图片/视频出真预览（真懒加载，滚动到才解码，大库
- *  不卡），音频/文本/文件出类型占位——预览让「选哪个」选得有把握。 */
+ *  不卡），音频/文本/文件出类型占位——预览让「选哪个」选得有把握。
+ *  整块可点击：点缩略图开灯箱预览（放大看图/播视频/读文本），stopPropagation
+ *  把行的「选择/挂靠」行为留给卡片其余区域。 */
 function PickerCardThumb({
   item,
   libraryRoot,
+  onPreview,
 }: {
-  item: { filePath: string; kind: string };
+  item: { filePath: string; kind: string; name: string };
   libraryRoot: string;
+  onPreview: () => void;
 }) {
   const { t } = useTranslation();
   const kindKey = t(assetKindLabelKey(item.kind));
   const absolutePath = joinLibraryPath(libraryRoot, item.filePath);
+  const previewHint = t("project.asset.previewHint");
   if (item.kind === "image") {
     return (
-      <span className="project-library-thumb">
+      <button
+        type="button"
+        className="project-library-thumb"
+        title={previewHint}
+        aria-label={`${previewHint} · ${item.name}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onPreview();
+        }}
+      >
         <ResourceFileImage path={absolutePath} alt={item.filePath} className="project-library-thumb-img" />
-      </span>
+      </button>
     );
   }
   if (item.kind === "video") {
     return (
-      <span className="project-library-thumb">
+      <button
+        type="button"
+        className="project-library-thumb"
+        title={previewHint}
+        aria-label={`${previewHint} · ${item.name}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onPreview();
+        }}
+      >
         <ResourceVideoPoster path={absolutePath} fallbackLabel={kindKey} />
         <span className="project-library-thumb-play">{Icons.play}</span>
-      </span>
+      </button>
     );
   }
   return (
-    <span className="project-library-thumb is-placeholder">
+    <button
+      type="button"
+      className="project-library-thumb is-placeholder"
+      title={previewHint}
+      aria-label={`${previewHint} · ${item.name}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onPreview();
+      }}
+    >
       {item.kind === "audio" ? Icons.audio : Icons.file}
       <span>{kindKey}</span>
-    </span>
+    </button>
   );
 }
 
@@ -188,6 +221,34 @@ export default function ProjectFilePickerDialog({
   const [importing, setImporting] = useState(false);
   const [importFile, setImportFile] = useState("");
   const [importError, setImportError] = useState("");
+  // 缩略图灯箱预览：点缩略图展开（图片放大/视频音频播放/文本读预览/
+  // 其余元信息卡）。文本加载态与失败态分开，随目标切换重置。
+  const [previewItem, setPreviewItem] = useState<PickedLibraryFile | null>(null);
+  const [previewText, setPreviewText] = useState<ResourceTextPreview | null>(null);
+  const [previewTextFailed, setPreviewTextFailed] = useState(false);
+  const previewFocusRef = useRef<HTMLDivElement>(null);
+  const previewPath = previewItem && libraryRoot ? joinLibraryPath(libraryRoot, previewItem.filePath) : "";
+
+  useEffect(() => {
+    if (previewItem) previewFocusRef.current?.focus();
+  }, [previewItem]);
+
+  useEffect(() => {
+    setPreviewText(null);
+    setPreviewTextFailed(false);
+    if (!previewItem || !isTextPreviewableFile(previewItem.filePath)) return;
+    let cancelled = false;
+    readResourceTextPreview(previewPath)
+      .then((preview) => {
+        if (!cancelled) setPreviewText(preview);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewTextFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewItem, previewPath]);
 
   useEffect(() => {
     let cancelled = false;
@@ -450,7 +511,7 @@ export default function ProjectFilePickerDialog({
                       className={`project-library-card${taken ? "" : " pick"}`}
                       onClick={taken ? undefined : () => onPick(item)}
                     >
-                      <PickerCardThumb item={item} libraryRoot={libraryRoot} />
+                      <PickerCardThumb item={item} libraryRoot={libraryRoot} onPreview={() => setPreviewItem(item)} />
                       <div className="project-library-main">
                         <b>{item.name}</b>
                         <i>{item.filePath}</i>
@@ -497,6 +558,122 @@ export default function ProjectFilePickerDialog({
             </div>
           )}
         </div>
+        {/* 缩略图灯箱：与选择浮层同 portal 挂载，z 压过 .project-dialog——
+            背板点击/Esc/× 关闭，图片 contain、视频音频带控件播放、文本读
+            库内截断预览（库内文件走 read_resource_text_preview 的库根约束
+            天然满足），其余文件给元信息卡 + 系统应用打开。× 锚定在各内容
+            容器右上角（跟随内容尺寸），不再漂到遮罩层远角。 */}
+        {previewItem && (
+          <div
+            ref={previewFocusRef}
+            className="project-picker-preview"
+            role="dialog"
+            aria-modal="true"
+            aria-label={previewItem.name}
+            tabIndex={-1}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setPreviewItem(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setPreviewItem(null);
+              }
+            }}
+          >
+            {previewItem.kind === "image" ? (
+              <div className="project-picker-preview-stage">
+                <ResourceImageOriginal
+                  path={previewPath}
+                  alt={previewItem.name}
+                  className="project-picker-preview-media"
+                />
+                <button
+                  type="button"
+                  className="project-picker-preview-close"
+                  onClick={() => setPreviewItem(null)}
+                  aria-label={t("common.close")}
+                >
+                  {Icons.close}
+                </button>
+              </div>
+            ) : previewItem.kind === "video" || previewItem.kind === "audio" ? (
+              <div className="project-picker-preview-card is-media">
+                <div className="project-picker-preview-head">
+                  <span className="project-picker-preview-name">{previewItem.name}</span>
+                  <span className="project-picker-preview-path">{previewItem.filePath}</span>
+                </div>
+                <ResourceMediaPlayer
+                  kind={previewItem.kind === "video" ? "video" : "audio"}
+                  path={previewPath}
+                />
+                <button
+                  type="button"
+                  className="project-picker-preview-close"
+                  onClick={() => setPreviewItem(null)}
+                  aria-label={t("common.close")}
+                >
+                  {Icons.close}
+                </button>
+              </div>
+            ) : isTextPreviewableFile(previewItem.filePath) ? (
+              <div className="project-picker-preview-card">
+                <div className="project-picker-preview-head">
+                  <span className="project-picker-preview-name">{previewItem.name}</span>
+                  {previewText?.truncated && (
+                    <span className="project-picker-preview-note">{t("resources.previewTruncated")}</span>
+                  )}
+                </div>
+                {previewTextFailed ? (
+                  <div className="project-picker-preview-note is-error" role="alert">
+                    {t("resources.previewReadFailed")}
+                  </div>
+                ) : previewText === null ? (
+                  <div className="project-picker-preview-note">{t("common.loading")}</div>
+                ) : (
+                  <pre className="project-picker-preview-text">{previewText.content}</pre>
+                )}
+                <button
+                  type="button"
+                  className="project-picker-preview-close"
+                  onClick={() => setPreviewItem(null)}
+                  aria-label={t("common.close")}
+                >
+                  {Icons.close}
+                </button>
+              </div>
+            ) : (
+              <div className="project-picker-preview-card is-meta">
+                <button
+                  type="button"
+                  className="project-picker-preview-close"
+                  onClick={() => setPreviewItem(null)}
+                  aria-label={t("common.close")}
+                >
+                  {Icons.close}
+                </button>
+                <span className="project-picker-preview-icon" aria-hidden="true">
+                  {Icons.file}
+                </span>
+                <span className="project-picker-preview-name">{previewItem.name}</span>
+                <span className="project-picker-preview-path" title={previewPath}>
+                  {previewPath}
+                </span>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => {
+                    void openResourceFile(previewPath).catch((e) =>
+                      console.error("系统应用打开失败:", e),
+                    );
+                  }}
+                >
+                  {t("resources.openWithSystemApp")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

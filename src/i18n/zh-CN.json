@@ -563,6 +563,7 @@
       "unlink": "解除挂靠",
       "pickerTitle": "挂靠资源库文件",
       "pickerSearch": "搜索文件名…",
+      "previewHint": "点击预览",
       "pickerSearchInGroup": "在 {{group}} 中搜索…",
       "pickerEmpty": "资源库中还没有可挂靠的文件",
       "pickerEmptyInGroup": "当前分组下没有匹配的文件",
