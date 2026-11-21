@@ -74,7 +74,7 @@ export function buildRecordView(
   const imagePlaceholder = locale?.imagePlaceholder ?? "图片";
   const kind = inferResourceMediaKind(record);
   const fileMediaKind = recordFileMediaKind(record);
-  let displayName = recordDisplayName(record, imagePlaceholder);
+  let displayName = recordDisplayName(record, imagePlaceholder, locale);
   if (options.displayNameTruncateAt !== undefined && displayName.length > options.displayNameTruncateAt) {
     displayName = `${displayName.slice(0, options.displayNameTruncateAt)}…`;
   }
@@ -103,7 +103,7 @@ export function buildRecordView(
     mediaVersion: resourceMediaVersion(record) ?? null,
     displayName,
     title: getResourceTitle(record, kind, locale),
-    summary: getResourceSummary(record, imagePlaceholder),
+    summary: getResourceSummary(record, imagePlaceholder, locale),
 
     apiKey: record.is_api_key
       ? {

@@ -169,8 +169,8 @@ describe("integration regressions", () => {
 
   it("classifies manually saved content through the shared stash path", () => {
     const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
-    // 切到 save_stash_record_inner（wrapper 与 select_stash_files 命令
-    // 相邻，切 wrapper 会被下一个命令属性截断）。
+    // 切到 save_stash_record_inner（wrapper 与相邻命令属性贴着，切
+    // wrapper 会被下一个 #[tauri::command] 截断取不到分流逻辑）。
     const saveStart = clipboardSource.indexOf("pub(crate) fn save_stash_record_inner");
     const saveBlock = clipboardSource.slice(
       saveStart,
@@ -196,7 +196,7 @@ describe("integration regressions", () => {
     expect(componentSource).toContain("if (e.payload.storage_mode != null)");
     // 保留路径按镜像 ref 读当前保存位置刷新列表（mount 期闭包防过期）。
     expect(componentSource).toContain("storageModeRef.current");
-    expect(componentSource).toContain("resourceGroupRef.current");
+    expect(componentSource).toContain("loadStashRecords(storageModeRef.current)");
     // 清空路径依旧重置草稿与编辑态。
     expect(componentSource).toContain("resetDraft();\n        setEditingId(null);");
   });
@@ -240,10 +240,21 @@ describe("integration regressions", () => {
     expect(pageSource).not.toContain("useResourceGroupStore");
     expect(pageSource).not.toContain("<GroupChips");
     expect(componentSource).toContain('category: isResource ? "resources" : "all"');
-    expect(componentSource).toContain("resourceGroup: groupName");
+    // 「已有内容」列表跨全部分组（不再传 resourceGroup 过滤），搜索由
+    // 后端执行；可编辑判定收口 domain（文件承载文本必须纳入）。
+    expect(componentSource).toContain("search: search.trim()");
+    expect(componentSource).not.toContain("resourceGroup:");
+    expect(componentSource).toContain("stashRecordEditable(record)");
     expect(componentSource).toContain("groupName: resourceGroupName");
     expect(componentSource).not.toContain("clipboard-create-storage-toggle");
     expect(componentSource).not.toContain("clipboard-create-resource-group-section");
+    // 编辑回填的名称继承必须经 resetDraft 末参同批写入——单独
+    // setResourceName 会被 resetDraft 内部清空洗掉（历史缺陷）；
+    // 视频占位（第 3 参）独立于文件（第 4 参）。正文经
+    // resolveStashEditSource 还源（.md 引用格式反解回 token，直接按
+    // token 拆会把图片/视频附件误归文件类、保存时重复编码）。
+    expect(componentSource).toContain("resolveStashEditSource(fullContent, attachmentPaths, backingPath ?? undefined)");
+    expect(componentSource).toContain("resetDraft(editSource.content, imageData, videoData, fileData, inheritedName)");
     expect(componentSource).toContain("stashRecords");
   });
 

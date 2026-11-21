@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { getResourcePath, isResourceRecord, resourceTextPreviewPath } from "./records";
+import {
+  getResourcePath,
+  getResourceSummary,
+  isResourceRecord,
+  recordDisplayName,
+  recordTextEditable,
+  replaceStashAttachmentTokens,
+  resourceTextPreviewPath,
+} from "./records";
 
 describe("getResourcePath", () => {
   it("prefers the current path for file and image records while retaining content fallback", () => {
@@ -208,5 +216,122 @@ describe("classifyMultiPastePhrase", () => {
   it("classifies text phrases as text and file phrases (incl. images) as file", () => {
     expect(classifyMultiPastePhrase({ input_type: "text" })).toBe("text");
     expect(classifyMultiPastePhrase({ input_type: "file" })).toBe("file");
+  });
+});
+
+// stashRecordEditable：新建窗口「已有内容」下拉的可编辑判定。回归锚点：
+// 下拉曾按 type==='text'||'link' 过滤，把启动归一为 type='file' 的全部
+// 文本资源滤成恒空——文件承载文本必须纳入，媒体/缺失文件必须排除。
+import { stashRecordEditable } from "./records";
+
+describe("stashRecordEditable", () => {
+  const resourceRecord = (overrides: Partial<Record<string, unknown>>) =>
+    ({
+      type: "file",
+      content: "C:/库/分镜提示词/登录页分镜.md",
+      resource_path: "C:/库/分镜提示词/登录页分镜.md",
+      storage_mode: "resource",
+      ...overrides,
+    }) as never as Parameters<typeof stashRecordEditable>[0];
+
+  it("includes file-backed text resources (normalized type=file, content=path)", () => {
+    expect(stashRecordEditable(resourceRecord({}))).toBe(true);
+    expect(stashRecordEditable(resourceRecord({ resource_kind: "text" }))).toBe(true);
+  });
+
+  it("includes database text/link records", () => {
+    expect(
+      stashRecordEditable(resourceRecord({ type: "text", content: "正文", resource_path: "" })),
+    ).toBe(true);
+    expect(stashRecordEditable(resourceRecord({ type: "link", resource_path: "" }))).toBe(true);
+  });
+
+  it("includes fresh resource text records saved this session (type=text with file)", () => {
+    expect(
+      stashRecordEditable(
+        resourceRecord({ type: "text", content: "正文全文", resource_path: "C:/库/新建.txt" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("excludes media files and non-text plain files", () => {
+    expect(stashRecordEditable(resourceRecord({ resource_kind: "video" }))).toBe(false);
+    expect(stashRecordEditable(resourceRecord({ resource_kind: "image" }))).toBe(false);
+    expect(
+      stashRecordEditable(resourceRecord({ content: "C:/库/素材包.zip", resource_path: "C:/库/素材包.zip" })),
+    ).toBe(false);
+  });
+
+  it("excludes records whose backing file went missing", () => {
+    expect(stashRecordEditable(resourceRecord({ resource_missing: true }))).toBe(false);
+    // 纯 DB 文本不受 missing 标记影响（该标记只属于文件承载记录）。
+    expect(
+      stashRecordEditable(
+        resourceRecord({ type: "text", content: "正文", resource_path: "", resource_missing: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it("excludes database file records (clipboard mode copied files)", () => {
+    expect(
+      stashRecordEditable(
+        resourceRecord({ storage_mode: "database", content: "C:/tmp/报告.pdf", resource_path: "C:/tmp/报告.pdf" }),
+      ),
+    ).toBe(false);
+  });
+});
+
+// 附件 token 占位化（显示面统一替换）：弹窗保存的记录以字面
+// [Image|Video|File #N] 落库、监控图文暂存以 \uFFFC 落库——卡片标题/
+// 紧凑条正文/摘要渲染原文，序列化标记不得外漏。回归锚点：摘要曾只替换
+// \uFFFC 与视频/文件 token，字面 [Image #N] 原样漏出。
+describe("replaceStashAttachmentTokens", () => {
+  it("replaces both placeholder forms for all three token families", () => {
+    expect(replaceStashAttachmentTokens("文\uFFFC案[Video #1]尾[File #2]头[Image #3]", {
+      image: "图片",
+      video: "视频",
+      file: "文件",
+    })).toBe("文[图片]案[视频]尾[文件]头[图片]");
+  });
+
+  it("replaces hand-typed tokens at any number (family-wide, matching video/file treatment)", () => {
+    const plain = "普通正文，提到 [Image #5] 字样";
+    expect(replaceStashAttachmentTokens(plain, { image: "图片", video: "视频", file: "文件" }))
+      .toBe("普通正文，提到 [图片] 字样");
+  });
+});
+
+describe("recordDisplayName token placeholderization", () => {
+  it("placeholderizes stash text content and honours locale words", () => {
+    expect(recordDisplayName(
+      { type: "text", content: "文\uFFFC案[Video #1]尾[File #1][Image #2]" },
+      "图片",
+      { videoPlaceholder: "Video", filePlaceholder: "File" },
+    )).toBe("文[图片]案[Video]尾[File][图片]");
+  });
+
+  it("leaves api-key preview and file names untouched", () => {
+    expect(recordDisplayName(
+      { type: "text", content: "正文", is_api_key: true, key_preview: "sk-…abc" },
+      "图片",
+    )).toBe("sk-…abc");
+    expect(recordDisplayName({ type: "file", content: "C:/tmp/材料.zip" }, "图片")).toBe("材料.zip");
+  });
+});
+
+describe("getResourceSummary token placeholderization", () => {
+  it("covers literal image tokens (dialog-saved records) and locale placeholders", () => {
+    expect(getResourceSummary(
+      { type: "text", content: "文[Image #1]案[Video #1]尾[File #1]末" },
+      "图片",
+      { videoPlaceholder: "Video", filePlaceholder: "File" },
+    )).toBe("文[图片]案[Video]尾[File]末");
+  });
+
+  it("keeps image-token records text-editable-blocked via has_images semantics", () => {
+    // 简单文本框编辑门槛由 has_images（=有附件）承接，纯函数这里只锚定
+    // recordTextEditable 对无附件纯文本放行。
+    expect(recordTextEditable({ type: "text", group_name: "", storage_mode: "database", has_images: false })).toBe(true);
+    expect(recordTextEditable({ type: "text", group_name: "", storage_mode: "database", has_images: true })).toBe(false);
   });
 });

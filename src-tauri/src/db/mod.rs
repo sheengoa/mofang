@@ -978,11 +978,10 @@ fn managed_resource_attachment_path(
     {
         return None;
     }
-    let image_number = file_name
-        .strip_prefix("image-")
-        .and_then(|name| name.strip_suffix(".png"))?;
-    let image_number = image_number.parse::<usize>().ok()?;
-    if image_number == 0 {
+    // 附件文件名不限图片（视频/文件附件按原名复制进同一事务目录）：删除
+    // 语义下任何落在托管附件目录直层的文件都要能定位——历史上只认
+    // image-N.png，视频/文件附件清理恒落空（编辑/回滚后旧事务目录残留）。
+    if file_name.is_empty() {
         return None;
     }
 

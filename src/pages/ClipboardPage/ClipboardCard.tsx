@@ -10,7 +10,8 @@ import { HighlightText } from "../../components/HighlightText";
 import { InlineTextFilePreview } from "../../components/InlinePreview";
 import { CardVisual } from "../../components/CardVisual";
 import { formatRelativeTime } from "../../utils/formatTime";
-import { recordUsageTime } from "../../domain/records";
+import { recordUsageTime, replaceStashAttachmentTokens } from "../../domain/records";
+import { useRecordLocale } from "../../hooks/useRecordLocale";
 import { UsageCountBadge } from "../../components/UsageCountBadge";
 import { CardMoreTrigger, CardSelectionCheckbox } from "../../components/CardShell";
 import { cardActionMenuAnchor } from "../../utils/cardShell";
@@ -60,6 +61,7 @@ function ClipboardCardInner({
   onToggleSelected,
 }: ClipboardCardProps) {
   const { t } = useTranslation();
+  const recordLocale = useRecordLocale();
   const isCountSort = useSettingsStore((s) => s.contentSort === "count");
 
   const apiKey = view.apiKey;
@@ -249,8 +251,15 @@ function ClipboardCardInner({
 
   // 混合形态 V2：文本/链接（含文本文件）紧凑条，媒体卡矮横幅预览。
   const slim = isSlimCardKind(view.kind);
-  // 紧凑条正文直排：内容截 600 字（约 5 行满幅），搜索高亮同源。
-  const slimContent = view.content.length > 600 ? `${view.content.slice(0, 600)}…` : view.content;
+  // 紧凑条正文直排：内容截 600 字（约 5 行满幅），搜索高亮同源。暂存记录
+  // 的正文 token（字面 [Image|Video|File #N] / \uFFFC）先占位化——序列化
+  // 标记是内部契约，不外漏进卡片正文。
+  const slimFullText = replaceStashAttachmentTokens(view.content, {
+    image: recordLocale.imagePlaceholder ?? "图片",
+    video: recordLocale.videoPlaceholder ?? "视频",
+    file: recordLocale.filePlaceholder ?? "文件",
+  });
+  const slimContent = slimFullText.length > 600 ? `${slimFullText.slice(0, 600)}…` : slimFullText;
   // 5 行截断渐隐提示（scrollHeight 超出 clientHeight 才点亮）。
   const [slimContentRef, slimClamped] = useIsClamped();
 

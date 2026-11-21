@@ -26,6 +26,10 @@ export const STASH_IMAGE_PLACEHOLDER = "\uFFFC";
 // 不拖垮排版的唯一途径（数据全在内存，DOM 只画可视区）。
 export const TEXT_DETAIL_CHUNK_CHARS = 100_000;
 
+// 块级高度估算的每行字符数（content-visibility 的 contain-intrinsic-size
+// 配合 CSS 1.9em 行高配对，详情页正文与版本预览分支共用）。
+export const TEXT_DETAIL_CHUNK_CHARS_PER_LINE = 72;
+
 /**
  * 把全文按固定字符数切块（详情页分块虚拟渲染用）。边界向后避开
  * UTF-16 代理对，任何字符都不会被切进两个块；块顺序拼接与原文严格
@@ -74,13 +78,15 @@ function pushText(segments: RadialPreviewSegment[], content: string) {
   if (content) segments.push({ type: "text", content });
 }
 
-/** attachments 拆分约定：图片在前、文件在后，分界 = 正文中的图片占位符
- *  数量（\uFFFC 或按序消费的字面 [Image #N] 计数，与后端同构——正文里
- *  手打的更高编号字面量不会误计）。旧记录全图片，天然兼容。 */
+/** attachments 拆分约定：图片在前、视频居中、文件在后，分界 = 正文中的
+ *  图片占位符数量（\uFFFC 或按序消费的字面 [Image #N] 计数）+ 视频占位
+ *  符数量（按序消费的 [Video #N] 计数——与保存校验同构，正文里用户手打
+ *  的更高编号字面量不会误计）。旧记录（图片+文件两类）无视频 token，
+ *  视频段恒空，天然兼容。 */
 export function splitStashAttachments(
   content: string,
   attachments: string[],
-): { imagePaths: string[]; filePaths: string[] } {
+): { imagePaths: string[]; videoPaths: string[]; filePaths: string[] } {
   const imageCount = content.includes(STASH_IMAGE_PLACEHOLDER)
     ? [...content].filter((character) => character === STASH_IMAGE_PLACEHOLDER).length
     : (() => {
@@ -95,19 +101,34 @@ export function splitStashAttachments(
         }
         return count;
       })();
-  const splitAt = Math.min(imageCount, attachments.length);
+  const videoCount = (() => {
+    let remaining = content;
+    let count = 0;
+    for (;;) {
+      const token = `[Video #${count + 1}]`;
+      const position = remaining.indexOf(token);
+      if (position === -1) break;
+      remaining = remaining.slice(position + token.length);
+      count += 1;
+    }
+    return count;
+  })();
+  const imageSplit = Math.min(imageCount, attachments.length);
+  const videoSplit = Math.min(imageSplit + videoCount, attachments.length);
   return {
-    imagePaths: attachments.slice(0, splitAt),
-    filePaths: attachments.slice(splitAt),
+    imagePaths: attachments.slice(0, imageSplit),
+    videoPaths: attachments.slice(imageSplit, videoSplit),
+    filePaths: attachments.slice(videoSplit),
   };
 }
 
 export function buildRadialPreviewSegments(
   content: string,
   imagePaths: string[],
+  videoPaths: string[] = [],
   filePaths: string[] = [],
 ): RadialPreviewSegment[] {
-  if (imagePaths.length === 0 && filePaths.length === 0) {
+  if (imagePaths.length === 0 && videoPaths.length === 0 && filePaths.length === 0) {
     return [{ type: "text", content }];
   }
 
@@ -115,28 +136,41 @@ export function buildRadialPreviewSegments(
   const imageToken = (index: number) => usesObjectPlaceholders
     ? STASH_IMAGE_PLACEHOLDER
     : `[Image #${index + 1}]`;
+  const videoToken = (index: number) => `[Video #${index + 1}]`;
   const fileToken = (index: number) => `[File #${index + 1}]`;
 
-  // 图片与文件占位符可任意交错：每轮消费剩余正文中先出现的那个；缺
-  // token 的附件容错追加到末尾（预览是只读展示，尽量不丢信息）。
+  // 图片、视频与文件占位符可任意交错：每轮消费剩余正文中先出现的那个；
+  // 缺 token 的附件容错追加到末尾（预览是只读展示，尽量不丢信息）。
   const segments: RadialPreviewSegment[] = [];
   let remaining = content;
   let imageIndex = 0;
+  let videoIndex = 0;
   let fileIndex = 0;
   for (;;) {
     const imageAt = imageIndex < imagePaths.length
       ? remaining.indexOf(imageToken(imageIndex))
       : -1;
+    const videoAt = videoIndex < videoPaths.length
+      ? remaining.indexOf(videoToken(videoIndex))
+      : -1;
     const fileAt = fileIndex < filePaths.length
       ? remaining.indexOf(fileToken(fileIndex))
       : -1;
-    if (imageAt === -1 && fileAt === -1) break;
-    const takeImage = imageAt !== -1 && (fileAt === -1 || imageAt <= fileAt);
+    if (imageAt === -1 && videoAt === -1 && fileAt === -1) break;
+    const takeImage = imageAt !== -1 && (videoAt === -1 || imageAt <= videoAt)
+      && (fileAt === -1 || imageAt <= fileAt);
+    const takeVideo = !takeImage && videoAt !== -1
+      && (fileAt === -1 || videoAt <= fileAt);
     if (takeImage) {
       pushText(segments, remaining.slice(0, imageAt));
       segments.push({ type: "image", path: imagePaths[imageIndex] });
       remaining = remaining.slice(imageAt + imageToken(imageIndex).length);
       imageIndex += 1;
+    } else if (takeVideo) {
+      pushText(segments, remaining.slice(0, videoAt));
+      segments.push({ type: "video", path: videoPaths[videoIndex] });
+      remaining = remaining.slice(videoAt + videoToken(videoIndex).length);
+      videoIndex += 1;
     } else {
       pushText(segments, remaining.slice(0, fileAt));
       const path = filePaths[fileIndex];
@@ -147,6 +181,7 @@ export function buildRadialPreviewSegments(
   }
   pushText(segments, remaining);
   imagePaths.slice(imageIndex).forEach((path) => segments.push({ type: "image", path }));
+  videoPaths.slice(videoIndex).forEach((path) => segments.push({ type: "video", path }));
   filePaths.slice(fileIndex).forEach((path) => {
     segments.push({ type: "file", name: getResourceFileName(path), path });
   });
@@ -156,6 +191,191 @@ export function buildRadialPreviewSegments(
 // 暂存图文记录的图片附件列表（仅截断的 stash 记录需要读取）。
 function getStashImages(id: string): Promise<string[]> {
   return invoke<string[]>("get_stash_record_images", { id });
+}
+
+// ── 文件承载 .md 的图片/附件引用反解析（资源详情页图文混排展示）──
+// 写端格式由 render_resource_markdown（src-tauri/src/clipboard.rs）生成：
+// 图片 `![截图 N](rel)`、文件 `[附件 N](rel)`，路径原样内插无转义；
+// rel 相对 .md 所在目录（`../`×分组深度 + `.copy-creator/attachments/…`）。
+// 宽松匹配 ref 到首个 `)`：路径含空格可用，极端括号命名会截断路径退化为
+// 加载失败，由图片组件的失败兜底承接。
+
+export type ResourceMarkdownSegment =
+  | { kind: "text"; text: string; start: number }
+  | { kind: "image"; path: string; alt: string; start: number; end: number }
+  | { kind: "video"; path: string; index: number; start: number; end: number }
+  | { kind: "file"; path: string; name: string; index: number; start: number; end: number };
+
+const MD_IMAGE_REF_PATTERN = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
+const MD_VIDEO_REF_PATTERN = /\[视频 (\d+)\]\(([^)\n]+)\)/g;
+const MD_FILE_REF_PATTERN = /\[附件 (\d+)\]\(([^)\n]+)\)/g;
+
+/** 相对引用 → 绝对路径：以 baseDir（.md 所在目录）为基，归一反斜杠与
+ *  ./ ../ 段；baseDir 缺省或引用本身是绝对路径时原样（归一反斜杠）返回。 */
+export function resolveRelativeResourceRef(
+  baseDir: string | null | undefined,
+  ref: string,
+): string {
+  const normalized = ref.replace(/\\/g, "/");
+  if (!baseDir) return normalized;
+  if (
+    normalized.startsWith("/")
+    || /^[a-zA-Z]:\//.test(normalized)
+    || /^(https?|data|blob|file):/i.test(normalized)
+  ) {
+    return normalized;
+  }
+  const absolute = baseDir.startsWith("/");
+  const joined = `${baseDir.replace(/\/+$/, "")}/${normalized}`;
+  const parts: string[] = [];
+  for (const part of joined.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      // 逐级回退；根上的 .. 无处可退时丢弃（与常见路径归一语义一致）。
+      if (parts.length > 0) parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return `${absolute ? "/" : ""}${parts.join("/")}`;
+}
+
+/** 把 .md 全文切成 text/image/file 段（详情页图文混排）。text 段携带
+ *  原文偏移 start（标注子系统按全文偏移计算）；全文无任何引用时返回
+ *  空数组——调用方据此回退纯文本渲染路径，零行为变化。 */
+export function parseResourceMarkdownSegments(
+  content: string,
+  markdownPath?: string,
+): ResourceMarkdownSegment[] {
+  interface RefMatch {
+    start: number;
+    end: number;
+    segment: ResourceMarkdownSegment;
+  }
+  const dir = markdownPath
+    ? (() => {
+        const normalized = markdownPath.replace(/\\/g, "/");
+        const index = normalized.lastIndexOf("/");
+        return index > 0 ? normalized.slice(0, index) : undefined;
+      })()
+    : undefined;
+
+  const matches: RefMatch[] = [];
+  for (const match of content.matchAll(MD_IMAGE_REF_PATTERN)) {
+    matches.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      segment: {
+        kind: "image",
+        path: resolveRelativeResourceRef(dir, match[2]),
+        alt: match[1],
+        start: match.index,
+        end: match.index + match[0].length,
+      },
+    });
+  }
+  for (const match of content.matchAll(MD_VIDEO_REF_PATTERN)) {
+    matches.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      segment: {
+        kind: "video",
+        path: resolveRelativeResourceRef(dir, match[2]),
+        // 引用自带的视频序号（写端按视频顺序编号）——展示用编号。
+        index: Number(match[1]),
+        start: match.index,
+        end: match.index + match[0].length,
+      },
+    });
+  }
+  for (const match of content.matchAll(MD_FILE_REF_PATTERN)) {
+    matches.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      segment: {
+        kind: "file",
+        path: resolveRelativeResourceRef(dir, match[2]),
+        name: getResourceFileName(match[2]),
+        // 引用自带的附件序号（写端按附件顺序编号）——胶囊展示用编号，
+        // 原名走 tooltip。
+        index: Number(match[1]),
+        start: match.index,
+        end: match.index + match[0].length,
+      },
+    });
+  }
+  if (matches.length === 0) return [];
+
+  matches.sort((left, right) => left.start - right.start);
+  const segments: ResourceMarkdownSegment[] = [];
+  let cursor = 0;
+  for (const match of matches) {
+    // 交叉容错（畸形嵌套理论上不存在于写端格式）：重叠的丢弃靠后的。
+    if (match.start < cursor) continue;
+    if (match.start > cursor) {
+      segments.push({ kind: "text", text: content.slice(cursor, match.start), start: cursor });
+    }
+    segments.push(match.segment);
+    cursor = match.end;
+  }
+  if (cursor < content.length) {
+    segments.push({ kind: "text", text: content.slice(cursor), start: cursor });
+  }
+  return segments;
+}
+
+/** 编辑回填的附件拆分与正文还源（「已有内容」编辑唯一入口）：
+ *  - 数据库记录正文含 token（字面 [Image|Video|File #N] / \uFFFC）→ 按
+ *    attachments 顺序约定拆分，正文原样；
+ *  - 文件承载 .md 的正文是 render_resource_markdown 的引用格式
+ *    （![截图 N](rel)/[视频 N](rel)/[附件 N](rel)，无 token）→ 把引用
+ *    反解回 token、按引用族拆附件，编辑器往返保存时经 render 链路复原
+ *    同格式。回归锚点：直接按 token 拆会把引用式记录的图片/视频附件
+ *    全部误归文件类，保存时重复编码成 [附件 N]。
+ *  引用族大小：视频/文件取引用最大序号（写端按族顺序编号），图片 =
+ *  附件余量（手删个别引用时仍与附件序对齐）；markdownPath 缺省或无
+ *  附件时恒走 token 分支（零改动）。 */
+export function resolveStashEditSource(
+  content: string,
+  attachments: string[],
+  markdownPath?: string,
+): { content: string; imagePaths: string[]; videoPaths: string[]; filePaths: string[] } {
+  const segments = markdownPath && attachments.length > 0
+    ? parseResourceMarkdownSegments(content, markdownPath)
+    : [];
+  if (!segments.some((segment) => segment.kind !== "text")) {
+    return { content, ...splitStashAttachments(content, attachments) };
+  }
+  let videoCount = 0;
+  let fileCount = 0;
+  for (const segment of segments) {
+    if (segment.kind === "video") videoCount = Math.max(videoCount, segment.index);
+    if (segment.kind === "file") fileCount = Math.max(fileCount, segment.index);
+  }
+  const imageCount = Math.max(0, attachments.length - videoCount - fileCount);
+  const imagePaths = attachments.slice(0, imageCount);
+  const videoPaths = attachments.slice(imageCount, imageCount + videoCount);
+  const filePaths = attachments.slice(imageCount + videoCount);
+
+  // 引用 → token：按段原始偏移回填，文本区段由切片承接。
+  let output = "";
+  let cursor = 0;
+  let imageOrdinal = 0;
+  for (const segment of segments) {
+    if (segment.kind === "text") continue;
+    output += content.slice(cursor, segment.start);
+    if (segment.kind === "image") {
+      imageOrdinal += 1;
+      output += `[Image #${imageOrdinal}]`;
+    } else if (segment.kind === "video") {
+      output += `[Video #${segment.index}]`;
+    } else {
+      output += `[File #${segment.index}]`;
+    }
+    cursor = segment.end;
+  }
+  output += content.slice(cursor);
+  return { content: output, imagePaths, videoPaths, filePaths };
 }
 
 // 截断记录的完整内容（非截断记录直接用 content，无缓存语义）。
@@ -205,6 +425,6 @@ export async function loadRecordPreviewSegments(
     getRecordFullContent(record),
     record.hasImages ? getStashImages(record.id) : Promise.resolve([]),
   ]);
-  const { imagePaths, filePaths } = splitStashAttachments(content, attachments);
-  return buildRadialPreviewSegments(content, imagePaths, filePaths);
+  const { imagePaths, videoPaths, filePaths } = splitStashAttachments(content, attachments);
+  return buildRadialPreviewSegments(content, imagePaths, videoPaths, filePaths);
 }

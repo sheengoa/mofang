@@ -286,6 +286,13 @@ export function ResourceSegments({
           >
             {segment.name}
           </div>
+        ) : segment.type === "video" ? (
+          <ResourceMediaPlayer
+            key={`video-${index}-${segment.path}-${segment.version ?? ""}`}
+            kind="video"
+            path={segment.path}
+            version={segment.version}
+          />
         ) : (
           <ResourceImage
             key={`image-${index}-${segment.path}-${segment.version ?? ""}`}

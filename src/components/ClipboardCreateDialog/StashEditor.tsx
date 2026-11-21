@@ -1,10 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getResourceFileThumbnail, openResourceFile, readStashTextPreview, type ResourceTextPreview } from "../../domain/mediaAssets";
+import { authorizeExternalMedia, getResourceFileThumbnail, openResourceFile, readStashTextPreview, type ResourceTextPreview } from "../../domain/mediaAssets";
 import { getResourceFileName } from "../../domain/fileName";
 import { isTextPreviewableFile } from "../../domain/mediaKind";
 import { findMatchPositions } from "../../utils/findReplace";
 import { Icons } from "../Icons";
+import { ResourceMediaPlayer } from "../../pages/ResourcePage/ResourceMedia";
+import { classifyStashPaths } from "./stashFiles";
 
 export interface StashImage {
   id: string;
@@ -16,6 +18,15 @@ export interface StashImage {
 /** 文件附件（行内 [File #N] 标记）：无位图预览、无 pending 态——路径即
  * 刻可得；name 用于 tooltip 与灯箱标题，保存只取 sourcePath。 */
 export interface StashFile {
+  id: string;
+  name: string;
+  sourcePath: string;
+}
+
+/** 视频附件（行内 [Video #N] 标记）：与文件同构（路径即刻可得、无
+ * pending），但独立成类——标记视觉区分（胶片图标）且点击弹可播放的
+ * 视频预览灯箱；name 用于 tooltip，保存只取 sourcePath。 */
+export interface StashVideo {
   id: string;
   name: string;
   sourcePath: string;
@@ -38,9 +49,12 @@ export interface StashFilePreviewLabels {
 
 export interface StashEditorHandle {
   focus: () => void;
-  /** 外部图片文件路径入编辑器（拖拽/文件选择入口）：占位标记 → 缩略图
-   *  预览，保存时按 sourcePath 原路径直读。 */
-  insertImagePaths: (paths: string[]) => Promise<void>;
+  /** 外部图片文件路径入编辑器（拖拽/粘贴文件入口）：占位标记 → 缩略图
+   *  预览，保存时按 sourcePath 原路径直读。返回是否成功——失败已回滚
+   *  并触发 onImageError。 */
+  insertImagePaths: (paths: string[]) => Promise<boolean>;
+  /** 外部视频路径入编辑器：即插 [Video #N] 标记（无需异步解析）。 */
+  insertVideoPaths: (paths: string[]) => void;
   /** 外部文件路径入编辑器：即插 [File #N] 标记（无需异步解析）。 */
   insertFilePaths: (paths: string[]) => void;
   /** 可见文本中 query 的匹配总数（图片标记截断文本，匹配不跨标记）。 */
@@ -61,18 +75,25 @@ export interface StashEditorHandle {
 interface Props {
   initialContent: string;
   initialImages: StashImage[];
+  initialVideos: StashVideo[];
   initialFiles: StashFile[];
   placeholder: string;
   previewAlt: string;
   closePreviewLabel: string;
   filePreviewLabels: StashFilePreviewLabels;
-  onChange: (content: string, images: StashImage[], files: StashFile[]) => void;
+  onChange: (
+    content: string,
+    images: StashImage[],
+    videos: StashVideo[],
+    files: StashFile[],
+  ) => void;
   onImageError: () => void;
 }
 
 interface EditorSnapshot {
   content: string;
   images: StashImage[];
+  videos: StashVideo[];
   files: StashFile[];
   html: string;
   selection: EditorSelectionSnapshot | null;
@@ -89,6 +110,20 @@ const CARET_ANCHOR = "\u200B";
 const IMAGE_PLACEHOLDER = "\uFFFC";
 const HISTORY_LIMIT = 100;
 
+// 标记胶囊 DOM：<button><span.thumb 缩略位><span.label 编号></button>。
+// 序列化契约不受影响——getEditorContent 在克隆上把整标记 textContent 重写
+// 回 token（缩略图只活在活 DOM）；syncEditor 重编号只改 label span。
+
+const createMarkerThumbImg = (dataUrl: string) => {
+  const img = document.createElement("img");
+  img.src = dataUrl;
+  img.alt = "";
+  img.draggable = false;
+  return img;
+};
+
+// 无真实缩略时（图片 pending、文件类）缩略位空置，CSS mask 图标占位。
+
 const createImageMarker = (image: StashImage, index: number) => {
   const marker = document.createElement("button");
   marker.type = "button";
@@ -96,7 +131,13 @@ const createImageMarker = (image: StashImage, index: number) => {
   marker.contentEditable = "false";
   marker.dataset.imageId = image.id;
   if (image.pending) marker.dataset.pending = "true";
-  marker.textContent = `[Image #${index + 1}]`;
+  const thumb = document.createElement("span");
+  thumb.className = "clipboard-create-marker-thumb";
+  if (!image.pending && image.dataUrl) thumb.append(createMarkerThumbImg(image.dataUrl));
+  const label = document.createElement("span");
+  label.className = "clipboard-create-marker-label";
+  label.textContent = `[Image #${index + 1}]`;
+  marker.append(thumb, label);
   return marker;
 };
 
@@ -107,7 +148,28 @@ const createFileMarker = (file: StashFile, index: number) => {
   marker.contentEditable = "false";
   marker.dataset.fileId = file.id;
   marker.title = file.name;
-  marker.textContent = `[File #${index + 1}]`;
+  const thumb = document.createElement("span");
+  thumb.className = "clipboard-create-marker-thumb";
+  const label = document.createElement("span");
+  label.className = "clipboard-create-marker-label";
+  label.textContent = `[File #${index + 1}]`;
+  marker.append(thumb, label);
+  return marker;
+};
+
+const createVideoMarker = (video: StashVideo, index: number) => {
+  const marker = document.createElement("button");
+  marker.type = "button";
+  marker.className = "clipboard-create-video-marker";
+  marker.contentEditable = "false";
+  marker.dataset.videoId = video.id;
+  marker.title = video.name;
+  const thumb = document.createElement("span");
+  thumb.className = "clipboard-create-marker-thumb";
+  const label = document.createElement("span");
+  label.className = "clipboard-create-marker-label";
+  label.textContent = `[Video #${index + 1}]`;
+  marker.append(thumb, label);
   return marker;
 };
 
@@ -117,6 +179,9 @@ const getEditorContent = (editor: HTMLDivElement) => {
   const clone = editor.cloneNode(true) as HTMLDivElement;
   clone.querySelectorAll<HTMLElement>("[data-image-id]").forEach((marker, index) => {
     marker.textContent = `[Image #${index + 1}]`;
+  });
+  clone.querySelectorAll<HTMLElement>("[data-video-id]").forEach((marker, index) => {
+    marker.textContent = `[Video #${index + 1}]`;
   });
   clone.querySelectorAll<HTMLElement>("[data-file-id]").forEach((marker, index) => {
     marker.textContent = `[File #${index + 1}]`;
@@ -153,8 +218,8 @@ const removeMarker = (marker: HTMLElement) => {
   marker.remove();
 };
 
-// 图片与文件两类标记共用同一套光标锚点/删除/选区机制。
-const MARKER_SELECTOR = "[data-image-id],[data-file-id]";
+// 图片、视频与文件三类标记共用同一套光标锚点/删除/选区机制。
+const MARKER_SELECTOR = "[data-image-id],[data-video-id],[data-file-id]";
 
 const removeOrphanCaretAnchors = (editor: HTMLDivElement) => {
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
@@ -198,7 +263,17 @@ const removeOrphanCaretAnchors = (editor: HTMLDivElement) => {
 
 const readImage = (file: File): Promise<string> => new Promise((resolve, reject) => {
   const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
+  reader.onload = () => {
+    const result = String(reader.result);
+    // 空文件读出 "data:"（或空 base64 段）：剪贴板文件项的字节不可用时
+    // （webview 对资源管理器复制的文件可能合成 0 字节 File）视为失败——
+    // 调用方回退文件路径读取（磁盘上有原件），不放裂图进缩略位。
+    if (!result || result === "data:" || result.endsWith("base64,")) {
+      reject(new Error("clipboard image has no bytes"));
+      return;
+    }
+    resolve(result);
+  };
   reader.onerror = () => reject(reader.error);
   reader.readAsDataURL(file);
 });
@@ -360,6 +435,8 @@ const placeCaretInAnchor = (editor: HTMLDivElement, anchor: Text) => {
 
 const cloneImages = (images: StashImage[]) => images.map((image) => ({ ...image }));
 
+const cloneVideos = (videos: StashVideo[]) => videos.map((video) => ({ ...video }));
+
 const cloneFiles = (files: StashFile[]) => files.map((file) => ({ ...file }));
 
 const imagesEqual = (left: StashImage[], right: StashImage[]) => (
@@ -378,6 +455,15 @@ const filesEqual = (left: StashFile[], right: StashFile[]) => (
     file.id === right[index].id
     && file.name === right[index].name
     && file.sourcePath === right[index].sourcePath
+  ))
+);
+
+const videosEqual = (left: StashVideo[], right: StashVideo[]) => (
+  left.length === right.length
+  && left.every((video, index) => (
+    video.id === right[index].id
+    && video.name === right[index].name
+    && video.sourcePath === right[index].sourcePath
   ))
 );
 
@@ -443,10 +529,12 @@ const createSnapshot = (
   editor: HTMLDivElement,
   content: string,
   images: StashImage[],
+  videos: StashVideo[],
   files: StashFile[],
 ): EditorSnapshot => ({
   content,
   images: cloneImages(images),
+  videos: cloneVideos(videos),
   files: cloneFiles(files),
   html: editor.innerHTML,
   selection: captureEditorSelection(editor),
@@ -484,6 +572,7 @@ const findAdjacentMarker = (range: Range, key: "Backspace" | "Delete") => {
 const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   initialContent,
   initialImages,
+  initialVideos,
   initialFiles,
   placeholder,
   previewAlt,
@@ -496,8 +585,10 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   const previewRef = useRef<HTMLDivElement>(null);
   const initialContentRef = useRef(initialContent);
   const initialImagesRef = useRef(initialImages);
+  const initialVideosRef = useRef(initialVideos);
   const initialFilesRef = useRef(initialFiles);
   const imagesRef = useRef(initialImages);
+  const videosRef = useRef(initialVideos);
   const filesRef = useRef(initialFiles);
   const onChangeRef = useRef(onChange);
   const historyRef = useRef<EditorSnapshot[]>([]);
@@ -507,6 +598,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   const inputBatchTimerRef = useRef<number | null>(null);
   const previewSelectionRef = useRef<EditorSelectionSnapshot | null>(null);
   const [previewImage, setPreviewImage] = useState<StashImage | null>(null);
+  const [previewVideo, setPreviewVideo] = useState<StashVideo | null>(null);
   const [previewFile, setPreviewFile] = useState<StashFile | null>(null);
   const [filePreviewText, setFilePreviewText] = useState<ResourceTextPreview | null>(null);
   const [filePreviewFailed, setFilePreviewFailed] = useState(false);
@@ -521,13 +613,20 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     }
   }, []);
 
-  // 占位正文还原：图片（\uFFFC 或字面 [Image #N]）与文件（字面
-  // [File #N]）两类 token 可任意交错，按「先出现者先消费」重建标记；
-  // 缺 token 的标记容错追加到末尾（与既有图片行为一致）。
-  const renderPersistedContent = useCallback((content: string, images: StashImage[], files: StashFile[]) => {
+  // 占位正文还原：图片（\uFFFC 或字面 [Image #N]）、视频（字面
+  // [Video #N]）与文件（字面 [File #N]）三类 token 可任意交错，按「先
+  // 出现者先消费」重建标记；缺 token 的标记容错追加到末尾（与既有图片
+  // 行为一致）。
+  const renderPersistedContent = useCallback((
+    content: string,
+    images: StashImage[],
+    videos: StashVideo[],
+    files: StashFile[],
+  ) => {
     const editor = editorRef.current;
     if (!editor) return;
     imagesRef.current = cloneImages(images);
+    videosRef.current = cloneVideos(videos);
     filesRef.current = cloneFiles(files);
     editor.replaceChildren();
 
@@ -535,19 +634,27 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const imageToken = (index: number) => usesObjectPlaceholders
       ? IMAGE_PLACEHOLDER
       : `[Image #${index + 1}]`;
+    const videoToken = (index: number) => `[Video #${index + 1}]`;
     const fileToken = (index: number) => `[File #${index + 1}]`;
     let remaining = content;
     let imageIndex = 0;
+    let videoIndex = 0;
     let fileIndex = 0;
     for (;;) {
       const imageAt = imageIndex < imagesRef.current.length
         ? remaining.indexOf(imageToken(imageIndex))
         : -1;
+      const videoAt = videoIndex < videosRef.current.length
+        ? remaining.indexOf(videoToken(videoIndex))
+        : -1;
       const fileAt = fileIndex < filesRef.current.length
         ? remaining.indexOf(fileToken(fileIndex))
         : -1;
-      if (imageAt === -1 && fileAt === -1) break;
-      const takeImage = imageAt !== -1 && (fileAt === -1 || imageAt <= fileAt);
+      if (imageAt === -1 && videoAt === -1 && fileAt === -1) break;
+      const takeImage = imageAt !== -1 && (videoAt === -1 || imageAt <= videoAt)
+        && (fileAt === -1 || imageAt <= fileAt);
+      const takeVideo = !takeImage && videoAt !== -1
+        && (fileAt === -1 || videoAt <= fileAt);
       if (takeImage) {
         editor.append(document.createTextNode(remaining.slice(0, imageAt)));
         editor.append(createCaretAnchor());
@@ -555,6 +662,13 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
         editor.append(createCaretAnchor());
         remaining = remaining.slice(imageAt + imageToken(imageIndex).length);
         imageIndex += 1;
+      } else if (takeVideo) {
+        editor.append(document.createTextNode(remaining.slice(0, videoAt)));
+        editor.append(createCaretAnchor());
+        editor.append(createVideoMarker(videosRef.current[videoIndex], videoIndex));
+        editor.append(createCaretAnchor());
+        remaining = remaining.slice(videoAt + videoToken(videoIndex).length);
+        videoIndex += 1;
       } else {
         editor.append(document.createTextNode(remaining.slice(0, fileAt)));
         editor.append(createCaretAnchor());
@@ -572,6 +686,13 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
         editor.append(createCaretAnchor());
       }
     });
+    videosRef.current.forEach((video, index) => {
+      if (index >= videoIndex) {
+        editor.append(createCaretAnchor());
+        editor.append(createVideoMarker(video, index));
+        editor.append(createCaretAnchor());
+      }
+    });
     filesRef.current.forEach((file, index) => {
       if (index >= fileIndex) {
         editor.append(createCaretAnchor());
@@ -585,22 +706,29 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const editor = editorRef.current;
     if (!editor) return;
     imagesRef.current = cloneImages(snapshot.images);
+    videosRef.current = cloneVideos(snapshot.videos);
     filesRef.current = cloneFiles(snapshot.files);
     editor.innerHTML = snapshot.html;
     editor.focus();
     if (!restoreEditorSelection(editor, snapshot.selection)) placeCaretAtEnd(editor);
   }, []);
 
-  const pushHistorySnapshot = useCallback((content: string, images: StashImage[], files: StashFile[]) => {
+  const pushHistorySnapshot = useCallback((
+    content: string,
+    images: StashImage[],
+    videos: StashVideo[],
+    files: StashFile[],
+  ) => {
     if (suppressHistoryRef.current) return;
     const editor = editorRef.current;
     if (!editor) return;
-    const nextSnapshot = createSnapshot(editor, content, images, files);
+    const nextSnapshot = createSnapshot(editor, content, images, videos, files);
     const currentSnapshot = historyRef.current[historyIndexRef.current];
     if (
       currentSnapshot
       && currentSnapshot.content === nextSnapshot.content
       && imagesEqual(currentSnapshot.images, nextSnapshot.images)
+      && videosEqual(currentSnapshot.videos, nextSnapshot.videos)
       && filesEqual(currentSnapshot.files, nextSnapshot.files)
     ) {
       historyRef.current[historyIndexRef.current] = nextSnapshot;
@@ -616,11 +744,24 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const editor = editorRef.current;
     if (!editor) return;
     const imageMap = new Map(imagesRef.current.map((image) => [image.id, image]));
+    const videoMap = new Map(videosRef.current.map((video) => [video.id, video]));
     const fileMap = new Map(filesRef.current.map((file) => [file.id, file]));
     let imageIndex = 0;
+    let videoIndex = 0;
     let fileIndex = 0;
     const orderedImages: StashImage[] = [];
+    const orderedVideos: StashVideo[] = [];
     const orderedFiles: StashFile[] = [];
+    const renumber = (marker: HTMLElement, token: string) => {
+      // 重编号只改 label span（缩略图元素不重建）；label 缺失退回整标记
+      // textContent（防御旧 DOM/异常态）。
+      const label = marker.querySelector<HTMLElement>(".clipboard-create-marker-label");
+      if (label) {
+        if (label.textContent !== token) label.textContent = token;
+      } else if (marker.textContent !== token) {
+        marker.textContent = token;
+      }
+    };
     editor.querySelectorAll<HTMLElement>(MARKER_SELECTOR).forEach((marker) => {
       if (marker.dataset.imageId !== undefined) {
         const image = imageMap.get(marker.dataset.imageId || "");
@@ -629,9 +770,17 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
           return;
         }
         imageIndex += 1;
-        const token = `[Image #${imageIndex}]`;
-        if (marker.textContent !== token) marker.textContent = token;
+        renumber(marker, `[Image #${imageIndex}]`);
         orderedImages.push(image);
+      } else if (marker.dataset.videoId !== undefined) {
+        const video = videoMap.get(marker.dataset.videoId || "");
+        if (!video) {
+          removeMarker(marker);
+          return;
+        }
+        videoIndex += 1;
+        renumber(marker, `[Video #${videoIndex}]`);
+        orderedVideos.push(video);
       } else {
         const file = fileMap.get(marker.dataset.fileId || "");
         if (!file) {
@@ -639,16 +788,16 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
           return;
         }
         fileIndex += 1;
-        const token = `[File #${fileIndex}]`;
-        if (marker.textContent !== token) marker.textContent = token;
+        renumber(marker, `[File #${fileIndex}]`);
         orderedFiles.push(file);
       }
     });
     imagesRef.current = orderedImages;
+    videosRef.current = orderedVideos;
     filesRef.current = orderedFiles;
     const content = getEditorContent(editor);
-    if (recordHistory) pushHistorySnapshot(content, orderedImages, orderedFiles);
-    onChangeRef.current(content, orderedImages, orderedFiles);
+    if (recordHistory) pushHistorySnapshot(content, orderedImages, orderedVideos, orderedFiles);
+    onChangeRef.current(content, orderedImages, orderedVideos, orderedFiles);
   }, [pushHistorySnapshot]);
 
   const finishInputBatch = useCallback(() => {
@@ -666,13 +815,19 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     if (!editor) return;
     const seededContent = initialContentRef.current;
     const seededImages = initialImagesRef.current;
+    const seededVideos = initialVideosRef.current;
     const seededFiles = initialFilesRef.current;
-    renderPersistedContent(seededContent, seededImages, seededFiles);
+    renderPersistedContent(seededContent, seededImages, seededVideos, seededFiles);
     placeCaretAtEnd(editor);
     const content = getEditorContent(editor);
-    historyRef.current = [createSnapshot(editor, content, imagesRef.current, filesRef.current)];
+    historyRef.current = [createSnapshot(editor, content, imagesRef.current, videosRef.current, filesRef.current)];
     historyIndexRef.current = 0;
-    onChangeRef.current(content, cloneImages(imagesRef.current), cloneFiles(filesRef.current));
+    onChangeRef.current(
+      content,
+      cloneImages(imagesRef.current),
+      cloneVideos(videosRef.current),
+      cloneFiles(filesRef.current),
+    );
   }, [renderPersistedContent]);
 
   const buildEditorMatches = useCallback((query: string, caseSensitive: boolean) => {
@@ -682,8 +837,8 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   }, []);
 
   useEffect(() => {
-    if (previewImage || previewFile) previewRef.current?.focus();
-  }, [previewImage, previewFile]);
+    if (previewImage || previewVideo || previewFile) previewRef.current?.focus();
+  }, [previewImage, previewVideo, previewFile]);
 
   // 文件灯箱的文本预览：文本类文件读后端截断预览（1 MB，UTF-8 边界收尾），
   // 非文本文件不取正文、走元信息卡。目标文件切换即重置，卸载竞态用
@@ -707,6 +862,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
 
   const closePreview = useCallback(() => {
     setPreviewImage(null);
+    setPreviewVideo(null);
     setPreviewFile(null);
     const restoreFocus = () => {
       const editor = editorRef.current;
@@ -785,10 +941,23 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
         pending: false,
       };
     });
+    // 缩略位从 CSS 图标占位换成真实 dataUrl 缩略（胶囊形态）。dataUrl 必
+    // 须取 resolved 的解析结果——pending 态的 image.dataUrl 恒为空串，用
+    // 它做守卫替换永远不会执行（首版死代码缺陷：缩略图从不出现）。解析
+    // 结果为空（后端读不出字节）时保留图标占位，不放裂图。
+    const swapThumb = (container: ParentNode, imageId: string) => {
+      const next = resolved.get(imageId);
+      const dataUrl = next?.dataUrl ?? "";
+      if (!dataUrl || dataUrl.endsWith("base64,")) return;
+      container
+        .querySelector<HTMLElement>(`[data-image-id="${CSS.escape(imageId)}"] .clipboard-create-marker-thumb`)
+        ?.replaceChildren(createMarkerThumbImg(dataUrl));
+    };
     pendingImages.forEach((image) => {
-      editorRef.current
-        ?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(image.id)}"]`)
-        ?.removeAttribute("data-pending");
+      const marker = editorRef.current
+        ?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(image.id)}"]`);
+      marker?.removeAttribute("data-pending");
+      swapThumb(editorRef.current ?? document, image.id);
     });
     syncEditor(false);
     historyRef.current = historyRef.current.map((snapshot) => {
@@ -805,9 +974,10 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       const container = document.createElement("div");
       container.innerHTML = snapshot.html;
       pendingImages.forEach((image) => {
-        container
-          .querySelector<HTMLElement>(`[data-image-id="${CSS.escape(image.id)}"]`)
-          ?.removeAttribute("data-pending");
+        const marker = container
+          .querySelector<HTMLElement>(`[data-image-id="${CSS.escape(image.id)}"]`);
+        marker?.removeAttribute("data-pending");
+        swapThumb(container, image.id);
       });
       return { ...snapshot, images: nextImages, html: container.innerHTML };
     });
@@ -824,70 +994,74 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     syncEditor();
     const editor = editorRef.current;
     if (editor) {
-      historyRef.current = [createSnapshot(editor, getEditorContent(editor), imagesRef.current, filesRef.current)];
+      historyRef.current = [createSnapshot(editor, getEditorContent(editor), imagesRef.current, videosRef.current, filesRef.current)];
       historyIndexRef.current = 0;
     }
   }, [syncEditor]);
 
   // 位图摄取共用体：粘贴位图（dataURL 直读）与外部图片文件（缩略图预览
   // + sourcePath 保存原路径，后端 read_image_source 直读绝对路径）都走
-  // 「pending 占位 → 解析 → 失败回滚」三段。
+  // 「pending 占位 → 解析 → 失败回滚」三段。返回是否成功——失败已回滚
+  // 待位但不弹错，由调用方决定后续（可回退别的通道）与是否提示。
   const ingestImageFiles = useCallback(async (
     imageCount: number,
     resolve: () => Promise<string[]>,
     sourcePaths?: string[],
     savedRange?: Range,
-  ) => {
+  ): Promise<boolean> => {
     const pendingImages = insertPendingImages(Math.max(imageCount, 1), savedRange);
     try {
       resolvePendingImages(pendingImages, await resolve(), sourcePaths);
+      return true;
     } catch (error) {
       removePendingImages(pendingImages);
       console.error("Failed to read pasted image:", error);
-      onImageError();
+      return false;
     }
-  }, [insertPendingImages, onImageError, removePendingImages, resolvePendingImages]);
+  }, [insertPendingImages, removePendingImages, resolvePendingImages]);
 
-  const handlePaste = useCallback(async (event: React.ClipboardEvent<HTMLDivElement>) => {
-    const imageFiles = Array.from(event.clipboardData.items)
-      .filter((item) => item.type.startsWith("image/"))
-      .flatMap((item) => item.getAsFile() ? [item.getAsFile()!] : []);
-    event.preventDefault();
-    finishInputBatch();
-
-    const selection = window.getSelection();
-    const savedRange = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
-    const text = event.clipboardData.getData("text/plain");
-    if (imageFiles.length === 0 && text) {
-      insertNodes([document.createTextNode(text)], savedRange);
-      return;
-    }
-
-    await ingestImageFiles(imageFiles.length, async () => {
-      if (imageFiles.length > 0) {
-        return Promise.all(imageFiles.map(readImage));
-      }
-      const base64 = await invoke<string>("read_clipboard_image_base64");
-      return [`data:image/png;base64,${base64}`];
-    }, undefined, savedRange);
-  }, [finishInputBatch, ingestImageFiles, insertNodes]);
-
-  // 外部图片路径入编辑器（拖拽/文件选择入口）：pending 占位 → 缩略图
+  // 外部图片路径入编辑器（拖拽/粘贴文件入口）：pending 占位 → 缩略图
   // 出预览（get_image_base64 只读应用托管目录，外部路径走资源缩略图），
-  // sourcePath 携带原路径供保存直读。
-  const insertImagePaths = useCallback(async (paths: string[]) => {
-    if (paths.length === 0) return;
-    await ingestImageFiles(paths.length, async () => (
+  // sourcePath 携带原路径供保存直读。savedRange 供粘贴异步等待后按
+  // 粘贴前光标落位（拖拽入口不传，取当前选区）。
+  const insertImagePaths = useCallback(async (paths: string[], savedRange?: Range) => {
+    if (paths.length === 0) return false;
+    const ok = await ingestImageFiles(paths.length, async () => (
       Promise.all(paths.map(async (path) => {
         const base64 = await getResourceFileThumbnail(path, 512);
         return `data:image/png;base64,${base64}`;
       }))
-    ), paths);
-  }, [ingestImageFiles]);
+    ), paths, savedRange);
+    if (!ok) onImageError();
+    return ok;
+  }, [ingestImageFiles, onImageError]);
+
+  // 外部视频路径入编辑器：即插 [Video #N] 标记（路径即刻可得，无 pending
+  // 解析）；tooltip 用文件名，点击标记可播放预览，保存按 sourcePath 引用。
+  // 未保存的原路径多半在管理目录外且没有记录在案，媒体服务白名单会拒绝
+  // ——插标记的同时登记授权（画布拖入同管道），真机点击预览才可达（浏览
+  // 器 mock 经 vite 直出资产无此门槛）。登记先于用户点击发生，与灯箱里
+  // 视频元素取流无竞态；fire-and-forget，失败由播放器失败态承接。
+  const insertVideoPaths = useCallback((paths: string[], savedRange?: Range) => {
+    if (paths.length === 0) return;
+    paths.forEach((path) => { void authorizeExternalMedia(path).catch(() => {}); });
+    const added = paths.map((path) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name: getResourceFileName(path),
+      sourcePath: path,
+    }));
+    videosRef.current = [...videosRef.current, ...added];
+    const nodes = added.flatMap((video) => [
+      createCaretAnchor(),
+      createVideoMarker(video, videosRef.current.indexOf(video)),
+      createCaretAnchor(),
+    ]);
+    insertNodes(nodes, savedRange);
+  }, [insertNodes]);
 
   // 外部文件路径入编辑器：即插 [File #N] 标记（路径即刻可得，无 pending
   // 解析）；tooltip 用文件名，保存按 sourcePath 引用。
-  const insertFilePaths = useCallback((paths: string[]) => {
+  const insertFilePaths = useCallback((paths: string[], savedRange?: Range) => {
     if (paths.length === 0) return;
     const added = paths.map((path) => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -900,14 +1074,89 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       createFileMarker(file, filesRef.current.indexOf(file)),
       createCaretAnchor(),
     ]);
-    insertNodes(nodes);
+    insertNodes(nodes, savedRange);
   }, [insertNodes]);
+
+  const handlePaste = useCallback(async (event: React.ClipboardEvent<HTMLDivElement>) => {
+    const clipboardItems = Array.from(event.clipboardData.items);
+    const imageFiles = clipboardItems
+      .filter((item) => item.type.startsWith("image/"))
+      .flatMap((item) => item.getAsFile() ? [item.getAsFile()!] : []);
+    // 文件条目：资源管理器复制文件时 Chromium 系 webview 以 kind="file"
+    // （type="Files"）呈现，位图项已归上方 imageFiles 排除。
+    const hasFileItems = clipboardItems.some(
+      (item) => item.kind === "file" && !item.type.startsWith("image/"),
+    );
+    event.preventDefault();
+    finishInputBatch();
+
+    const selection = window.getSelection();
+    const savedRange = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
+    const text = event.clipboardData.getData("text/plain");
+
+    // 粘贴文件：读剪贴板文件路径（Windows CF_HDROP / Linux uri-list，与
+    // 剪贴板监控采集同源）后走 classifyStashPaths 公共分流——可解码图片
+    // 汇入图片占位流、视频扩展名走独立的 [Video #N] 标记流，其余插
+    // [File #N] 标记，与拖拽入口完全同逻辑。读不到路径返回 false，由调用
+    // 方退化（preventDefault 已先行，原生粘贴被抑制，光标位置以
+    // savedRange 兜住）。hintNames = webview 事件能看到的粘贴文件名：真实
+    // 后端忽略该参数，dev mock 按名回显路径（浏览器验证时粘贴什么就出
+    // 什么，而非固定样例）。
+    const insertClipboardPaths = async (): Promise<boolean> => {
+      const hintNames = Array.from(event.clipboardData.files).map((file) => file.name);
+      const paths = await invoke<string[]>("read_clipboard_file_paths", { hintNames }).catch(
+        () => [] as string[],
+      );
+      if (paths.length === 0) return false;
+      const { imagePaths, videoPaths, filePaths } = classifyStashPaths(paths);
+      if (imagePaths.length > 0) await insertImagePaths(imagePaths, savedRange);
+      if (videoPaths.length > 0) insertVideoPaths(videoPaths, savedRange);
+      if (filePaths.length > 0) insertFilePaths(filePaths, savedRange);
+      return imagePaths.length > 0 || videoPaths.length > 0 || filePaths.length > 0;
+    };
+
+    if (imageFiles.length > 0) {
+      // 位图直读失败（0 字节合成文件读出 "data:"——webview 对资源管理器
+      // 复制的图片文件的已知怪癖）不弹错：回退文件路径通道，磁盘上有原
+      // 件，缩略图管线直读文件拿真缩略。两路全空才提示读不出图。
+      const resolved = await ingestImageFiles(
+        imageFiles.length,
+        () => Promise.all(imageFiles.map(readImage)),
+        undefined,
+        savedRange,
+      );
+      if (resolved) return;
+      if (await insertClipboardPaths()) return;
+      onImageError();
+      return;
+    }
+    if (hasFileItems) {
+      // 文件优先于文本（剪贴板监控采集同口径：复制文件不放文本，个别来
+      // 源可能两者都给）。路径读不到退化插文本，保持原生粘贴语义。
+      if (await insertClipboardPaths()) return;
+      if (text) insertNodes([document.createTextNode(text)], savedRange);
+      return;
+    }
+    if (text) {
+      insertNodes([document.createTextNode(text)], savedRange);
+      return;
+    }
+    // clipboardData 全空兜底（WebKitGTK 截图/文件不显于事件）：先试文件
+    // 路径（补 Linux 文件粘贴），再落图像 base64 兜底。
+    if (await insertClipboardPaths()) return;
+    const resolved = await ingestImageFiles(0, async () => {
+      const base64 = await invoke<string>("read_clipboard_image_base64");
+      return [`data:image/png;base64,${base64}`];
+    }, undefined, savedRange);
+    if (!resolved) onImageError();
+  }, [finishInputBatch, ingestImageFiles, insertFilePaths, insertImagePaths, insertNodes, insertVideoPaths, onImageError]);
 
   useImperativeHandle(ref, () => ({
     focus: () => {
       if (editorRef.current) placeCaretAtEnd(editorRef.current);
     },
     insertImagePaths,
+    insertVideoPaths,
     insertFilePaths,
     countMatches: (query: string, caseSensitive: boolean) =>
       buildEditorMatches(query, caseSensitive).length,
@@ -942,7 +1191,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       if (matches.length > 0) syncEditor();
       return matches.length;
     },
-  }), [buildEditorMatches, insertFilePaths, insertImagePaths, syncEditor]);
+  }), [buildEditorMatches, insertFilePaths, insertImagePaths, insertVideoPaths, syncEditor]);
 
   // 图片与文件标记都可点开灯箱：按下即快照编辑器选区，关闭灯箱后光标
   // 回到原位。图片缺位图（pending）仍保持文本选区行为，文件标记恒可预览。
@@ -953,6 +1202,10 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     if (marker.dataset.imageId !== undefined) {
       const image = imagesRef.current.find((item) => item.id === marker.dataset.imageId);
       if (!image?.dataUrl) return;
+    }
+    if (marker.dataset.videoId !== undefined) {
+      const video = videosRef.current.find((item) => item.id === marker.dataset.videoId);
+      if (!video?.sourcePath) return;
     }
     const editor = editorRef.current;
     previewSelectionRef.current = editor ? captureEditorSelection(editor) : null;
@@ -970,12 +1223,22 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       const file = filesRef.current.find((item) => item.id === marker.dataset.fileId);
       if (!file) return;
       setPreviewImage(null);
+      setPreviewVideo(null);
       setPreviewFile(file);
+      return;
+    }
+    if (marker.dataset.videoId !== undefined) {
+      const video = videosRef.current.find((item) => item.id === marker.dataset.videoId);
+      if (!video) return;
+      setPreviewImage(null);
+      setPreviewFile(null);
+      setPreviewVideo(video);
       return;
     }
     const image = imagesRef.current.find((item) => item.id === marker.dataset.imageId);
     if (!image?.dataUrl) return;
     setPreviewFile(null);
+    setPreviewVideo(null);
     setPreviewImage(image);
   }, [finishInputBatch]);
 
@@ -993,7 +1256,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       suppressHistoryRef.current = true;
       historyIndexRef.current = nextIndex;
       restoreSnapshot(snapshot);
-      onChangeRef.current(snapshot.content, cloneImages(snapshot.images), cloneFiles(snapshot.files));
+      onChangeRef.current(snapshot.content, cloneImages(snapshot.images), cloneVideos(snapshot.videos), cloneFiles(snapshot.files));
       suppressHistoryRef.current = false;
       return;
     }
@@ -1039,7 +1302,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     if (inputBatchRef.current || suppressHistoryRef.current) return;
     const editor = editorRef.current;
     if (!editor) return;
-    pushHistorySnapshot(getEditorContent(editor), imagesRef.current, filesRef.current);
+    pushHistorySnapshot(getEditorContent(editor), imagesRef.current, videosRef.current, filesRef.current);
     inputBatchRef.current = true;
   }, [pushHistorySnapshot]);
 
@@ -1103,6 +1366,44 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
             alt={previewAlt}
             onClick={(event) => event.stopPropagation()}
           />
+        </div>
+      ) : previewVideo ? (
+        <div
+          ref={previewRef}
+          className="image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewVideo.name}
+          tabIndex={-1}
+          onClick={closePreview}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              closePreview();
+            }
+          }}
+        >
+          <button
+            type="button"
+            className="image-lightbox-close"
+            onClick={(event) => {
+              event.stopPropagation();
+              closePreview();
+            }}
+            aria-label={closePreviewLabel}
+          >
+            ×
+          </button>
+          <div
+            className="clipboard-create-video-preview"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="clipboard-create-video-preview-name">{previewVideo.name}</div>
+            <ResourceMediaPlayer
+              kind="video"
+              path={previewVideo.sourcePath}
+            />
+          </div>
         </div>
       ) : previewFile ? (
         <div

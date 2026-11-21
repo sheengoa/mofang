@@ -11,16 +11,15 @@ import { useDetailScrollThumb } from "./useDetailScrollThumb";
 import { ImageLightbox } from "../../components/ImageLightbox";
 import FindReplaceBar from "../../components/FindReplaceBar";
 import { useResourceFindReplace } from "./useResourceFindReplace";
-import { splitTextChunks } from "../../domain/preview";
+import { splitTextChunks, TEXT_DETAIL_CHUNK_CHARS_PER_LINE } from "../../domain/preview";
 import { useDetailContentSource } from "./useDetailContentSource";
-import { type AnnotationKind } from "../../domain/annotations";
 import { useResourceAnnotations } from "./useResourceAnnotations";
 import { buildResourceGroupCrumbs, formatResourceBitrate, formatResourceDuration, formatResourceFileSize } from "./resourceUtils";
 import { textVersionSourceKey } from "../../domain/textVersions";
 import { useResourceVersionHistory } from "./useResourceVersionHistory";
 import { useResourceDetailNoteRename } from "./useResourceDetailNoteRename";
 import { DetailInfoPanel } from "./DetailInfoPanel";
-import { ANN_ICONS } from "./annotationIcons";
+import { ResourceFileTextBody } from "./ResourceFileTextBody";
 import { useResourceDetailContentEdit } from "./useResourceDetailContentEdit";
 import { type ResourceMediaKind } from "../../domain/mediaKind";
 import { getResourceFileName, isResourceTitleRenameable, splitResourceFileName } from "../../domain/fileName";
@@ -57,19 +56,8 @@ interface ResourceDetailPageProps {
 
 /* 自绘滚动进度条 thumb 在滚动视口上下的留白（px） */
 
-/* content-visibility 跳渲染时的高度估算：每行约 72 个全半角混合字符，
-   行高由 CSS 1.9em 承担。硬编码大估算值会在小文本上严重失真
-   （曾用 30000px，5KB 文本滚动行程被撑成 13 倍），必须按块字符数算。 */
-const CHUNK_CHARS_PER_LINE = 72;
-
-/* ── 文本标注工具条：高亮色板与图标（纯图标 + data-tip 悬停说明） ── */
-const ANN_HL_KINDS: { kind: AnnotationKind; tipKey: string; swatchClass: string }[] = [
-  { kind: "hl-y", tipKey: "resources.annHlY", swatchClass: "tb-swatch-y" },
-  { kind: "hl-g", tipKey: "resources.annHlG", swatchClass: "tb-swatch-g" },
-  { kind: "hl-b", tipKey: "resources.annHlB", swatchClass: "tb-swatch-b" },
-  { kind: "hl-o", tipKey: "resources.annHlO", swatchClass: "tb-swatch-o" },
-  { kind: "hl-p", tipKey: "resources.annHlP", swatchClass: "tb-swatch-p" },
-];
+/* content-visibility 跳渲染的高度估算按块字符数计算（TEXT_DETAIL_CHUNK_
+   CHARS_PER_LINE，domain 统一出口；硬编码大估算值会在小文本上严重失真）。 */
 
 export default function ResourceDetailPage({
   record,
@@ -265,12 +253,6 @@ export default function ResourceDetailPage({
   // 是前缀副本，保存会以副本覆盖整个文件、丢掉未展示的部分。
   const textDetailTruncated = textContent?.truncated === true;
   const contentReady = externalTextPath ? textDetailReady : detailReady;
-  // 正文分块（domain 切分，配合 CSS content-visibility 只排版可视块）。
-  const textChunks = useMemo(
-    () => (textContent ? splitTextChunks(textContent.content) : []),
-    [textContent],
-  );
-
   // ── 文本标注：加载与锚文本校验 ──
   // 仅完整全文态启用（截断回退态内容不完整，标注定位无意义）；编辑态
   // 与版本预览态暂离（预览的是历史快照，偏移对当前文件无意义），退出后
@@ -279,14 +261,14 @@ export default function ResourceDetailPage({
     Boolean(externalTextPath) && !textDetailTruncated && !contentEditing && !previewEntry
     && !hideResourceOps;
   // 标注子系统：划选换算/工具条/标注列表/toast 收口于 useResourceAnnotations；
-  // 激活态、记录、取材全文、文本分块与 stage 容器经参数注入。
+  // 激活态、记录、取材全文与 stage 容器经参数注入（块内标注分段随正文
+  // 渲染收口在 ResourceFileTextBody）。
   const {
     annotations,
     annSelection,
     setAnnSelection,
     annFeedback,
     toolbarRef,
-    annotatedChunks,
     handleStageMouseUp,
     applyAnnotation,
     clearAnnotationsInRange,
@@ -300,7 +282,6 @@ export default function ResourceDetailPage({
     recordNote: record.resource_note,
     textContent,
     contentEditing,
-    textChunks,
     stageRef,
   });
 
@@ -765,7 +746,7 @@ export default function ResourceDetailPage({
                       key={index}
                       className="resource-detail-text-chunk"
                       style={{
-                        containIntrinsicSize: `auto calc(${Math.ceil(chunk.length / CHUNK_CHARS_PER_LINE)} * 1.9em)`,
+                        containIntrinsicSize: `auto calc(${Math.ceil(chunk.length / TEXT_DETAIL_CHUNK_CHARS_PER_LINE)} * 1.9em)`,
                       }}
                     >
                       {chunk}
@@ -813,117 +794,25 @@ export default function ResourceDetailPage({
                 }}
               />
             ) : externalTextPath ? (
-              <div className="resource-detail-text-body">
-                {textDetailTruncated && (
-                  <div className="resource-detail-truncated-hint" role="note">
-                    <span>{t("resources.textTruncatedHint")}</span>
-                    {openExternalFailed && (
-                      <span className="resource-text-external-failed" role="alert">
-                        {t("resources.openInSystemAppFailed")}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="resource-secondary-button resource-text-external-open"
-                      onClick={handleOpenExternal}
-                    >
-                      {t("resources.openInSystemApp")}
-                    </button>
-                  </div>
-                )}
-                <div className="resource-detail-text-chunks">
-                  {annotatedChunks.map((chunk, index) => (
-                    <pre
-                      key={index}
-                      className="resource-detail-text-chunk"
-                      data-chunk-start={chunk.start}
-                      style={{
-                        containIntrinsicSize: `auto calc(${Math.ceil(chunk.chars / CHUNK_CHARS_PER_LINE)} * 1.9em)`,
-                      }}
-                    >
-                      {chunk.segments.map((segment, segIndex) =>
-                        segment.kinds.length ? (
-                          <span
-                            key={segIndex}
-                            className={`ann ${segment.kinds.join(" ")}`}
-                            data-ann={segment.annId}
-                          >
-                            {segment.text}
-                          </span>
-                        ) : (
-                          segment.text
-                        ),
-                      )}
-                    </pre>
-                  ))}
-                </div>
-                {annSelection && !contentEditing && (
-                  <div
-                    ref={toolbarRef}
-                    className="annotation-toolbar"
-                    role="toolbar"
-                    aria-label={t("resources.annToolbarLabel")}
-                  >
-                    {ANN_HL_KINDS.map((entry) => (
-                      <button
-                        key={entry.kind}
-                        type="button"
-                        className="tb-btn"
-                        data-tip={t(entry.tipKey)}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => applyAnnotation(entry.kind)}
-                      >
-                        <span className={`tb-swatch ${entry.swatchClass}`} />
-                      </button>
-                    ))}
-                    <span className="tb-divider" />
-                    <button
-                      type="button"
-                      className="tb-btn"
-                      data-tip={t("resources.annBold")}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => applyAnnotation("bold")}
-                    >
-                      {ANN_ICONS.bold}
-                    </button>
-                    <button
-                      type="button"
-                      className="tb-btn"
-                      data-tip={t("resources.annUnderline")}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => applyAnnotation("underline")}
-                    >
-                      {ANN_ICONS.underline}
-                    </button>
-                    <span className="tb-divider" />
-                    <button
-                      type="button"
-                      className="tb-btn"
-                      data-tip={t("resources.annCopy")}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={copySelectedText}
-                    >
-                      {ANN_ICONS.copy}
-                    </button>
-                    {annotations.some(
-                      (a) => a.start < annSelection.end && a.start + a.length > annSelection.start,
-                    ) && (
-                      <button
-                        type="button"
-                        className="tb-btn danger"
-                        data-tip={t("resources.annClear")}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={clearAnnotationsInRange}
-                      >
-                        {ANN_ICONS.eraser}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {annFeedback && (
-                  <div className="annotation-toast" role="status">{annFeedback}</div>
-                )}
-              </div>
+              <ResourceFileTextBody
+                content={textContent?.content ?? ""}
+                markdownPath={externalTextPath}
+                truncated={textDetailTruncated}
+                openExternalFailed={openExternalFailed}
+                onOpenExternal={handleOpenExternal}
+                contentEditing={contentEditing}
+                annotations={annotations}
+                annSelection={annSelection}
+                toolbarRef={toolbarRef}
+                annFeedback={annFeedback}
+                applyAnnotation={applyAnnotation}
+                clearAnnotationsInRange={clearAnnotationsInRange}
+                copySelectedText={copySelectedText}
+                onImageZoom={(src) => setLightboxSrc(src)}
+                lightboxSrc={lightboxSrc}
+                onLightboxClose={() => setLightboxSrc(null)}
+                imageAlt={title}
+              />
             ) : (
               <ResourceSegments segments={segments || []} />
             )}

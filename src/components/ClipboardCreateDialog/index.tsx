@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 // 粘贴创建对话框窗口专属样式：随动态 import 的 root 分包。
 import "../../styles/clipboard.css";
 import { invoke } from "@tauri-apps/api/core";
-import { getResourceFileName } from "../../domain/fileName";
+import { getResourceFileName, splitResourceFileName } from "../../domain/fileName";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -12,17 +12,23 @@ import { useWindowMaximized } from "../../hooks/useWindowMaximized";
 import { resolveDoubleEnterSave } from "../../utils/doubleEnterShortcut";
 import FindReplaceBar from "../../components/FindReplaceBar";
 import { GroupTwistButton } from "../GroupTwistButton";
-import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
 import i18n from "../../i18n";
-import StashEditor, { type StashEditorHandle, type StashFile, type StashImage } from "./StashEditor";
+import StashEditor, { type StashEditorHandle, type StashFile, type StashImage, type StashVideo } from "./StashEditor";
 import { classifyStashPaths } from "./stashFiles";
-import { splitStashAttachments } from "../../domain/preview";
+import { resolveStashEditSource } from "../../domain/preview";
 import { WindowResizeHandles } from "../WindowResizeHandles";
 import { usePersistWindowSize } from "../../hooks/usePersistWindowSize";
 import type { ClipboardStorageMode, ResourceFolder } from "../../types";
-import { isResourceRecord } from "../../domain/records";
 import { flattenResourceFoldersVisible } from "../../domain/groups";
 import { parseResourceSaveError } from "../../utils/resourceSaveError";
+import {
+  getResourceTitle,
+  isResourceRecord,
+  resourceGroupLeafLabel,
+  resourceTextPreviewPath,
+  stashRecordEditable,
+} from "../../domain/records";
+import { readResourceTextDetail, readResourceTextPreview } from "../../domain/mediaAssets";
 import {
   applyThemeAttribute,
   onSystemThemeChange,
@@ -43,12 +49,19 @@ interface StashRecord {
   resource_group?: string | null;
   /** 完整分组相对路径（resource_group 只含顶层分组名）。 */
   resource_folder?: string | null;
+  /** 文件承载记录的媒体细分（text=文本文件资源，可编辑）。 */
+  resource_kind?: "text" | "image" | "video" | "audio" | "file";
+  /** 库内文件缺失标记：缺失文件无从读正文，不进可编辑列表。 */
+  resource_missing?: boolean;
 }
 
 export default function ClipboardCreateDialog() {
   const { t } = useTranslation();
   const [content, setContent] = useState("");
   const [images, setImages] = useState<StashImage[]>([]);
+  // 视频附件镜像（编辑器 [Video #N] 标记的同步态）：独立于文件的第三类
+  // ——视频标记视觉区分（胶片图标）且点击可播放预览，保存按视频类落库。
+  const [videos, setVideos] = useState<StashVideo[]>([]);
   // 文件附件镜像（编辑器 [File #N] 标记的同步态）：保存时按当前保存
   // 位置落库——剪藏板引用原路径追加进 attachments，资源复制进附件目录。
   // 图片走编辑器占位流（与粘贴图片同语义），不进此列表。
@@ -67,18 +80,20 @@ export default function ClipboardCreateDialog() {
   const [collapsedGroupPaths, setCollapsedGroupPaths] = useState<string[]>([]);
   const [loadingRecords, setLoadingRecords] = useState(true);
   const [loadingRecordId, setLoadingRecordId] = useState<string | null>(null);
+  // 「已有内容」搜索（资源模式）：输入即时回显，防抖后按关键字重拉列表。
+  const [recordSearch, setRecordSearch] = useState("");
+  const recordSearchRef = useRef("");
+  const recordSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editorRef = useRef<StashEditorHandle>(null);
   const resourceNameInputRef = useRef<HTMLInputElement>(null);
   const lastEnterAtRef = useRef(0);
-  // 保存位置/分组的镜像 ref：裸唤起（无上下文）保留草稿路径在 mount 期
-  // 注册的监听闭包里读当前值，不随 setStorageMode 等重挂监听。
+  // 保存位置的镜像 ref：裸唤起（无上下文）保留草稿路径在 mount 期注册
+  // 的监听闭包里读当前值，不随 setStorageMode 等重挂监听。
   const storageModeRef = useRef(storageMode);
-  const resourceGroupRef = useRef(resourceGroupName);
   useEffect(() => { storageModeRef.current = storageMode; }, [storageMode]);
-  useEffect(() => { resourceGroupRef.current = resourceGroupName; }, [resourceGroupName]);
   // ── 查找替换（Ctrl+F）──
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -92,34 +107,33 @@ export default function ClipboardCreateDialog() {
     height: 420,
   });
 
-  const resetDraft = useCallback((nextContent = "", nextImages: StashImage[] = [], nextFiles: StashFile[] = []) => {
+  // 资源名称作为末参随草稿一并复位：编辑回填时与正文/附件同批写入，
+  // 避免单独 setResourceName 被本函数内部的清空覆盖（历史缺陷：名称
+  // 预填先写后洗，编辑既有资源时名称框恒空）。
+  const resetDraft = useCallback((
+    nextContent = "",
+    nextImages: StashImage[] = [],
+    nextVideos: StashVideo[] = [],
+    nextFiles: StashFile[] = [],
+    nextResourceName = "",
+  ) => {
     setContent(nextContent);
     setImages(nextImages);
+    setVideos(nextVideos);
     setFiles(nextFiles);
-    setResourceName("");
+    setResourceName(nextResourceName);
     setEditorVersion((version) => version + 1);
     lastEnterAtRef.current = 0;
   }, []);
 
-  // 文件入口统一分流：图片交编辑器占位流，其余插入 [File #N] 标记。
+  // 文件入口统一分流（拖拽/粘贴均汇于此）：图片交编辑器占位流，其余
+  // 插入 [File #N] 标记。
   const addStashPaths = useCallback((paths: string[]) => {
-    const { imagePaths, filePaths } = classifyStashPaths(paths);
+    const { imagePaths, videoPaths, filePaths } = classifyStashPaths(paths);
     if (imagePaths.length > 0) void editorRef.current?.insertImagePaths(imagePaths);
+    if (videoPaths.length > 0) editorRef.current?.insertVideoPaths(videoPaths);
     if (filePaths.length > 0) editorRef.current?.insertFilePaths(filePaths);
   }, []);
-
-  // 「添加文件」：原生多选对话框。取消静默（ResourceTraceDialog 同款
-  // /cancel/i 判定）；其余错误原样可见——后端文案已是可行动的中文。
-  const handlePickFiles = useCallback(async () => {
-    try {
-      const paths = await invokeNativeDialog<string[]>("select_stash_files");
-      if (paths.length > 0) addStashPaths(paths);
-    } catch (e) {
-      if (/cancel/i.test(String(e))) return;
-      console.error("Failed to pick stash files:", e);
-      setError(typeof e === "string" && e.trim() ? e : i18n.t("resources.pickFileError"));
-    }
-  }, [addStashPaths]);
 
   // 主窗口 dragDropEnabled 默认开启，HTML5 drop 被拦截：文件路径只能经
   // Tauri drag-drop 事件获取（PhraseDialog 同款）。整个窗口都是投放区。
@@ -151,24 +165,28 @@ export default function ClipboardCreateDialog() {
     };
   }, [addStashPaths]);
 
-  // 剪贴板入口列出普通剪贴板记录（临时标记已废弃并迁移），资源入口列出资源记录。
+  // 「已有内容」列表：资源模式=全库可编辑文本资源（跨全部分组，搜索由
+  // 后端执行——正文/路径/备注/文件内容子串匹配），剪切板模式=普通剪贴
+  // 板记录。可编辑判定收口 domain/records.stashRecordEditable（文件承载
+  // 文本启动归一为 type='file'，按 type 过滤会把它们全部滤掉——回归
+  // 锚点见该函数注释）。分组选择器只负责保存目标，不再联动过滤列表。
   const loadStashRecords = useCallback(async (
     mode: ClipboardStorageMode,
     showLoading = false,
-    groupName = "",
+    search = "",
   ) => {
     if (showLoading) setLoadingRecords(true);
     try {
       const isResource = mode === "resource";
       const records = await invoke<StashRecord[]>("list_clipboard_records", {
-        limit: 120,
+        limit: 500,
         offset: 0,
         category: isResource ? "resources" : "all",
-        ...(isResource ? { resourceGroup: groupName } : {}),
+        ...(isResource && search.trim() ? { search: search.trim() } : {}),
       });
       setStashRecords(records.filter((record) =>
         (isResource ? isResourceRecord(record) : !isResourceRecord(record))
-        && (record.type === "text" || record.type === "link")
+        && stashRecordEditable(record)
       ));
     } catch (e) {
       console.error("Failed to load stash records:", e);
@@ -177,6 +195,17 @@ export default function ClipboardCreateDialog() {
       setLoadingRecords(false);
     }
   }, []);
+
+  // 资源模式搜索输入：即时回显，防抖后按关键字重拉（关键词拼进闭包，
+  // 连续输入只发最后一次）。
+  const handleRecordSearch = useCallback((value: string) => {
+    setRecordSearch(value);
+    recordSearchRef.current = value;
+    if (recordSearchTimerRef.current) clearTimeout(recordSearchTimerRef.current);
+    recordSearchTimerRef.current = setTimeout(() => {
+      loadStashRecords(storageModeRef.current, false, value);
+    }, 250);
+  }, [loadStashRecords]);
 
   // 目标分组列表（后端首个节点为未分组），失败时保底仅剩「未分组」可选。
   const loadResourceGroups = useCallback(async () => {
@@ -266,15 +295,12 @@ export default function ClipboardCreateDialog() {
         resetDraft();
         setEditingId(null);
         setStorageMode(mode);
+        // 上下文唤起只预设保存目标分组（列表恒为全库，见 loadStashRecords）。
         setResourceGroupName(mode === "resource" ? e.payload.group_name || "" : "");
-        loadStashRecords(mode, false, mode === "resource" ? e.payload.group_name || "" : "");
+        loadStashRecords(mode);
       } else {
         // 保留草稿：「已有内容」列表按当前保存位置刷新（镜像 ref 读当前态）。
-        loadStashRecords(
-          storageModeRef.current,
-          false,
-          storageModeRef.current === "resource" ? resourceGroupRef.current : "",
-        );
+        loadStashRecords(storageModeRef.current);
       }
       void loadResourceGroups();
       setTimeout(() => editorRef.current?.focus(), 50);
@@ -334,6 +360,7 @@ export default function ClipboardCreateDialog() {
         id: editingId,
         content: trimmed,
         images: images.map((image) => image.sourcePath || image.dataUrl),
+        videos: videos.map((video) => video.sourcePath),
         files: files.map((file) => file.sourcePath),
         storageMode,
         ...(storageMode === "resource"
@@ -371,7 +398,7 @@ export default function ClipboardCreateDialog() {
     } finally {
       setSaving(false);
     }
-  }, [content, editingId, files, images, resourceGroupName, resourceName, saving, storageMode, hideWindow, focusResourceNameInput, loadResourceGroups, resetDraft, t]);
+  }, [content, editingId, files, images, videos, resourceGroupName, resourceName, saving, storageMode, hideWindow, focusResourceNameInput, loadResourceGroups, resetDraft, t]);
 
   const handleSelectRecord = useCallback(async (record: StashRecord) => {
     if (loadingRecordId) return;
@@ -380,19 +407,40 @@ export default function ClipboardCreateDialog() {
     setLoadingRecordId(record.id);
     setError(null);
     try {
+      // 文件承载文本资源的正文在文件里（DB content 只是路径镜像）：经
+      // 资源文本读取通道取全文——64MB 内整读，失败回退 1MB 截断预览
+      // （与资源详情页同款降级链）；截断即中止编辑，防止用户保存时把
+      // 截断正文覆盖回完整文件。纯 DB 文本走既有记录内容通道。
+      const backingPath = resourceTextPreviewPath(record);
       const [fullContent, attachmentPaths] = await Promise.all([
-        record.content_truncated || record.has_images
-          ? invoke<string>("get_clipboard_record_content", { id: record.id })
-          : Promise.resolve(record.content),
+        backingPath
+          ? readResourceTextDetail(backingPath)
+            .catch(() => readResourceTextPreview(backingPath))
+            .then((preview) => {
+              if (preview.truncated) throw new Error("text file too large to edit");
+              return preview.content;
+            })
+          : record.content_truncated || record.has_images
+            ? invoke<string>("get_clipboard_record_content", { id: record.id })
+            : Promise.resolve(record.content),
         invoke<string[]>("get_stash_record_images", { id: record.id }),
       ]);
-      // attachments 约定：图片在前、文件在后，按正文图片占位数拆分。
-      const { imagePaths, filePaths } = splitStashAttachments(fullContent, attachmentPaths);
+      // attachments 约定：图片在前、视频居中、文件在后，按正文图片/视频
+      // 占位数拆分。文件承载 .md 的正文是引用格式（无 token）：先反解回
+      // token 并按引用族拆附件——直接按 token 拆会把图片/视频附件全部误
+      // 归文件类，保存时重复编码（详情页图文混排引入的冲突）。
+      const editSource = resolveStashEditSource(fullContent, attachmentPaths, backingPath ?? undefined);
+      const { imagePaths, videoPaths, filePaths } = editSource;
       const imageData = await Promise.all(imagePaths.map(async (path, index) => ({
         id: `${record.id}-${index}`,
         dataUrl: `data:image/png;base64,${await invoke<string>("get_image_base64", { path })}`,
         sourcePath: path,
       })));
+      const videoData: StashVideo[] = videoPaths.map((path, index) => ({
+        id: `${record.id}-video-${index}`,
+        name: getResourceFileName(path),
+        sourcePath: path,
+      }));
       const fileData: StashFile[] = filePaths.map((path, index) => ({
         id: `${record.id}-file-${index}`,
         name: getResourceFileName(path),
@@ -406,31 +454,35 @@ export default function ClipboardCreateDialog() {
           ? record.resource_folder || record.resource_group || ""
           : "",
       );
-      // 预填自定义名称（自动命名的文件带 copy-creator-{id} 前缀，不回填
-      // 技术名，留空保存即维持自动命名）。
-      setResourceName(
+      // 预填自定义名称主干（自动命名的文件带 copy-creator-{id} 前缀，不
+      // 回填技术名——留空保存=后端保持原名不换文件）。名称经 resetDraft
+      // 第 4 参与草稿同批写入：单独 set 会被 resetDraft 内部的清空覆盖
+      // （历史缺陷：预填先写后洗，编辑既有资源时名称框恒空）。
+      const inheritedName =
         record.storage_mode === "resource"
-          && record.resource_path
-          && !record.resource_path.includes(`copy-creator-${record.id}`)
-          ? getResourceFileName(record.resource_path)
-          : "",
-      );
-      resetDraft(fullContent, imageData, fileData);
+        && record.resource_path
+        && !record.resource_path.includes(`copy-creator-${record.id}`)
+          ? splitResourceFileName(getResourceFileName(record.resource_path)).stem
+          : "";
+      resetDraft(editSource.content, imageData, videoData, fileData, inheritedName);
       setTimeout(() => editorRef.current?.focus(), 0);
     } catch (e) {
       console.error("Failed to load clipboard record content:", e);
-      setError(t("resources.loadContentError"));
+      setError(
+        e instanceof Error && e.message === "text file too large to edit"
+          ? t("resources.tooLargeToEdit")
+          : t("resources.loadContentError"),
+      );
     } finally {
       setLoadingRecordId(null);
     }
   }, [loadingRecordId, resetDraft, t]);
 
-  // 切换目标分组后同步刷新「已有内容」列表，保持列表与所选分组一致。
+  // 选择目标分组：只改保存目标（「已有内容」列表恒为全库，无需联动）。
   const handleGroupSelect = useCallback((path: string) => {
     setResourceGroupName(path);
     setGroupMenuOpen(false);
-    loadStashRecords("resource", false, path);
-  }, [loadStashRecords]);
+  }, []);
 
   const handleExitEdit = useCallback(() => {
     setEditingId(null);
@@ -439,7 +491,8 @@ export default function ClipboardCreateDialog() {
     setTimeout(() => editorRef.current?.focus(), 0);
   }, [resetDraft]);
 
-  // 切换保存位置：保留已输入内容，退出编辑态并按新模式刷新“已有”列表。
+  // 切换保存位置：保留已输入内容，退出编辑态并按新模式刷新“已有”列表
+  // （搜索框随模式切换清空——它只在资源模式展示）。
   const handleDestChange = useCallback((mode: ClipboardStorageMode) => {
     if (mode === storageMode) return;
     setStorageMode(mode);
@@ -447,8 +500,11 @@ export default function ClipboardCreateDialog() {
     setDropdownOpen(false);
     setGroupMenuOpen(false);
     setError(null);
-    loadStashRecords(mode, false, mode === "resource" ? resourceGroupName : "");
-  }, [loadStashRecords, resourceGroupName, storageMode]);
+    if (recordSearchTimerRef.current) clearTimeout(recordSearchTimerRef.current);
+    setRecordSearch("");
+    recordSearchRef.current = "";
+    loadStashRecords(mode);
+  }, [loadStashRecords, storageMode]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     // Ctrl+F 开/关查找替换（编辑窗口即编辑态，始终可用）。
@@ -613,6 +669,7 @@ export default function ClipboardCreateDialog() {
           ref={editorRef}
           initialContent={content}
           initialImages={images}
+          initialVideos={videos}
           initialFiles={files}
           placeholder={isResource ? t("resources.createPlaceholder") : t("resources.createPlaceholderClipboard")}
           previewAlt={t("resources.imagePreview")}
@@ -624,9 +681,10 @@ export default function ClipboardCreateDialog() {
             readError: t("resources.previewReadFailed"),
             loading: t("common.loading"),
           }}
-          onChange={(nextContent, nextImages, nextFiles) => {
+          onChange={(nextContent, nextImages, nextVideos, nextFiles) => {
             setContent(nextContent);
             setImages(nextImages);
+            setVideos(nextVideos);
             setFiles(nextFiles);
           }}
           onImageError={() => setError(t("resources.readImageError"))}
@@ -653,20 +711,6 @@ export default function ClipboardCreateDialog() {
               {t("resources.destinationResource")}
             </button>
           </div>
-          <button
-            type="button"
-            className="clipboard-create-add-file"
-            onClick={handlePickFiles}
-            title={t("resources.addFile")}
-            aria-label={t("resources.addFile")}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
-            </svg>
-            <span className="clipboard-create-add-file-label">{t("resources.addFile")}</span>
-          </button>
           {isResource && (
             <div className={`clipboard-create-stash-picker clipboard-create-group-picker${groupMenuOpen ? " open" : ""}`}>
               <button
@@ -730,8 +774,15 @@ export default function ClipboardCreateDialog() {
             <button
               type="button"
               className="clipboard-create-chip-trigger"
-              onClick={() => setDropdownOpen((open) => !open)}
-              disabled={loadingRecords || stashRecords.length === 0 || loadingRecordId !== null}
+              onClick={() => {
+                setDropdownOpen((open) => {
+                  // 展开即重拉：保存/外部改动后列表可能过期（此前只 toggle
+                  // 不刷新，编辑入口拿到的常是挂载期快照）。
+                  if (!open) loadStashRecords(storageModeRef.current, false, recordSearchRef.current);
+                  return !open;
+                });
+              }}
+              disabled={loadingRecords || loadingRecordId !== null}
               aria-expanded={dropdownOpen}
               aria-haspopup="listbox"
             >
@@ -744,7 +795,9 @@ export default function ClipboardCreateDialog() {
               )}
               <span className={`clipboard-create-chip-content${selectedStashRecord ? "" : " placeholder"}${editingId ? " editing" : ""}`}>
                 {selectedStashRecord
-                  ? selectedStashRecord.content
+                  ? selectedStashRecord.type === "file"
+                    ? getResourceTitle(selectedStashRecord)
+                    : selectedStashRecord.content
                   : loadingRecords
                     ? t("common.loading")
                     : stashRecords.length === 0
@@ -771,23 +824,54 @@ export default function ClipboardCreateDialog() {
                 </svg>
               </button>
             )}
-            {dropdownOpen && stashRecords.length > 0 && (
+            {dropdownOpen && (
               <div className="clipboard-create-stash-menu" role="listbox">
-                {stashRecords.map((record) => (
-                  <button
-                    key={record.id}
-                    type="button"
-                    className={`clipboard-create-stash-option${editingId === record.id ? " selected" : ""}`}
-                    onClick={() => handleSelectRecord(record)}
-                    disabled={loadingRecordId !== null}
-                    role="option"
-                    aria-selected={editingId === record.id}
-                    title={record.content}
-                  >
-                    <span className="clipboard-create-stash-option-content">{record.content}</span>
-                    {editingId === record.id && <span className="clipboard-create-stash-check">✓</span>}
-                  </button>
-                ))}
+                {isResource && (
+                  <input
+                    type="text"
+                    className="clipboard-create-stash-search"
+                    value={recordSearch}
+                    placeholder={t("resources.existingSearch")}
+                    onChange={(event) => handleRecordSearch(event.target.value)}
+                    autoFocus
+                  />
+                )}
+                {stashRecords.length === 0 ? (
+                  <div className="clipboard-create-stash-empty">
+                    {isResource
+                      ? recordSearch.trim()
+                        ? t("resources.noSearchMatch")
+                        : t("resources.noExisting")
+                      : t("resources.noExistingClipboard")}
+                  </div>
+                ) : (
+                  stashRecords.map((record) => {
+                    const optionTitle = record.type === "file"
+                      ? getResourceTitle(record)
+                      : record.content;
+                    const groupLeaf = resourceGroupLeafLabel(record.resource_folder ?? record.resource_group);
+                    return (
+                      <button
+                        key={record.id}
+                        type="button"
+                        className={`clipboard-create-stash-option${editingId === record.id ? " selected" : ""}`}
+                        onClick={() => handleSelectRecord(record)}
+                        disabled={loadingRecordId !== null}
+                        role="option"
+                        aria-selected={editingId === record.id}
+                        title={record.resource_folder
+                          ? `${record.resource_folder} · ${optionTitle}`
+                          : optionTitle}
+                      >
+                        <span className="clipboard-create-stash-option-content">{optionTitle}</span>
+                        {groupLeaf && (
+                          <span className="clipboard-create-stash-option-sub">{groupLeaf}</span>
+                        )}
+                        {editingId === record.id && <span className="clipboard-create-stash-check">✓</span>}
+                      </button>
+                    );
+                  })
+                )}
               </div>
             )}
           </div>

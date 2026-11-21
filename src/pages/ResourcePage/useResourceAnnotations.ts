@@ -5,13 +5,11 @@
 // 标注激活态（annotationsActive）、记录 id、取材全文（textContent）、
 // 编辑态、文本分块与 stage 容器经 params 注入。
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RefObject } from "react";
 import {
   addResourceAnnotation,
-  annotationsForChunk,
-  buildAnnotatedSegments,
   clearResourceAnnotations,
   fetchResourceAnnotations,
   removeResourceAnnotation,
@@ -28,7 +26,6 @@ export function useResourceAnnotations({
   recordNote,
   textContent,
   contentEditing,
-  textChunks,
   stageRef,
 }: {
   annotationsActive: boolean;
@@ -36,7 +33,6 @@ export function useResourceAnnotations({
   recordNote: string | null | undefined;
   textContent: ResourceTextPreview | null;
   contentEditing: boolean;
-  textChunks: string[];
   stageRef: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useTranslation();
@@ -87,24 +83,8 @@ export function useResourceAnnotations({
     }
   }, []);
 
-  // 每块的全局起点 + 字符数（供高度估算）+ 块内标注分段（标注偏移先经
-  // domain 裁剪平移到块内）。
-  const annotatedChunks = useMemo(() => {
-    const result: { start: number; chars: number; segments: ReturnType<typeof buildAnnotatedSegments> }[] = [];
-    let offset = 0;
-    for (const chunk of textChunks) {
-      result.push({
-        start: offset,
-        chars: chunk.length,
-        segments: buildAnnotatedSegments(
-          chunk,
-          annotationsForChunk(annotations, offset, chunk.length),
-        ),
-      });
-      offset += chunk.length;
-    }
-    return result;
-  }, [textChunks, annotations]);
+  // 块内标注分段（原 annotatedChunks 逻辑随正文渲染移入
+  // ResourceFileTextBody——混排态按段原始偏移计算，纯文本态按全文分块）。
 
   const hideAnnToolbar = useCallback(() => {
     setAnnSelection(null);
@@ -251,7 +231,6 @@ export function useResourceAnnotations({
     setAnnSelection,
     annFeedback,
     toolbarRef,
-    annotatedChunks,
     handleStageMouseUp,
     hideAnnToolbar,
     applyAnnotation,

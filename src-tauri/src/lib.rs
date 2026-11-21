@@ -545,9 +545,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             db::list_clipboard_records,
             clipboard::save_stash_record,
-            clipboard::select_stash_files,
             clipboard::get_stash_record_images,
             clipboard::read_clipboard_image_base64,
+            clipboard::read_clipboard_file_paths,
             db::get_clipboard_record_content,
             db::update_clipboard_record_content,
             db::delete_clipboard_records,

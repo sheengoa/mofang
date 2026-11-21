@@ -94,16 +94,22 @@ describe("splitStashAttachments", () => {
     expect(splitStashAttachments(
       "正文[Image #1]提到[Image #5]字样",
       ["a.png", "b.png", "c.pdf"],
-    )).toEqual({ imagePaths: ["a.png"], filePaths: ["b.png", "c.pdf"] });
+    )).toEqual({ imagePaths: ["a.png"], videoPaths: [], filePaths: ["b.png", "c.pdf"] });
 
     expect(splitStashAttachments(
       `图${STASH_IMAGE_PLACEHOLDER}附件[File #1]`,
       ["a.png", "c.pdf"],
-    )).toEqual({ imagePaths: ["a.png"], filePaths: ["c.pdf"] });
+    )).toEqual({ imagePaths: ["a.png"], videoPaths: [], filePaths: ["c.pdf"] });
 
     // 旧记录全图片：拆分恒为全部图片、无文件。
     expect(splitStashAttachments("图[Image #1]", ["a.png"]))
-      .toEqual({ imagePaths: ["a.png"], filePaths: [] });
+      .toEqual({ imagePaths: ["a.png"], videoPaths: [], filePaths: [] });
+
+    // 视频边界 = 图片占位数 + [Video #N] 按序计数：图片 → 视频 → 文件。
+    expect(splitStashAttachments(
+      "文[Image #1]案[Video #1]尾[File #1]",
+      ["a.png", "clip.mp4", "材料.zip"],
+    )).toEqual({ imagePaths: ["a.png"], videoPaths: ["clip.mp4"], filePaths: ["材料.zip"] });
   });
 });
 
@@ -112,6 +118,7 @@ describe("buildRadialPreviewSegments with file attachments", () => {
     expect(buildRadialPreviewSegments(
       `前[File #1]中${STASH_IMAGE_PLACEHOLDER}又[File #2]后`,
       ["first.png"],
+      [],
       ["a.pdf", "b.zip"],
     )).toEqual([
       { type: "text", content: "前" },
@@ -128,11 +135,180 @@ describe("buildRadialPreviewSegments with file attachments", () => {
     expect(buildRadialPreviewSegments(
       "纯文字",
       ["a.png"],
+      [],
       ["b.pdf"],
     )).toEqual([
       { type: "text", content: "纯文字" },
       { type: "image", path: "a.png" },
       { type: "file", name: "b.pdf", path: "b.pdf" },
     ]);
+
+    // 视频段：独立 video 变体（详情页/径向面板渲染为播放器）。
+    expect(buildRadialPreviewSegments(
+      "片头[Video #1]片尾",
+      [],
+      ["clip.mp4"],
+      [],
+    )).toEqual([
+      { type: "text", content: "片头" },
+      { type: "video", path: "clip.mp4" },
+      { type: "text", content: "片尾" },
+    ]);
+
+    // 缺 Video token 的视频附件容错尾追（预览不丢信息）。
+    expect(buildRadialPreviewSegments(
+      "无标记",
+      [],
+      ["clip.mp4"],
+      [],
+    )).toEqual([
+      { type: "text", content: "无标记" },
+      { type: "video", path: "clip.mp4" },
+    ]);
+  });
+});
+
+// parseResourceMarkdownSegments：文件承载 .md 的图片/附件引用反解析。
+// 回归锚点：详情页曾把 markdown 图片引用当纯文本渲染，图片全部不可见。
+import { parseResourceMarkdownSegments, resolveRelativeResourceRef, resolveStashEditSource } from "./preview";
+
+describe("resolveRelativeResourceRef", () => {
+  it("resolves ./ and ../ segments against the markdown directory", () => {
+    expect(resolveRelativeResourceRef("C:/库", ".copy-creator/attachments/tx/image-1.png")).toBe(
+      "C:/库/.copy-creator/attachments/tx/image-1.png",
+    );
+    expect(resolveRelativeResourceRef("C:/库/分镜提示词", "../.copy-creator/attachments/tx/a.png")).toBe(
+      "C:/库/.copy-creator/attachments/tx/a.png",
+    );
+    expect(resolveRelativeResourceRef("C:/库/分镜提示词", "./notes/a.png")).toBe(
+      "C:/库/分镜提示词/notes/a.png",
+    );
+  });
+
+  it("normalizes backslashes and keeps absolute refs untouched", () => {
+    expect(resolveRelativeResourceRef("C:/库", ".copy-creator\\attachments\\a.png")).toBe(
+      "C:/库/.copy-creator/attachments/a.png",
+    );
+    expect(resolveRelativeResourceRef("C:/库", "C:/其他目录/a.png")).toBe("C:/其他目录/a.png");
+    expect(resolveRelativeResourceRef(undefined, ".copy-creator/a.png")).toBe(".copy-creator/a.png");
+  });
+
+  it("keeps leading slash for absolute base directories", () => {
+    expect(resolveRelativeResourceRef("/lib/分组", "../.copy-creator/a.png")).toBe(
+      "/lib/.copy-creator/a.png",
+    );
+  });
+});
+
+describe("parseResourceMarkdownSegments", () => {
+  it("splits interleaved image, file and text segments with original offsets", () => {
+    const content = "开场![截图 1](.copy-creator/attachments/tx/image-1.png)中段[附件 1](.copy-creator/attachments/tx/材料.zip)结尾";
+    const imageStart = content.indexOf("![截图 1]");
+    const fileStart = content.indexOf("[附件 1]");
+    expect(parseResourceMarkdownSegments(content, "C:/库/两条.md")).toEqual([
+      { kind: "text", text: "开场", start: 0 },
+      {
+        kind: "image",
+        path: "C:/库/.copy-creator/attachments/tx/image-1.png",
+        alt: "截图 1",
+        start: imageStart,
+        end: imageStart + "![截图 1](.copy-creator/attachments/tx/image-1.png)".length,
+      },
+      { kind: "text", text: "中段", start: content.indexOf("中段") },
+      {
+        kind: "file",
+        path: "C:/库/.copy-creator/attachments/tx/材料.zip",
+        name: "材料.zip",
+        index: 1,
+        start: fileStart,
+        end: fileStart + "[附件 1](.copy-creator/attachments/tx/材料.zip)".length,
+      },
+      { kind: "text", text: "结尾", start: content.indexOf("结尾") },
+    ]);
+  });
+
+  it("matches the writer format with group-depth relative prefixes", () => {
+    const content = "![截图 2](../.copy-creator/attachments/item/image-2.png)";
+    expect(parseResourceMarkdownSegments(content, "C:/库/分镜提示词/两条.md")).toEqual([
+      {
+        kind: "image",
+        path: "C:/库/.copy-creator/attachments/item/image-2.png",
+        alt: "截图 2",
+        start: 0,
+        end: content.length,
+      },
+    ]);
+  });
+
+  it("returns empty for content without references (legacy passthrough)", () => {
+    expect(parseResourceMarkdownSegments("纯文本正文", "C:/库/a.md")).toEqual([]);
+    expect(parseResourceMarkdownSegments("正文 ![不是引用](  \n", "C:/库/a.md")).toEqual([]);
+  });
+
+  it("keeps text offsets stable across multiple references", () => {
+    const content = "A![截图 1](.a.png)B![截图 2](.b.png)C";
+    const segments = parseResourceMarkdownSegments(content, "C:/库/a.md");
+    expect(segments.map((segment) => segment.kind)).toEqual([
+      "text", "image", "text", "image", "text",
+    ]);
+    const texts = segments.filter((segment) => segment.kind === "text");
+    expect(texts.map((segment) => (segment.kind === "text" ? segment.start : -1))).toEqual([
+      0, content.indexOf("B"), content.indexOf("C"),
+    ]);
+  });
+});
+
+// resolveStashEditSource：编辑回填唯一入口。回归锚点：文件承载 .md 的
+// 正文是引用格式（无 token），直接按 token 拆会把图片/视频附件全部误归
+// 文件类，保存时重复编码成 [附件 N]。
+describe("resolveStashEditSource", () => {
+  it("token 路径：数据库记录按 attachments 顺序约定拆分，正文原样", () => {
+    expect(resolveStashEditSource(
+      "文[Image #1]案[Video #1]尾[File #1]",
+      ["a.png", "clip.mp4", "材料.zip"],
+    )).toEqual({
+      content: "文[Image #1]案[Video #1]尾[File #1]",
+      imagePaths: ["a.png"],
+      videoPaths: ["clip.mp4"],
+      filePaths: ["材料.zip"],
+    });
+  });
+
+  it("引用路径：.md 引用反解回 token，附件按引用族拆分", () => {
+    const content = "开场![截图 1](.copy-creator/attachments/tx/image-1.png)中段[视频 1](.copy-creator/attachments/tx/成片.mp4)后段[附件 1](.copy-creator/attachments/tx/材料.zip)结尾";
+    const attachments = [
+      "C:/库/.copy-creator/attachments/tx/image-1.png",
+      "C:/库/.copy-creator/attachments/tx/成片.mp4",
+      "C:/库/.copy-creator/attachments/tx/材料.zip",
+    ];
+    expect(resolveStashEditSource(content, attachments, "C:/库/两条.md")).toEqual({
+      content: "开场[Image #1]中段[Video #1]后段[File #1]结尾",
+      imagePaths: [attachments[0]],
+      videoPaths: [attachments[1]],
+      filePaths: [attachments[2]],
+    });
+  });
+
+  it("无附件：正文零改动（手打引用的纯文本记录不被误转）", () => {
+    const handTyped = "教程正文 ![截图 1](x.png) 保持原样";
+    expect(resolveStashEditSource(handTyped, [])).toEqual({
+      content: handTyped,
+      imagePaths: [],
+      videoPaths: [],
+      filePaths: [],
+    });
+  });
+
+  it("图片族 = 附件余量：引用被手删时仍与附件序对齐（缺 token 尾追容错）", () => {
+    // 视频引用序号到 2 → 视频族 2 个；图片引用全部缺失 → 图片族吃余量，
+    // 编辑器端按「缺 token 尾追」重建标记。
+    const content = "[视频 1](.a/clip-1.mp4)中间[视频 2](.a/clip-2.mp4)尾[附件 1](.a/材料.zip)";
+    const attachments = ["i1.png", "i2.png", "i3.png", "c1.mp4", "c2.mp4", "z.zip"];
+    expect(resolveStashEditSource(content, attachments, "C:/库/两条.md")).toEqual({
+      content: "[Video #1]中间[Video #2]尾[File #1]",
+      imagePaths: ["i1.png", "i2.png", "i3.png"],
+      videoPaths: ["c1.mp4", "c2.mp4"],
+      filePaths: ["z.zip"],
+    });
   });
 });

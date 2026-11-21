@@ -2,6 +2,7 @@
 // dev/tauriMock.ts 零改动拆分（2026-11-14，守卫规则 27 行数上限），数据与
 // 事件通道见 ./db，媒体合成与 AI 生成模拟见 ./media。
 
+import { VIDEO_EXTENSIONS } from "../../domain/mediaKind";
 import { clone, libraryRoot, MOCK_NOT_HANDLED, ts } from "./db";
 
 // ── 分组树（浏览器内存账本）：保存面板「面板内新建分组」链路的创建
@@ -77,8 +78,78 @@ interface MockRecord {
   resource_path?: string;
   resource_kind?: string;
   resource_group?: string | null;
+  resource_folder?: string | null;
 }
 const stashSavedRecords: MockRecord[] = [];
+// mock 文本文件正文账本：read_resource_text_detail/preview 按路径末段取
+// 正文（与真实后端「正文在文件里」同构），资源搜索的文件正文匹配、
+// save_stash_record 保存/编辑回写也走这里——编辑保存后重开下拉再选中
+// 即见新正文，模拟真实库内文件被覆盖。
+const mockTextFileBodies = new Map<string, string>([
+  [
+    "登录页分镜.md",
+    // 带图片/附件引用的落盘形态（写端 render_resource_markdown 同款格式）：
+    // 详情页图文混排渲染回归用（浏览器无 media server，图片走失败兜底占位）。
+    "登录页分镜提示词：\n开场：地铁站台晨光逆光剪影，手持跟拍。![截图 1](.copy-creator/attachments/tx/image-1.png)\n中段：产品特写与人物视线交互，浅景深。[附件 1](.copy-creator/attachments/tx/参考材料.zip)\n收尾：logo 定帧 + 关注引导。",
+  ],
+  ["第一集剧本.txt", "第一集剧本：\n第一场：地铁站——小雨在末班车驶离后奔下台阶。\n第二场：天台——回声渐弱，只剩风。"],
+  ["copy-creator-fresh.txt", "产品文案初稿：三秒钩子直击痛点，第二段给反差证据，尾帧引导关注。"],
+]);
+
+const mockTextFileBody = (path: string): string => {
+  if (!path) return "";
+  const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
+  return mockTextFileBodies.get(name) ?? "";
+};
+
+// http(s) 静态字节 → base64（mock 库根即 vite 静态目录）。取不到回兜底
+// 资产 mock-image.png 字节——缩略图与编辑回填原图都总有画面可看。
+function fetchStaticBytesAsBase64(url: string): Promise<string> {
+  const fetchBase64 = (target: string) =>
+    fetch(target)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(String(res.status)))))
+      .then((buffer) => {
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary);
+      });
+  return fetchBase64(url).catch(() => fetchBase64(`${libraryRoot}/mock-image.png`));
+}
+// 新建窗口「已有内容」可编辑链路的静态资源文本记录：模块级可变数组，
+// save_stash_record 编辑分支按 id 直接回写（浏览器验证编辑保存后重选
+// 可见新正文；普通静态载荷每次重建无法承载更新）。
+const stashPromptRecords: MockRecord[] = [
+  {
+    id: "rec-prompt-md-1",
+    type: "file",
+    content: `${libraryRoot}/分镜提示词/登录页分镜.md`,
+    source_app: "mock",
+    created_at: ts(),
+    storage_mode: "resource",
+    // 附件与 md 引用一一对应（图片在前文件在后）：编辑回填走引用反解
+    // 分支（resolveStashEditSource）的浏览器验证靶子。
+    attachments: [
+      `${libraryRoot}/.copy-creator/attachments/tx/image-1.png`,
+      `${libraryRoot}/.copy-creator/attachments/tx/参考材料.zip`,
+    ],
+    resource_path: `${libraryRoot}/分镜提示词/登录页分镜.md`,
+    resource_kind: "text",
+    resource_group: "分镜提示词",
+    resource_folder: "分镜提示词",
+  },
+  {
+    id: "rec-prompt-fresh-1",
+    type: "text",
+    content: "产品文案初稿：三秒钩子直击痛点，第二段给反差证据，尾帧引导关注。",
+    source_app: "mock",
+    created_at: ts(),
+    storage_mode: "resource",
+    resource_path: `${libraryRoot}/copy-creator-fresh.txt`,
+    resource_group: null,
+    resource_folder: null,
+  },
+];
 
 export function handleClipboardCommands(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
@@ -241,16 +312,27 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
         },
       ];
       const group = typeof args?.resourceGroup === "string" ? args.resourceGroup : null;
-      // 关键词过滤与后端同语义（文件名/路径子串，大小写不敏感）——浮层的
-      // 「分组内搜索空态 → 在全部文件中搜索」兜底依赖它才可验证。
+      // category 分流与后端同语义：resources=仅资源记录，其余=仅非资源
+      // （此前 mock 恒回全量混合载荷，靠前端二次过滤兜底）。
+      const category = typeof args?.category === "string" ? args.category : "all";
+      // 关键词过滤与后端同语义（正文/路径/备注/文件正文子串，大小写不
+      // 敏感）——新建窗口下拉搜索与浮层的「分组内搜索空态 → 在全部文件
+      // 中搜索」兜底都依赖它。文件正文经 mockTextFileBodies 模拟。
       const query = typeof args?.search === "string" ? args.search.trim().toLowerCase() : "";
-      const patched = [...stashSavedRecords, ...mockRecords].map((record) =>
+      const patched = [...stashSavedRecords, ...stashPromptRecords, ...mockRecords].map((record) =>
         clipboardContentPatches.has(String(record.id))
           ? { ...record, content: clipboardContentPatches.get(String(record.id))! }
           : record,
       );
       return patched
-        .filter((record) => !query || (record.resource_path ?? record.content).toLowerCase().includes(query))
+        .filter((record) => category === "resources"
+          ? record.storage_mode === "resource"
+          : record.storage_mode !== "resource")
+        .filter((record) => {
+          if (!query) return true;
+          return [record.content, record.resource_path ?? "", mockTextFileBody(record.resource_path ?? record.content)]
+            .some((field) => field.toLowerCase().includes(query));
+        })
         .filter((record) => {
           if (group === null) return true;
           // database 记录无库内路径，分组过滤只作用于资源记录。
@@ -275,24 +357,33 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 生效；非 http 路径或取不到回空串，走「无预览」占位回退，与后端
       // 解不动格式的语义一致。视频封面帧不在此列：load_resource_video_
       // poster 会被包成 image/jpeg，字节错配必裂图，现场抽帧已可用。
+      // 粘贴提示路径（mock-assets/<粘贴文件名>）不指向真实文件：404 兜
+      // 底回 mock-image.png 字节，粘贴图片的标记缩略有真画面。
       const thumbPath = String(args?.path ?? "");
       if (!/^https?:/i.test(thumbPath)) return "";
-      return fetch(thumbPath)
-        .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(String(res.status)))))
-        .then((buffer) => {
-          const bytes = new Uint8Array(buffer);
-          let binary = "";
-          for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-          return btoa(binary);
-        })
-        .catch(() => "");
+      return fetchStaticBytesAsBase64(thumbPath);
+    }
+    case "get_image_base64": {
+      // 编辑回填图片记录的原图读取（真实后端：直读管理目录内图片字节转
+      // base64）。与缩略图 mock 同机制，404 兜底 mock-image.png——回填
+      // 的图片标记缩略不再裂图。
+      const imagePath = String(args?.path ?? "");
+      if (!/^https?:/i.test(imagePath)) return "";
+      return fetchStaticBytesAsBase64(imagePath);
     }
     case "load_resource_video_poster":
       return "";
     case "read_resource_text_preview":
     case "read_resource_text_detail":
-    case "read_text_file_content":
-      return { content: "第一场：地铁站\n小雨在末班车驶离后奔下台阶，身后传来金属撞击的回响……", truncated: false };
+    case "read_text_file_content": {
+      // 按路径末段取正文账本（未收录路径回退通用样例）——文件承载文本
+      // 资源选中编辑的正文回填与保存后重读都依赖它。
+      const body = mockTextFileBody(String(args?.path ?? ""));
+      return {
+        content: body || "第一场：地铁站\n小雨在末班车驶离后奔下台阶，身后传来金属撞击的回响……",
+        truncated: false,
+      };
+    }
     case "open_resource_file":
     case "reveal_resource_file":
     case "open_external_url":
@@ -434,34 +525,100 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
     case "import_resource_file":
       return { file_path: "scripts/第一集剧本.txt", kind: "text", name: "第一集剧本.txt" };
 
-    // ── 新建窗口：多选文件与保存（文字 + 文件各自成条）──
-    case "select_stash_files":
-      // 浏览器无原生对话框：固定样例路径让托盘/保存链路可验证（真实
-      // 后端弹 pick_files 多选，取消报 "cancelled"）。
-      return [
-        `${libraryRoot}/mock-assets/产品需求说明.pdf`,
-        `${libraryRoot}/mock-assets/素材包.zip`,
-      ];
+    // ── 视频预览授权（编辑器未保存视频走媒体服务白名单）：浏览器无媒体
+    // 服务（资产经 vite 直出），授权登记即无操作。
+    case "canvas_authorize_media":
+      return null;
+
+    // ── 新建窗口：粘贴文件与保存（文字 + 图片 + 文件一体一条）──
+    case "read_clipboard_file_paths": {
+      // 浏览器验证粘贴文件链路：资源管理器复制文件后 Ctrl+V，编辑器把
+      // webview 事件能看到的粘贴文件名作为 hintNames 传入（真实后端忽略
+      // 该参数，经 arboard 读 CF_HDROP）——mock 按名回显路径，粘贴什么
+      // 就出什么标记；图片扩展名同样回原名路径（缩略图经 mock 缩略命令
+      // 的兜底资产出真画面）。无提示（clipboardData 全空的兜底通道）回
+      // 退固定样例两条。
+      const hints = Array.isArray(args?.hintNames)
+        ? (args!.hintNames as unknown[]).map(String).filter((name) => name.trim())
+        : [];
+      if (hints.length === 0) {
+        return [
+          `${libraryRoot}/mock-assets/产品需求说明.pdf`,
+          `${libraryRoot}/mock-assets/素材包.zip`,
+        ];
+      }
+      return hints.map((name) => {
+        const extension = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+        // 视频扩展名映射到可播放的静态资产（浏览器预览灯箱有真画面）。
+        if (VIDEO_EXTENSIONS.has(extension)) {
+          return `${libraryRoot}/mock-clip.mp4`;
+        }
+        return `${libraryRoot}/mock-assets/${name.replace(/[\\/]/g, "_")}`;
+      });
+    }
     case "get_stash_record_images": {
       // 编辑回填/预览分段取附件：按 id 返回该记录的全量 attachments
       // （图片在前文件在后，消费端按正文图片占位数拆分），无记录回空。
-      const record = stashSavedRecords.find((item) => item.id === args?.id);
+      // 提示词静态记录同在可编辑列表，一并可查。
+      const record = stashSavedRecords.find((item) => item.id === args?.id)
+        ?? stashPromptRecords.find((item) => item.id === args?.id);
       return Array.isArray(record?.attachments) ? (record!.attachments as string[]) : [];
     }
     case "save_stash_record": {
       // 与真实后端同语义：一次保存整体一条记录——正文（含 [Image #N]/
       // [File #N] 字面占位）+ attachments（图片在前文件在后）；资源模式
-      // 附加 resource_path/group 指向 mock 库内 md。
+      // 附加 resource_path/group 指向 mock 库内 md。带 id 走编辑更新：
+      // 正文/附件/分组回写，资源模式名称留空保持原 resource_path、非空
+      // 改文件名主干（与真实后端编辑分支同语义）。
       const content = String(args?.content ?? "").trim();
       const images = Array.isArray(args?.images) ? (args!.images as unknown[]).map(String) : [];
+      const videos = Array.isArray(args?.videos) ? (args!.videos as unknown[]).map(String) : [];
       const files = Array.isArray(args?.files) ? (args!.files as unknown[]).map(String) : [];
       const storageMode = args?.storageMode === "resource" ? "resource" : "database";
       const groupName = typeof args?.groupName === "string" ? args.groupName : "";
+      const resourceName = typeof args?.resourceName === "string" ? args.resourceName.trim() : "";
+      const editId = typeof args?.id === "string" && args.id ? args.id : null;
+      if (editId) {
+        const record = stashSavedRecords.find((item) => item.id === editId)
+          ?? stashPromptRecords.find((item) => item.id === editId);
+        if (record) {
+          const isUrl = /^(https?|ftp|ftps):\/\//i.test(content);
+          record.type = isUrl ? "link" : "text";
+          record.content = content;
+          record.has_images = images.length + videos.length + files.length > 0;
+          record.attachments = [...images, ...videos, ...files];
+          record.storage_mode = storageMode;
+          if (storageMode === "resource") {
+            record.resource_group = groupName || null;
+            record.resource_folder = groupName || null;
+            const oldPath = record.resource_path;
+            if (oldPath) {
+              const separatorIndex = Math.max(oldPath.lastIndexOf("/"), oldPath.lastIndexOf("\\"));
+              const oldName = oldPath.slice(separatorIndex + 1);
+              const dotIndex = oldName.lastIndexOf(".");
+              const extension = dotIndex >= 0 ? oldName.slice(dotIndex) : "";
+              const stem = resourceName || (dotIndex >= 0 ? oldName.slice(0, dotIndex) : oldName);
+              const renamed = resourceName
+                ? `${oldPath.slice(0, separatorIndex + 1)}${stem}${extension}`
+                : oldPath;
+              record.resource_path = renamed;
+              // 库内文件被覆盖：正文账本回写（重开下拉再选中即见新正文）。
+              mockTextFileBodies.set(renamed.replace(/\\/g, "/").split("/").pop() ?? "", content);
+            }
+          }
+          return {
+            id: record.id,
+            storage_mode: record.storage_mode,
+            resource_path: record.resource_path ?? "",
+            resource_group: groupName,
+          };
+        }
+      }
       const groupPrefix = groupName ? `${groupName}/` : "";
       const stamp = Date.now();
       const isUrl = /^(https?|ftp|ftps):\/\//i.test(content);
       const resourcePath = storageMode === "resource"
-        ? `${libraryRoot}/${groupPrefix}copy-creator-${stamp}.${images.length + files.length > 0 ? "md" : "txt"}`
+        ? `${libraryRoot}/${groupPrefix}copy-creator-${stamp}.${images.length + videos.length + files.length > 0 ? "md" : "txt"}`
         : undefined;
       stashSavedRecords.unshift({
         id: `stash-${stamp}`,
@@ -470,12 +627,15 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
         source_app: "新建",
         created_at: ts(),
         storage_mode: storageMode,
-        has_images: images.length + files.length > 0,
-        attachments: [...images, ...files],
+        has_images: images.length + videos.length + files.length > 0,
+        attachments: [...images, ...videos, ...files],
         ...(storageMode === "resource"
-          ? { resource_path: resourcePath, resource_group: groupName || null }
+          ? { resource_path: resourcePath, resource_group: groupName || null, resource_folder: groupName || null }
           : {}),
       });
+      if (resourcePath) {
+        mockTextFileBodies.set(resourcePath.replace(/\\/g, "/").split("/").pop() ?? "", content);
+      }
       return { id: `stash-${stamp}`, storage_mode: storageMode, resource_path: resourcePath ?? "", resource_group: groupName };
     }
 

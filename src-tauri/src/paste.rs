@@ -857,10 +857,15 @@ enum StashSegment {
     File(Vec<std::path::PathBuf>),
 }
 
-/// attachments 拆分约定：图片在前、文件在后，分界 = 正文中的图片占位符
-/// 数量（\uFFFC 或按序消费的字面 [Image #N] 计数——与保存校验同构，正文
-/// 里用户手打的更高编号字面量不会误计）。旧记录全图片，天然兼容。
-fn split_stash_attachments(content: &str, attachments: &[String]) -> (Vec<String>, Vec<String>) {
+/// attachments 拆分约定：图片在前、视频居中、文件在后，分界 = 正文中的
+/// 图片占位符数量 + 视频占位符数量（\uFFFC 或按序消费的字面 [Image #N]
+/// 计数、按序消费的 [Video #N] 计数——与保存校验同构，正文里用户手打的
+/// 更高编号字面量不会误计）。旧记录（图片+文件两类）无视频 token，视频
+/// 段恒空，天然兼容。
+fn split_stash_attachments(
+    content: &str,
+    attachments: &[String],
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let image_count = if content.contains(STASH_IMAGE_PLACEHOLDER) {
         content
             .chars()
@@ -881,16 +886,34 @@ fn split_stash_attachments(content: &str, attachments: &[String]) -> (Vec<String
         }
         count
     };
-    let split_at = image_count.min(attachments.len());
+    let video_count = {
+        let mut remaining = content;
+        let mut count = 0usize;
+        loop {
+            let token = format!("[Video #{}]", count + 1);
+            match remaining.find(&token) {
+                Some(position) => {
+                    remaining = &remaining[position + token.len()..];
+                    count += 1;
+                }
+                None => break,
+            }
+        }
+        count
+    };
+    let image_split = image_count.min(attachments.len());
+    let video_split = (image_split + video_count).min(attachments.len());
     (
-        attachments[..split_at].to_vec(),
-        attachments[split_at..].to_vec(),
+        attachments[..image_split].to_vec(),
+        attachments[image_split..video_split].to_vec(),
+        attachments[video_split..].to_vec(),
     )
 }
 
 fn parse_stash_segments(
     content: &str,
     images: &[String],
+    videos: &[String],
     files: &[String],
 ) -> Result<Vec<StashSegment>, String> {
     let uses_object_placeholders = content.contains(STASH_IMAGE_PLACEHOLDER);
@@ -913,17 +936,24 @@ fn parse_stash_segments(
             format!("[Image #{}]", index + 1)
         }
     };
+    let video_token = |index: usize| -> String { format!("[Video #{}]", index + 1) };
     let file_token = |index: usize| -> String { format!("[File #{}]", index + 1) };
 
     let mut segments = Vec::new();
     let mut remaining = content;
     let mut image_index = 0usize;
+    let mut video_index = 0usize;
     let mut file_index = 0usize;
 
-    // 图片与文件占位符可任意交错：每轮消费剩余正文中先出现的那个。
+    // 图片、视频与文件占位符可任意交错：每轮消费剩余正文中先出现的那个。
     loop {
         let image_candidate = if image_index < images.len() {
             remaining.find(&image_token(image_index))
+        } else {
+            None
+        };
+        let video_candidate = if video_index < videos.len() {
+            remaining.find(&video_token(video_index))
         } else {
             None
         };
@@ -932,14 +962,19 @@ fn parse_stash_segments(
         } else {
             None
         };
-        if image_candidate.is_none() && file_candidate.is_none() {
+        if image_candidate.is_none() && video_candidate.is_none() && file_candidate.is_none() {
             break;
         }
-        let take_image = match (image_candidate, file_candidate) {
-            // (None, None) 已在上方 break，此处仅为穷尽性。
-            (Some(image_at), Some(file_at)) => image_at <= file_at,
-            (Some(_), None) => true,
-            (None, Some(_)) | (None, None) => false,
+        let take_image = match (image_candidate, video_candidate, file_candidate) {
+            // (None, None, None) 已在上方 break，此处仅为穷尽性。
+            (Some(image_at), Some(video_at), Some(file_at)) => {
+                image_at <= video_at && image_at <= file_at
+            }
+            (Some(image_at), Some(video_at), None) => image_at <= video_at,
+            (Some(image_at), None, Some(file_at)) => image_at <= file_at,
+            (Some(_), None, None) => true,
+            // 图片耗尽后的视频/文件回合统一交给下方视频+文件合并分支处理。
+            (None, _, _) => false,
         };
         if take_image {
             let position = image_candidate.unwrap_or_default();
@@ -951,22 +986,56 @@ fn parse_stash_segments(
             remaining = &remaining[position + token.len()..];
             image_index += 1;
         } else {
-            let position = file_candidate.unwrap_or_default();
-            let token = file_token(file_index);
+            // 视频/文件分支：两者都按「文件列表粘贴」语义出段（CF_HDROP），
+            // 视频 token 与文件 token 可任意交错且紧邻时并入同一次粘贴。
+            let take_video = video_candidate.is_some()
+                && (file_candidate.is_none()
+                    || video_candidate.unwrap_or_default() <= file_candidate.unwrap_or_default());
+            let (position, token, first_path) = if take_video {
+                (
+                    video_candidate.unwrap_or_default(),
+                    video_token(video_index),
+                    videos[video_index].clone(),
+                )
+            } else {
+                (
+                    file_candidate.unwrap_or_default(),
+                    file_token(file_index),
+                    files[file_index].clone(),
+                )
+            };
             if !remaining[..position].is_empty() {
                 segments.push(StashSegment::Text(remaining[..position].to_string()));
             }
             remaining = &remaining[position + token.len()..];
-            let mut batch = vec![files[file_index].clone()];
-            file_index += 1;
-            // 仅紧邻的文件占位（中间无任何文本、无图片占位）并入同一次
-            // 文件粘贴；隔着文字的占位各自成段，保持正文阅读顺序。
+            let mut batch = vec![first_path];
+            if take_video {
+                video_index += 1;
+            } else {
+                file_index += 1;
+            }
+            // 仅紧邻的视频/文件占位（中间无任何文本、无图片占位）并入同一
+            // 次文件粘贴；隔着文字的占位各自成段，保持正文阅读顺序。
             loop {
-                if file_index >= files.len() {
-                    break;
-                }
-                let next_token = file_token(file_index);
-                let Some(next_position) = remaining.find(&next_token) else {
+                let next_video_at = if video_index < videos.len() {
+                    remaining.find(&video_token(video_index))
+                } else {
+                    None
+                };
+                let next_file_at = if file_index < files.len() {
+                    remaining.find(&file_token(file_index))
+                } else {
+                    None
+                };
+                let next_candidate = match (next_video_at, next_file_at) {
+                    (Some(video_at), Some(file_at)) => {
+                        Some((video_at.min(file_at), video_at <= file_at))
+                    }
+                    (Some(video_at), None) => Some((video_at, true)),
+                    (None, Some(file_at)) => Some((file_at, false)),
+                    (None, None) => None,
+                };
+                let Some((next_position, next_is_video)) = next_candidate else {
                     break;
                 };
                 let between = &remaining[..next_position];
@@ -978,9 +1047,21 @@ fn parse_stash_segments(
                 if !between.is_empty() || next_image_at.is_some_and(|at| at < next_position) {
                     break;
                 }
+                let next_token = if next_is_video {
+                    let token = video_token(video_index);
+                    video_index += 1;
+                    token
+                } else {
+                    let token = file_token(file_index);
+                    file_index += 1;
+                    token
+                };
                 remaining = &remaining[next_position + next_token.len()..];
-                batch.push(files[file_index].clone());
-                file_index += 1;
+                batch.push(if next_is_video {
+                    videos[video_index - 1].clone()
+                } else {
+                    files[file_index - 1].clone()
+                });
             }
             segments.push(StashSegment::File(
                 batch.iter().map(std::path::PathBuf::from).collect(),
@@ -989,6 +1070,12 @@ fn parse_stash_segments(
     }
     if image_index < images.len() {
         return Err(format!("暂存内容缺少图片占位符 {}", image_token(image_index)));
+    }
+    if video_index < videos.len() {
+        return Err(format!(
+            "暂存内容缺少视频占位符 {}",
+            video_token(video_index)
+        ));
     }
     if file_index < files.len() {
         return Err(format!("暂存内容缺少文件占位符 {}", file_token(file_index)));
@@ -1301,8 +1388,8 @@ pub async fn paste_stash_record(app: AppHandle, id: String, terminal: bool) -> R
         .map_err(|e| e.to_string())?
     };
     let attachments = serde_json::from_str::<Vec<String>>(&attachments).map_err(|e| e.to_string())?;
-    let (images, files) = split_stash_attachments(&content, &attachments);
-    let segments = parse_stash_segments(&content, &images, &files)?;
+    let (images, videos, files) = split_stash_attachments(&content, &attachments);
+    let segments = parse_stash_segments(&content, &images, &videos, &files)?;
 
     if PASTING.swap(true, Ordering::SeqCst) {
         return Err("已有粘贴任务正在进行".to_string());
@@ -1625,8 +1712,8 @@ fn stash_segments_from_db<R: Runtime>(
         .ok_or_else(|| "原图文记录已删除".to_string())?;
     let images_all = serde_json::from_str::<Vec<String>>(&attachments)
         .map_err(|e| format!("定时粘贴图文附件解析失败: {e}"))?;
-    let (images, files) = split_stash_attachments(&content, &images_all);
-    parse_stash_segments(&content, &images, &files)
+    let (images, videos, files) = split_stash_attachments(&content, &images_all);
+    parse_stash_segments(&content, &images, &videos, &files)
 }
 
 fn parse_scheduled_payload<R: Runtime>(
@@ -1860,6 +1947,7 @@ mod tests {
             "开始\n[Image #1]\n中间[Image #2]结束",
             &["first.png".to_string(), "second.png".to_string()],
             &[],
+            &[],
         )
         .unwrap();
 
@@ -1878,7 +1966,7 @@ mod tests {
     #[test]
     fn rejects_missing_image_placeholder() {
         let error =
-            parse_stash_segments("只有文字", &["first.png".to_string()], &[]).unwrap_err();
+            parse_stash_segments("只有文字", &["first.png".to_string()], &[], &[]).unwrap_err();
 
         assert!(error.contains("[Image #1]"));
     }
@@ -1887,7 +1975,7 @@ mod tests {
     fn parses_object_placeholders_without_consuming_visible_text() {
         let content = format!("字面 [Image #1]{STASH_IMAGE_PLACEHOLDER}结束");
         let segments =
-            parse_stash_segments(&content, &["first.png".to_string()], &[]).unwrap();
+            parse_stash_segments(&content, &["first.png".to_string()], &[], &[]).unwrap();
 
         assert_eq!(
             segments,
@@ -1905,6 +1993,7 @@ mod tests {
             "\u{FFFC}",
             &["first.png".to_string(), "second.png".to_string()],
             &[],
+            &[],
         )
         .unwrap_err();
 
@@ -1915,6 +2004,7 @@ mod tests {
     fn merges_consecutive_file_placeholders_into_one_file_segment() {
         let segments = parse_stash_segments(
             "附件：[File #1][File #2]与[File #3]正文",
+            &[],
             &[],
             &["a.pdf".to_string(), "b.zip".to_string(), "c.txt".to_string()],
         )
@@ -1941,6 +2031,7 @@ mod tests {
         let segments = parse_stash_segments(
             content,
             &["first.png".to_string()],
+            &[],
             &["a.pdf".to_string(), "b.zip".to_string()],
         )
         .unwrap();
@@ -1963,7 +2054,7 @@ mod tests {
     #[test]
     fn rejects_missing_file_placeholder() {
         let error =
-            parse_stash_segments("只有文字", &[], &["a.pdf".to_string()]).unwrap_err();
+            parse_stash_segments("只有文字", &[], &[], &["a.pdf".to_string()]).unwrap_err();
 
         assert!(error.contains("[File #1]"));
     }
@@ -1973,19 +2064,86 @@ mod tests {
         // 字面计数按序消费：正文里手打的更高编号字面量不计入分界——
         // [Image #2] 缺席使有序扫描停在 1，多余附件归文件侧。
         let content = "正文[Image #1]提到[Image #5]字样";
-        let (images, files) = super::split_stash_attachments(
+        let (images, videos, files) = super::split_stash_attachments(
             content,
             &["a.png".to_string(), "b.png".to_string(), "c.pdf".to_string()],
         );
         assert_eq!(images, vec!["a.png".to_string()]);
+        assert_eq!(videos, Vec::<String>::new());
         assert_eq!(files, vec!["b.png".to_string(), "c.pdf".to_string()]);
 
-        let (images, files) = super::split_stash_attachments(
+        let (images, videos, files) = super::split_stash_attachments(
             &format!("图{STASH_IMAGE_PLACEHOLDER}附件[File #1]"),
             &["a.png".to_string(), "c.pdf".to_string()],
         );
         assert_eq!(images, vec!["a.png".to_string()]);
+        assert_eq!(videos, Vec::<String>::new());
         assert_eq!(files, vec!["c.pdf".to_string()]);
+    }
+
+    #[test]
+    fn splits_attachments_images_videos_then_files_by_token_counts() {
+        // 三段约定：图片 → 视频 → 文件，视频边界 = 图片占位数 + [Video #N]
+        // 按序计数；旧两类记录无视频 token，视频段恒空。
+        let content = "文[Image #1]案[Video #1]尾[File #1]";
+        let (images, videos, files) = super::split_stash_attachments(
+            content,
+            &[
+                "a.png".to_string(),
+                "clip.mp4".to_string(),
+                "材料.zip".to_string(),
+            ],
+        );
+        assert_eq!(images, vec!["a.png".to_string()]);
+        assert_eq!(videos, vec!["clip.mp4".to_string()]);
+        assert_eq!(files, vec!["材料.zip".to_string()]);
+
+        // 无视频 token 的旧记录：视频段空、文件段照旧。
+        let (images, videos, files) = super::split_stash_attachments(
+            "旧记录[Image #1][File #1]",
+            &["a.png".to_string(), "材料.zip".to_string()],
+        );
+        assert_eq!(images, vec!["a.png".to_string()]);
+        assert_eq!(videos, Vec::<String>::new());
+        assert_eq!(files, vec!["材料.zip".to_string()]);
+    }
+
+    #[test]
+    fn parses_video_tokens_as_file_segments_in_position_order() {
+        // 视频 token 与文件 token 同走「文件列表粘贴」语义（CF_HDROP）：
+        // 位置序消费，紧邻的视频+文件占位并入同一次粘贴。
+        let segments = parse_stash_segments(
+            "头[Video #1]中[Video #2][File #1]尾[Image #1]末[File #2]",
+            &["first.png".to_string()],
+            &["clip-a.mp4".to_string(), "clip-b.mp4".to_string()],
+            &["a.pdf".to_string(), "b.zip".to_string()],
+        )
+        .unwrap();
+
+        assert_eq!(
+            segments,
+            vec![
+                StashSegment::Text("头".to_string()),
+                StashSegment::File(vec![std::path::PathBuf::from("clip-a.mp4")]),
+                StashSegment::Text("中".to_string()),
+                StashSegment::File(vec![
+                    std::path::PathBuf::from("clip-b.mp4"),
+                    std::path::PathBuf::from("a.pdf"),
+                ]),
+                StashSegment::Text("尾".to_string()),
+                StashSegment::Image("first.png".to_string()),
+                StashSegment::Text("末".to_string()),
+                StashSegment::File(vec![std::path::PathBuf::from("b.zip")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_missing_video_placeholder() {
+        let error =
+            parse_stash_segments("只有文字", &[], &["clip.mp4".to_string()], &[]).unwrap_err();
+
+        assert!(error.contains("[Video #1]"));
     }
 
     // ── 文件列表粘贴的剪贴板线格式（Windows 专属编码，随 Windows CI 跑） ──

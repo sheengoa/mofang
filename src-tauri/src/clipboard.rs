@@ -219,6 +219,7 @@ fn sanitize_resource_file_stem(content: &str, max_bytes: usize) -> String {
     let cleaned_content = content
         .replace(crate::paste::STASH_IMAGE_PLACEHOLDER, "")
         .replace("[Image #1]", "")
+        .replace("[Video #1]", "")
         .replace("[File #1]", "");
     let source = cleaned_content
         .lines()
@@ -265,6 +266,7 @@ fn sanitize_resource_file_stem(content: &str, max_bytes: usize) -> String {
 fn render_resource_markdown(
     content: &str,
     relative_image_paths: &[String],
+    relative_video_paths: &[String],
     relative_file_paths: &[String],
 ) -> Result<String, String> {
     let uses_object_placeholders = content.contains(crate::paste::STASH_IMAGE_PLACEHOLDER);
@@ -275,19 +277,26 @@ fn render_resource_markdown(
             format!("[Image #{}]", index + 1)
         }
     };
+    let video_token = |index: usize| -> String { format!("[Video #{}]", index + 1) };
     let file_token = |index: usize| -> String { format!("[File #{}]", index + 1) };
 
     let mut output = String::new();
     let mut remaining = content;
     let mut image_index = 0usize;
+    let mut video_index = 0usize;
     let mut file_index = 0usize;
 
-    // 图片与文件占位符可任意交错：每轮在剩余正文里定位「下一个该消费的
-    // 图片 token」与「下一个该消费的文件 token」，先出现者先替换成对应
-    // 链接；与图片序列同语义，缺 token（乱序/缺失）在收尾时报错。
+    // 图片、视频与文件占位符可任意交错：每轮在剩余正文里定位「下一个该
+    // 消费的图片 token」「视频 token」「文件 token」，先出现者先替换成
+    // 对应链接；与图片序列同语义，缺 token（乱序/缺失）在收尾时报错。
     loop {
         let image_candidate = if image_index < relative_image_paths.len() {
             remaining.find(&image_token(image_index))
+        } else {
+            None
+        };
+        let video_candidate = if video_index < relative_video_paths.len() {
+            remaining.find(&video_token(video_index))
         } else {
             None
         };
@@ -296,14 +305,19 @@ fn render_resource_markdown(
         } else {
             None
         };
-        if image_candidate.is_none() && file_candidate.is_none() {
+        if image_candidate.is_none() && video_candidate.is_none() && file_candidate.is_none() {
             break;
         }
-        let take_image = match (image_candidate, file_candidate) {
-            // (None, None) 已在上方 break，此处仅为穷尽性。
-            (Some(image_at), Some(file_at)) => image_at <= file_at,
-            (Some(_), None) => true,
-            (None, Some(_)) | (None, None) => false,
+        let take_image = match (image_candidate, video_candidate, file_candidate) {
+            // (None, None, None) 已在上方 break，此处仅为穷尽性。
+            (Some(image_at), Some(video_at), Some(file_at)) => {
+                image_at <= video_at && image_at <= file_at
+            }
+            (Some(image_at), Some(video_at), None) => image_at <= video_at,
+            (Some(image_at), None, Some(file_at)) => image_at <= file_at,
+            (Some(_), None, None) => true,
+            // 图片耗尽后的视频/文件回合统一交给下方两个分支处理。
+            (None, _, _) => false,
         };
         if take_image {
             let position = image_candidate.unwrap_or_default();
@@ -316,6 +330,20 @@ fn render_resource_markdown(
             ));
             remaining = &remaining[position + token.len()..];
             image_index += 1;
+        } else if video_candidate.is_some()
+            && (file_candidate.is_none()
+                || video_candidate.unwrap_or_default() <= file_candidate.unwrap_or_default())
+        {
+            let position = video_candidate.unwrap_or_default();
+            let token = video_token(video_index);
+            output.push_str(&remaining[..position]);
+            output.push_str(&format!(
+                "[视频 {}]({})",
+                video_index + 1,
+                relative_video_paths[video_index]
+            ));
+            remaining = &remaining[position + token.len()..];
+            video_index += 1;
         } else {
             let position = file_candidate.unwrap_or_default();
             let token = file_token(file_index);
@@ -331,6 +359,9 @@ fn render_resource_markdown(
     }
     if image_index < relative_image_paths.len() {
         return Err(format!("缺少图片占位符 {}", image_index + 1));
+    }
+    if video_index < relative_video_paths.len() {
+        return Err(format!("缺少视频占位符 [Video #{}]", video_index + 1));
     }
     if file_index < relative_file_paths.len() {
         return Err(format!("缺少文件占位符 [File #{}]", file_index + 1));
@@ -352,6 +383,7 @@ fn write_resource_record<R: Runtime>(
     record_id: &str,
     content: &str,
     images: &[String],
+    videos: &[String],
     files: &[String],
     group_name: &str,
     custom_name: Option<&str>,
@@ -373,14 +405,14 @@ fn write_resource_record<R: Runtime>(
         .join(".copy-creator")
         .join("attachments")
         .join(&attachment_dir_name);
-    let mut attachment_paths = Vec::with_capacity(images.len() + files.len());
+    let mut attachment_paths = Vec::with_capacity(images.len() + videos.len() + files.len());
     // 附件统一存放在资源库根目录的 .copy-creator 下，md 内相对路径
     // 前缀按分组深度补齐（顶层分组一层 ../，嵌套分组逐层递增）。
     let depth = group_name.split('/').filter(|part| !part.is_empty()).count();
     let prefix = "../".repeat(depth);
 
     let result = (|| -> Result<ResourceWriteResult, String> {
-        if !images.is_empty() || !files.is_empty() {
+        if !images.is_empty() || !videos.is_empty() || !files.is_empty() {
             std::fs::create_dir_all(&attachment_dir)
                 .map_err(|e| format!("创建资源附件目录失败: {e}"))?;
         }
@@ -397,19 +429,18 @@ fn write_resource_record<R: Runtime>(
                 .map_err(|e| format!("资源图片保存失败: {e}"))?;
         }
 
-        // 文件附件复制进同一事务目录，保留原文件名（扩展名决定取回后的
-        // 可用性）；目录内撞名时在扩展名前插 -n 序号。附件目录用户不可
-        // 见且不参与资源发现，短横线序号即足够。
-        let mut relative_file_paths = Vec::with_capacity(files.len());
-        for file_source in files {
-            let source = std::path::PathBuf::from(file_source.trim());
+        // 视频与文件附件同机制：复制进同一事务目录，保留原文件名（扩展名
+        // 决定取回后的可用性）；目录内撞名时在扩展名前插 -n 序号。附件
+        // 目录用户不可见且不参与资源发现，短横线序号即足够。
+        let copy_attachment_file = |source_text: &str, attachment_dir: &Path| -> Result<(PathBuf, String), String> {
+            let source = std::path::PathBuf::from(source_text.trim());
             if !source.is_file() {
-                return Err(format!("文件不存在或不是有效文件: {file_source}"));
+                return Err(format!("文件不存在或不是有效文件: {source_text}"));
             }
             let original_name = source
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
-                .ok_or_else(|| format!("文件路径没有文件名: {file_source}"))?;
+                .ok_or_else(|| format!("文件路径没有文件名: {source_text}"))?;
             let mut target = attachment_dir.join(&original_name);
             let mut serial = 2usize;
             while target.exists() {
@@ -423,18 +454,38 @@ fn write_resource_record<R: Runtime>(
                 serial += 1;
             }
             std::fs::copy(&source, &target).map_err(|e| format!("资源文件附件复制失败: {e}"))?;
-            let target_string = target.to_string_lossy().to_string();
-            attachment_paths.push(target_string);
             let stored_name = target
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| original_name.clone());
+            Ok((target, stored_name))
+        };
+
+        let mut relative_video_paths = Vec::with_capacity(videos.len());
+        for video_source in videos {
+            let (target, stored_name) = copy_attachment_file(video_source, &attachment_dir)?;
+            attachment_paths.push(target.to_string_lossy().to_string());
+            relative_video_paths.push(format!(
+                "{prefix}.copy-creator/attachments/{attachment_dir_name}/{stored_name}"
+            ));
+        }
+
+        // 文件附件复制进同一事务目录（复用视频同款复制助手），保留原文件
+        // 名；目录内撞名时在扩展名前插 -n 序号。
+        let mut relative_file_paths = Vec::with_capacity(files.len());
+        for file_source in files {
+            let (target, stored_name) = copy_attachment_file(file_source, &attachment_dir)?;
+            attachment_paths.push(target.to_string_lossy().to_string());
             relative_file_paths.push(format!(
                 "{prefix}.copy-creator/attachments/{attachment_dir_name}/{stored_name}"
             ));
         }
 
-        let extension = if images.is_empty() && files.is_empty() { "txt" } else { "md" };
+        let extension = if images.is_empty() && videos.is_empty() && files.is_empty() {
+            "txt"
+        } else {
+            "md"
+        };
         // 临时名 .{stem}.tmp 比最终名 {stem}.{ext} 更长，按临时名扣减固定开销
         // 得出内容部分字节预算，保证两种文件名都不超过单文件名 255 字节上限。
         let stem_prefix = format!("copy-creator-{record_id}-{transaction_id}-");
@@ -445,7 +496,7 @@ fn write_resource_record<R: Runtime>(
             sanitize_resource_file_stem(content, stem_byte_budget)
         );
         let mut resource_path = resource_dir.join(format!("{file_stem}.{extension}"));
-        let file_content = if images.is_empty() && files.is_empty() {
+        let file_content = if images.is_empty() && videos.is_empty() && files.is_empty() {
             format!("{content}\n")
         } else {
             let relative_image_paths = (1..=images.len())
@@ -455,7 +506,12 @@ fn write_resource_record<R: Runtime>(
                     )
                 })
                 .collect::<Vec<_>>();
-            render_resource_markdown(content, &relative_image_paths, &relative_file_paths)?
+            render_resource_markdown(
+                content,
+                &relative_image_paths,
+                &relative_video_paths,
+                &relative_file_paths,
+            )?
         };
         let temp_path = resource_dir.join(format!(".{file_stem}.tmp"));
         std::fs::write(&temp_path, file_content).map_err(|e| format!("资源文件写入失败: {e}"))?;
@@ -483,11 +539,36 @@ fn write_resource_record<R: Runtime>(
                     if custom_path.exists() && !overwrites_old {
                         return Err(format!("已存在同名文件：{new_file_name}"));
                     }
+                    // 覆盖豁免：旧文件先整体挪到隐藏临时名（原子、不销毁）
+                    // ——新文件改名失败时原路还原。此前 remove_file + rename
+                    // 不是原子对：remove 成功而 rename 失败（杀软/句柄竞争）
+                    // 会同时丢掉新旧两份内容。临时名取 .开头 .tmp 结尾的
+                    // 资源扫描忽略形态（is_ignored_resource_file），残留也
+                    // 不会入 recycle 扫描。
+                    let mut retired_path: Option<PathBuf> = None;
                     if custom_path.exists() {
-                        let _ = std::fs::remove_file(&custom_path);
+                        let retired = resource_dir.join(format!(
+                            ".{}.replacing.tmp",
+                            uuid::Uuid::new_v4().simple()
+                        ));
+                        std::fs::rename(&custom_path, &retired)
+                            .map_err(|e| format!("资源文件替换失败: {e}"))?;
+                        retired_path = Some(retired);
                     }
-                    std::fs::rename(&resource_path, &custom_path)
-                        .map_err(|e| format!("资源命名失败: {e}"))?;
+                    match std::fs::rename(&resource_path, &custom_path) {
+                        Ok(()) => {
+                            if let Some(retired) = retired_path {
+                                let _ = std::fs::remove_file(&retired);
+                            }
+                        }
+                        Err(error) => {
+                            // 还原旧文件（新文件留原位，由外层命名失败清理移除）。
+                            if let Some(retired) = retired_path {
+                                let _ = std::fs::rename(&retired, &custom_path);
+                            }
+                            return Err(format!("资源命名失败: {error}"));
+                        }
+                    }
                     return Ok(custom_path);
                 }
                 Ok(resource_path.clone())
@@ -529,7 +610,12 @@ fn resource_paths_equivalent(left: &Path, right: &str) -> bool {
         == normalize_resource_path_text(right)
 }
 
-fn validate_stash_content(content: &str, image_count: usize, file_count: usize) -> Result<(), String> {
+fn validate_stash_content(
+    content: &str,
+    image_count: usize,
+    video_count: usize,
+    file_count: usize,
+) -> Result<(), String> {
     let object_count = content
         .chars()
         .filter(|character| *character == crate::paste::STASH_IMAGE_PLACEHOLDER)
@@ -551,8 +637,19 @@ fn validate_stash_content(content: &str, image_count: usize, file_count: usize) 
         }
     }
 
-    // 文件占位符与图片独立有序配对（两类 token 文本不重叠，全文扫描
-    // 互不干扰），顺序即 attachments 中图片之后的文件顺序。
+    // 视频占位符独立有序配对（三类 token 文本不重叠，全文扫描互不干扰），
+    // 顺序即 attachments 中图片、视频之后的视频顺序。
+    let mut remaining = content;
+    for index in 1..=video_count {
+        let token = format!("[Video #{index}]");
+        let position = remaining
+            .find(&token)
+            .ok_or_else(|| format!("缺少视频占位符 {token}"))?;
+        remaining = &remaining[position + token.len()..];
+    }
+
+    // 文件占位符与图片/视频独立有序配对（token 文本不重叠，全文扫描互
+    // 不干扰），顺序即 attachments 中图片、视频之后的文件顺序。
     let mut remaining = content;
     for index in 1..=file_count {
         let token = format!("[File #{index}]");
@@ -564,13 +661,18 @@ fn validate_stash_content(content: &str, image_count: usize, file_count: usize) 
     Ok(())
 }
 
-/// 保存前校验：图片与文件都必须由正文占位符承载——占位符本身就是正文，
-/// 纯附件记录的正文不会为空；配对走 validate_stash_content。
-fn validate_stash_save(content: &str, image_count: usize, file_count: usize) -> Result<(), String> {
+/// 保存前校验：图片、视频与文件都必须由正文占位符承载——占位符本身就是
+/// 正文，纯附件记录的正文不会为空；配对走 validate_stash_content。
+fn validate_stash_save(
+    content: &str,
+    image_count: usize,
+    video_count: usize,
+    file_count: usize,
+) -> Result<(), String> {
     if content.is_empty() {
         return Err("内容不能为空".to_string());
     }
-    validate_stash_content(content, image_count, file_count)
+    validate_stash_content(content, image_count, video_count, file_count)
 }
 
 pub(crate) fn stash_content_for_display(content: &str) -> String {
@@ -594,6 +696,7 @@ pub fn save_stash_record(
     id: Option<String>,
     content: String,
     images: Vec<String>,
+    videos: Option<Vec<String>>,
     files: Option<Vec<String>>,
     storage_mode: Option<String>,
     group_name: Option<String>,
@@ -604,6 +707,7 @@ pub fn save_stash_record(
         id,
         content,
         images,
+        videos,
         files,
         storage_mode,
         group_name,
@@ -611,19 +715,18 @@ pub fn save_stash_record(
     )
 }
 
-/// 新建窗口「添加文件」：多选任意文件，返回绝对路径列表。取消报
-/// "cancelled"（前端静默），超时报 "timeout"。
+/// 新建窗口编辑器粘贴文件：读剪贴板文件路径列表（资源管理器复制
+/// 文件 = Windows CF_HDROP / Linux text/uri-list，与剪贴板监控采集
+/// 同源复用 clipboard_file_list）。剪贴板没有文件格式或读取失败返回
+/// 空列表——前端据此退化到文本粘贴语义，不用错误打断粘贴。
 #[tauri::command]
-pub async fn select_stash_files(app: AppHandle) -> Result<Vec<String>, String> {
-    crate::dialog::dialog_paths(&app, |dialog, tx| {
-        dialog.pick_files(move |paths| {
-            let _ = tx.send(paths);
-        })
-    })
-    .await
+pub async fn read_clipboard_file_paths() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| Ok(clipboard_file_list().unwrap_or_default()))
+        .await
+        .map_err(|e| format!("读取剪切板文件列表任务失败: {e}"))?
 }
 
-/// 「添加文件」路径参数归一化：滤空、批内去重，逐个校验存在——提前
+/// 新建窗口文件附件归一化：滤空、批内去重，逐个校验存在——提前
 /// 拦截，避免正文记录写完后才因文件问题失败造成重试时的重复保存。
 fn normalize_stash_files(files: Option<Vec<String>>) -> Result<Vec<String>, String> {
     let mut paths: Vec<String> = Vec::new();
@@ -647,14 +750,16 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
     id: Option<String>,
     content: String,
     images: Vec<String>,
+    videos: Option<Vec<String>>,
     files: Option<Vec<String>>,
     storage_mode: Option<String>,
     group_name: Option<String>,
     resource_name: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let content = content.trim().to_string();
+    let video_paths = normalize_stash_files(videos)?;
     let file_paths = normalize_stash_files(files)?;
-    validate_stash_save(&content, images.len(), file_paths.len())?;
+    validate_stash_save(&content, images.len(), video_paths.len(), file_paths.len())?;
 
     let record_type = classify_text_record(&content);
     let record_id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -736,12 +841,24 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
             let custom_name = resource_name
                 .as_deref()
                 .map(str::trim)
-                .filter(|name| !name.is_empty());
+                .filter(|name| !name.is_empty())
+                // 编辑既有资源且名称留空：沿用旧文件主干名——「名称可选」
+                // 的语义是保持现状，而不是按新内容重新自动命名（那会换掉
+                // 文件名并把用户已命名的旧文件删掉）。主干经既有校验链，
+                // 同分组下命中旧路径走覆盖豁免原地重写，文件名不动。
+                .or_else(|| {
+                    if !(updated && !old_resource_path.is_empty()) {
+                        return None;
+                    }
+                    let stem = Path::new(old_resource_path.as_str()).file_stem()?;
+                    stem.to_str().filter(|stem| !stem.is_empty())
+                });
             let result = write_resource_record(
                 app,
                 &record_id,
                 &content,
                 &images,
+                &video_paths,
                 &file_paths,
                 &target_group_name,
                 custom_name,
@@ -755,8 +872,10 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
             )
         } else {
             let (mut paths, created_paths) = write_stash_images(app, &images, &reusable_paths)?;
-            // 文件引用原路径追加在图片之后（attachments 约定：图片在前、
-            // 文件在后，消费端按正文图片占位数拆分）；引用不落盘、无需回滚。
+            // 视频与文件引用原路径依次追加在图片之后（attachments 约定：
+            // 图片在前、视频居中、文件在后，消费端按正文图片/视频占位数
+            // 拆分）；引用不落盘、无需回滚。
+            paths.extend(video_paths.iter().cloned());
             paths.extend(file_paths.iter().cloned());
             (paths, created_paths, String::new(), Vec::new())
         };
@@ -822,7 +941,19 @@ pub(crate) fn save_stash_record_inner<R: Runtime>(
     }
     let retained_paths = new_paths.iter().cloned().collect::<HashSet<_>>();
     if current_is_resource {
-        crate::db::remove_resource_record_files(app, &record_id, &old_resource_path, &old_paths);
+        // 编辑保存沿用旧名（名称留空 → custom_name = 旧文件主干）时，新
+        // 文件经覆盖豁免改名到旧路径上：此时旧路径清理不能走整包删除——
+        // managed 匹配 copy-creator-{record_id}- 前缀，新旧同路径必然命中，
+        // 会把刚提交的新文件一并删掉（记录随即指向幽灵文件）。只清理旧
+        // 事务目录里的附件（新附件已写入全新事务目录，互不重叠），文件
+        // 本体已由覆盖豁免就地替换。改名保存（新旧路径不同）仍走整包删除。
+        if !new_resource_path.is_empty()
+            && resource_paths_equivalent(Path::new(&new_resource_path), &old_resource_path)
+        {
+            crate::db::remove_resource_record_attachments(app, &record_id, &old_paths);
+        } else {
+            crate::db::remove_resource_record_files(app, &record_id, &old_resource_path, &old_paths);
+        }
     } else {
         let obsolete_paths = old_paths
             .into_iter()
@@ -1858,7 +1989,7 @@ mod tests {
         let content = "字面 [Image #1]\u{FFFC}结束";
 
         // object 模式只认 \uFFFC，字面 [Image #1] 是可见文本不计数。
-        validate_stash_content(content, 1, 0).unwrap();
+        validate_stash_content(content, 1, 0, 0).unwrap();
         assert_eq!(
             stash_content_for_display(content),
             "字面 [Image #1][Image #1]结束"
@@ -1867,25 +1998,29 @@ mod tests {
 
     #[test]
     fn rejects_mismatched_or_out_of_order_stash_placeholders() {
-        assert!(validate_stash_content("\u{FFFC}", 2, 0).is_err());
-        assert!(validate_stash_content("[Image #2][Image #1]", 2, 0).is_err());
+        assert!(validate_stash_content("\u{FFFC}", 2, 0, 0).is_err());
+        assert!(validate_stash_content("[Image #2][Image #1]", 2, 0, 0).is_err());
     }
 
     #[test]
     fn stash_save_requires_placeholders_for_attachments() {
         // 正文恒非空：占位符本身就是正文，纯附件记录的正文不会为空；
-        // 文件占位符与图片独立有序配对。
-        assert!(validate_stash_save("", 0, 0).is_err());
-        assert!(validate_stash_save("", 0, 1).is_err());
-        validate_stash_save("[File #1]", 0, 1).unwrap();
-        validate_stash_save("正文[File #1][File #2]", 0, 2).unwrap();
-        assert!(validate_stash_save("[File #2]", 0, 1).is_err());
-        assert!(validate_stash_save("正文", 0, 1).is_err());
-        validate_stash_save("正文", 0, 0).unwrap();
+        // 视频/文件占位符与图片独立有序配对。
+        assert!(validate_stash_save("", 0, 0, 0).is_err());
+        assert!(validate_stash_save("", 0, 0, 1).is_err());
+        validate_stash_save("[File #1]", 0, 0, 1).unwrap();
+        validate_stash_save("正文[File #1][File #2]", 0, 0, 2).unwrap();
+        assert!(validate_stash_save("[File #2]", 0, 0, 1).is_err());
+        assert!(validate_stash_save("正文", 0, 0, 1).is_err());
+        validate_stash_save("正文", 0, 0, 0).unwrap();
         // 图片占位配对不受文件参数影响，混合占位可任意交错。
-        assert!(validate_stash_save("正文", 1, 0).is_err());
+        assert!(validate_stash_save("正文", 1, 0, 0).is_err());
         // object 模式优先：字面 [Image #1] 是可见文本，仅 \uFFFC 计入图片。
-        validate_stash_save("前\u{FFFC}中[File #1]后[Image #1]尾", 1, 1).unwrap();
+        validate_stash_save("前\u{FFFC}中[File #1]后[Image #1]尾", 1, 0, 1).unwrap();
+        // 视频占位符独立有序配对：与图片/文件 token 文本不重叠。
+        validate_stash_save("[Video #1][File #1]", 0, 1, 1).unwrap();
+        assert!(validate_stash_save("[Video #2]", 0, 1, 0).is_err());
+        assert!(validate_stash_save("正文", 0, 1, 0).is_err());
     }
 
     #[test]
@@ -1893,6 +2028,7 @@ mod tests {
         let markdown = render_resource_markdown(
             "截图前\u{FFFC}截图后",
             &[".copy-creator/attachments/item/image-1.png".to_string()],
+            &[],
             &[],
         )
         .unwrap();
@@ -1908,6 +2044,7 @@ mod tests {
         let markdown = render_resource_markdown(
             "开头[File #1]中间\u{FFFC}结尾[File #2]",
             &[".copy-creator/attachments/item/image-1.png".to_string()],
+            &[],
             &[
                 ".copy-creator/attachments/item/报告.pdf".to_string(),
                 ".copy-creator/attachments/item/数据.zip".to_string(),
@@ -1924,14 +2061,35 @@ mod tests {
     }
 
     #[test]
+    fn renders_video_tokens_in_position_order_among_images_and_files() {
+        let markdown = render_resource_markdown(
+            "头[Video #1]中\u{FFFC}尾[File #1]",
+            &[".copy-creator/attachments/item/image-1.png".to_string()],
+            &[".copy-creator/attachments/item/演示.mp4".to_string()],
+            &[".copy-creator/attachments/item/材料.zip".to_string()],
+        )
+        .unwrap();
+
+        assert_eq!(
+            markdown,
+            "头[视频 1](.copy-creator/attachments/item/演示.mp4)\
+             中![截图 1](.copy-creator/attachments/item/image-1.png)\
+             尾[附件 1](.copy-creator/attachments/item/材料.zip)\n"
+        );
+    }
+
+    #[test]
     fn rejects_missing_or_out_of_order_file_tokens_in_markdown() {
-        assert!(render_resource_markdown("无占位", &[], &["a.pdf".to_string()]).is_err());
+        assert!(render_resource_markdown("无占位", &[], &[], &["a.pdf".to_string()]).is_err());
         assert!(render_resource_markdown(
             "[File #2][File #1]",
+            &[],
             &[],
             &["a.pdf".to_string(), "b.zip".to_string()],
         )
         .is_err());
+        // 视频占位符缺失同样在收尾报错。
+        assert!(render_resource_markdown("无视频占位", &[], &["a.mp4".to_string()], &[]).is_err());
     }
 
     #[test]

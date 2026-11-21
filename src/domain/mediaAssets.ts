@@ -79,6 +79,16 @@ export function getResourceFileThumbnail(path: string, maxSize: number): Promise
   );
 }
 
+/** 编辑器视频标记的播放预览授权：未保存的视频原路径（复制/拖入）既不在
+ *  应用管理目录内、也没有记录在案（is_recorded_file_path 未命中），媒体
+ *  服务白名单会拒绝——与画布加载节点拖入文件同管道登记授权（运行时清单
+ *  即时生效 + 落库重启恢复）。调用方 fire-and-forget（失败不阻断预览，
+ *  灯箱播放器有系统播放器兜底）；保存后路径落库即免授权（database 模式
+ *  附件命中记录在案、resource 模式副本在管理目录内）。 */
+export function authorizeExternalMedia(path: string): Promise<void> {
+  return invoke("canvas_authorize_media", { path });
+}
+
 /** 用系统默认播放器打开媒体文件（应用内播放失败时的兜底）。 */
 export function openResourceFile(path: string): Promise<void> {
   return invoke("open_resource_file", { path });

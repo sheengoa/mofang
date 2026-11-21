@@ -16,6 +16,7 @@ vi.mock("../../domain/mediaAssets", () => ({
   readStashTextPreview: readStashTextPreviewMock,
   openResourceFile: openResourceFileMock,
   getResourceFileThumbnail: getResourceFileThumbnailMock,
+  authorizeExternalMedia: vi.fn(async () => undefined),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -42,6 +43,7 @@ const LABELS: StashFilePreviewLabels = {
 
 const baseProps = {
   initialImages: [],
+  initialVideos: [],
   placeholder: "",
   previewAlt: "图片预览",
   closePreviewLabel: "关闭预览",

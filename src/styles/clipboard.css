@@ -670,18 +670,96 @@
   box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.03) inset;
 }
 
-.clipboard-create-image-marker {
-  display: inline-block;
+/* 标记胶囊（图片/文件同族）：小缩略位 + 编号标签。缩略位有真实 dataUrl
+   时渲染 <img> cover 填充，空置时由 mask 图标占位（图标只活在样式层——
+   标记在原生 DOM 中创建，Icons 是 JSX 不可直接用；序列化仍是纯编号文本，
+   getEditorContent 克隆重写，胶囊内嵌元素不进正文）。 */
+.clipboard-create-image-marker,
+.clipboard-create-video-marker,
+.clipboard-create-file-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin: 0 2px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--accent-border-soft);
+  border-radius: 7px;
+  background: var(--accent-bg);
   color: var(--accent);
   font: inherit;
   font-weight: var(--weight-medium);
   line-height: inherit;
+  vertical-align: baseline;
   cursor: pointer;
   user-select: none;
+}
+
+.clipboard-create-marker-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 15px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--chip-bg);
+}
+
+.clipboard-create-marker-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 空缩略位图标（图片 pending / 文件类）：mask + currentColor 跟随字色。 */
+.clipboard-create-image-marker .clipboard-create-marker-thumb:empty {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 12px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 12px no-repeat;
+}
+
+.clipboard-create-file-marker .clipboard-create-marker-thumb {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 12px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 12px no-repeat;
+}
+
+/* 视频标记缩略位：胶片+播放角标图标（与文件图标区分——视频独立成类）。 */
+.clipboard-create-video-marker .clipboard-create-marker-thumb {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
+}
+
+/* 视频预览灯箱内容壳：播放器（ResourceMediaPlayer 自带 .media-playback*
+   样式）+ 文件名条，容器复用 .image-lightbox。 */
+.clipboard-create-video-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(860px, 92vw);
+  max-width: 92vw;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--panel-bg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
+  cursor: default;
+}
+
+.clipboard-create-video-preview-name {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clipboard-create-image-marker[data-pending="true"] {
+  cursor: wait;
+  opacity: 0.7;
 }
 
 .clipboard-create-image-marker[data-pending="true"] {
@@ -691,8 +769,7 @@
 
 .clipboard-create-image-marker:hover,
 .clipboard-create-image-marker:focus-visible {
-  color: var(--text-primary);
-  text-decoration: underline;
+  border-color: var(--accent);
   outline: none;
 }
 
@@ -853,42 +930,6 @@
   box-shadow: var(--seg-item-active-shadow);
 }
 
-/* 添加文件 chip：与分段控件同高的次级入口，悬停高亮同 chip-trigger。 */
-.clipboard-create-add-file {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  min-height: 32px;
-  padding: 5px 10px;
-  border: 1px solid var(--card-border);
-  border-radius: 9px;
-  background: var(--input-bg);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
-}
-
-.clipboard-create-add-file:hover {
-  background: var(--input-focus-bg);
-  border-color: var(--accent-border-soft);
-  color: var(--text-primary);
-}
-
-.clipboard-create-add-file svg {
-  flex-shrink: 0;
-  width: 13px;
-  height: 13px;
-}
-
-.clipboard-create-add-file-label {
-  white-space: nowrap;
-}
-
 /* 拖拽悬停高亮：编辑器边框转强调色（整个窗口都是投放区，提示落点）。 */
 .clipboard-create-editor-wrap.drag-active .clipboard-create-editor {
   border-color: var(--accent);
@@ -898,22 +939,28 @@
 /* 文件行内标记按钮：与图片标记同族（accent 色文本按钮，可 Backspace/
    Delete 删除），点击打开灯箱预览——光标与悬停/焦点反馈对齐图片标记。 */
 .clipboard-create-file-marker {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin: 0 2px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--accent-border-soft);
+  border-radius: 7px;
+  background: var(--accent-bg);
   color: var(--accent);
   font: inherit;
   font-weight: var(--weight-medium);
   line-height: inherit;
+  vertical-align: baseline;
   cursor: pointer;
   user-select: none;
 }
 
 .clipboard-create-file-marker:hover,
-.clipboard-create-file-marker:focus-visible {
-  text-decoration: underline;
+.clipboard-create-file-marker:focus-visible,
+.clipboard-create-video-marker:hover,
+.clipboard-create-video-marker:focus-visible {
+  border-color: var(--accent);
   outline: none;
 }
 
@@ -1041,13 +1088,43 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 190px;
+  max-height: 260px;
   padding: 6px;
   overflow-y: auto;
   border: 1px solid var(--card-border);
   border-radius: 10px;
   background: var(--panel-bg);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+/* 下拉搜索框（资源模式）：sticky 钉在菜单顶部，不随列表滚动。 */
+.clipboard-create-stash-search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  flex-shrink: 0;
+  margin-bottom: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.clipboard-create-stash-search:focus {
+  border-color: var(--accent-border-soft);
+  background: var(--input-focus-bg);
+}
+
+/* 搜索无匹配 / 无可编辑资源的菜单内空态行。 */
+.clipboard-create-stash-empty {
+  padding: 10px;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
 .clipboard-create-stash-option {
@@ -1087,6 +1164,14 @@
   text-overflow: ellipsis;
   line-height: 1.35;
   white-space: nowrap;
+}
+
+/* 条目所属分组的末级名称标注（资源模式）：弱化文本靠右，正文省略截断。 */
+.clipboard-create-stash-option-sub {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
 }
 
 .clipboard-create-stash-check {
@@ -1183,15 +1268,6 @@
      与真实最小宽度一致 */
   .clipboard-create-bar-left {
     flex-wrap: wrap;
-  }
-
-  /* 添加文件退化为纯图标，给 chip 与分段控件让出单行空间 */
-  .clipboard-create-add-file {
-    padding: 5px 8px;
-  }
-
-  .clipboard-create-add-file-label {
-    display: none;
   }
 
   .clipboard-create-bar-left .clipboard-create-stash-picker:not(.clipboard-create-group-picker) {

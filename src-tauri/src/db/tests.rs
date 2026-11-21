@@ -299,7 +299,24 @@ mod resource_file_tests {
                 .to_str()
                 .unwrap(),
         )
-        .is_none());
+        .is_some(), "附件文件名不限图片形态（image-0 也属托管直层文件）");
+        // 视频/文件附件按原名复制：同样必须可定位（旧事务目录清理的前提）。
+        assert!(managed_resource_attachment_path(
+            root,
+            "record-1",
+            root.join(".copy-creator/attachments/record-1-transaction/成片.mp4")
+                .to_str()
+                .unwrap(),
+        )
+        .is_some());
+        assert!(managed_resource_attachment_path(
+            root,
+            "record-1",
+            root.join(".copy-creator/attachments/record-1-transaction/材料.zip")
+                .to_str()
+                .unwrap(),
+        )
+        .is_some());
     }
 
     #[test]
@@ -2537,6 +2554,7 @@ mod resource_command_tests {
             "命名内容".to_string(),
             Vec::new(),
             None,
+            None,
             Some("resource".to_string()),
             Some("分镜提词".to_string()),
             Some("我的提示词".to_string()),
@@ -2551,6 +2569,7 @@ mod resource_command_tests {
             None,
             "另一段内容".to_string(),
             Vec::new(),
+            None,
             None,
             Some("resource".to_string()),
             Some("分镜提词".to_string()),
@@ -2578,12 +2597,144 @@ mod resource_command_tests {
             "改后的内容".to_string(),
             Vec::new(),
             None,
+            None,
             Some("resource".to_string()),
             Some("分镜提词".to_string()),
             Some("我的提示词".to_string()),
         )
         .unwrap();
         assert!(Path::new(updated["resource_path"].as_str().unwrap()).is_file());
+    }
+
+    #[test]
+    fn save_stash_record_edit_with_blank_name_keeps_original_file() {
+        // 编辑既有资源名称留空 = 保持原名原地重写：文件名/路径不动、正文
+        // 已更新、无 copy-creator 自动命名新文件残留（此前留空会按新内容
+        // 重新自动命名并删除用户已命名的旧文件）。
+        let (app, root) = test_app();
+        let group = root.join("分镜提词");
+        std::fs::create_dir_all(&group).unwrap();
+
+        let saved = crate::clipboard::save_stash_record_inner(
+            app.handle(),
+            None,
+            "原始内容".to_string(),
+            Vec::new(),
+            None,
+            None,
+            Some("resource".to_string()),
+            Some("分镜提词".to_string()),
+            Some("我的提示词".to_string()),
+        )
+        .unwrap();
+        let original_path = saved["resource_path"].as_str().unwrap().to_string();
+        assert!(Path::new(&original_path).is_file());
+
+        let record_id = saved["id"].as_str().unwrap().to_string();
+        let updated = crate::clipboard::save_stash_record_inner(
+            app.handle(),
+            Some(record_id),
+            "改后的内容".to_string(),
+            Vec::new(),
+            None,
+            None,
+            Some("resource".to_string()),
+            Some("分镜提词".to_string()),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            updated["resource_path"].as_str().unwrap(),
+            original_path,
+            "留空保存必须沿用原文件路径"
+        );
+        let content = std::fs::read_to_string(&original_path).unwrap();
+        assert!(content.starts_with("改后的内容"), "旧文件应被新正文覆盖: {content}");
+        let files: Vec<String> = std::fs::read_dir(&group)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            files,
+            vec!["我的提示词.txt".to_string()],
+            "不应残留自动命名新文件: {files:?}"
+        );
+    }
+
+    #[test]
+    fn save_stash_record_edit_autonamed_file_survives_in_place_overwrite() {
+        // 回归（数据丢失级）：自动命名的文件承载资源（默认保存流）经
+        // 「已有内容」编辑、名称留空保存——新文件经覆盖豁免改名到旧路径
+        // 上，而旧路径清理按 copy-creator-{record_id}- 前缀匹配管理文件，
+        // 会把刚提交的新文件一并删掉（记录随即指向幽灵文件）。用户命名
+        // 的文件主干无此前缀，既有用例抓不到这一形态。修复后：新旧路径
+        // 等价时只清理旧事务目录的附件，文件本体就地替换存活。
+        let (app, root) = test_app();
+        let group = root.join("分镜提词");
+        std::fs::create_dir_all(&group).unwrap();
+        let external = root.join("外部素材.txt");
+        std::fs::write(&external, "附件内容").unwrap();
+
+        let saved = crate::clipboard::save_stash_record_inner(
+            app.handle(),
+            None,
+            "原始正文[File #1]".to_string(),
+            Vec::new(),
+            None,
+            Some(vec![external.to_string_lossy().to_string()]),
+            Some("resource".to_string()),
+            Some("分镜提词".to_string()),
+            None,
+        )
+        .unwrap();
+        let original_path = saved["resource_path"].as_str().unwrap().to_string();
+        assert!(
+            Path::new(&original_path)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("copy-creator-"),
+            "自动命名形态是本用例的前提: {original_path}"
+        );
+        assert!(Path::new(&original_path).is_file());
+
+        let record_id = saved["id"].as_str().unwrap().to_string();
+        let updated = crate::clipboard::save_stash_record_inner(
+            app.handle(),
+            Some(record_id.clone()),
+            "改后的正文[File #1]".to_string(),
+            Vec::new(),
+            None,
+            Some(vec![external.to_string_lossy().to_string()]),
+            Some("resource".to_string()),
+            Some("分镜提词".to_string()),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            updated["resource_path"].as_str().unwrap(),
+            original_path,
+            "留空保存必须沿用原文件路径"
+        );
+        // 核心回归：覆盖写到旧路径上的新文件必须在清理后存活。
+        assert!(Path::new(&original_path).is_file(), "新文件不得被旧路径清理误删");
+        let content = std::fs::read_to_string(&original_path).unwrap();
+        assert!(content.starts_with("改后的正文"), "正文应已更新: {content}");
+        // 正文引用指向新事务目录里的附件副本，且旧事务目录已清理。
+        assert!(content.contains("[附件 1]("), "文件附件应渲染引用: {content}");
+        let attachments_root = root.join(".copy-creator").join("attachments");
+        let tx_dirs: Vec<String> = std::fs::read_dir(&attachments_root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(tx_dirs.len(), 1, "旧事务附件目录应已清理: {tx_dirs:?}");
+        assert!(
+            tx_dirs[0].starts_with(&record_id),
+            "存留目录属于本次保存的事务: {tx_dirs:?}"
+        );
     }
 
     #[test]
@@ -2599,6 +2750,7 @@ mod resource_command_tests {
             None,
             content,
             Vec::new(),
+            None,
             None,
             Some("resource".to_string()),
             None,
@@ -2629,6 +2781,7 @@ mod resource_command_tests {
             None,
             "嵌套分组内容".to_string(),
             Vec::new(),
+            None,
             None,
             Some("resource".to_string()),
             Some("分镜提词/seedance".to_string()),
@@ -2676,6 +2829,7 @@ mod resource_command_tests {
             None,
             "\u{FFFC}".to_string(),
             vec![data_url],
+            None,
             None,
             Some("resource".to_string()),
             Some("a/b".to_string()),

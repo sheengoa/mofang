@@ -53,6 +53,23 @@ export function isFileBackedTextResource(
   return record.type === "file" && isResourceRecord(record) && inferResourceMediaKind(record) === "text";
 }
 
+/** 记录能否在新建窗口「已有内容」编辑器中打开编辑（全项目唯一判定）：
+ * 数据库承载的纯文本/链接 + 文件承载的文本资源。后者启动归一后
+ * type='file'、content=文件路径——正文在文件里，经 read_resource_text_detail
+ * 回填（回归锚点：下拉曾按 type==='text'||'link' 过滤，把归一后的全部
+ * 文本资源滤成恒空「当前没有可编辑的资源」）。媒体与普通文件无正文
+ * 可编辑；文件已缺失（resource_missing）同样排除，走资源库缺失追溯。 */
+export function stashRecordEditable(
+  record: Pick<
+    ClipboardRecord,
+    "type" | "content" | "resource_kind" | "storage_mode" | "group_name" | "resource_path"
+  > & { resource_missing?: boolean },
+): boolean {
+  if (record.resource_missing === true) return false;
+  if (record.type === "text" || record.type === "link") return true;
+  return isFileBackedTextResource(record);
+}
+
 /** 记录正文能否在本体上直接编辑（列表卡「编辑内容」入口的判定）：
  * 仅数据库承载的纯文本/链接；资源承载文本在资源详情页编辑（内容在
  * 文件里），文件承载文本同由资源域管理；图文暂存记录的正文含
@@ -109,10 +126,29 @@ export function resourceMediaVersion(
 export interface RecordLocaleText {
   /** 图片占位词（"图片" / "Image"）：显示名与摘要占位共用。 */
   imagePlaceholder?: string;
+  /** 视频占位词（"视频" / "Video"）：显示名与摘要的 [Video #N] 占位共用。 */
+  videoPlaceholder?: string;
+  /** 文件占位词（"文件" / "File"）：显示名与摘要的 [File #N] 占位共用。 */
+  filePlaceholder?: string;
   /** 无首行文本记录的兜底标题。 */
   textFallbackTitle?: string;
   /** 链接记录的兜底标题。 */
   linkFallbackTitle?: string;
+}
+
+/** 暂存正文里的附件 token（\uFFFC / 字面 [Image|Video|File #N]）→ 可读
+ *  占位词。弹窗保存的记录以字面 token 落库、监控采集的图文暂存以 \uFFFC
+ *  落库，两种形态在显示面（卡片标题/紧凑条正文/摘要）统一换成占位词——
+ *  内部序列化标记不外漏。纯文本无 token 时原样返回（替换均无命中）。 */
+export function replaceStashAttachmentTokens(
+  content: string,
+  placeholders: { image: string; video: string; file: string },
+): string {
+  return content
+    .replaceAll("\uFFFC", `[${placeholders.image}]`)
+    .replace(/\[Image #\d+\]/g, `[${placeholders.image}]`)
+    .replace(/\[Video #\d+\]/g, `[${placeholders.video}]`)
+    .replace(/\[File #\d+\]/g, `[${placeholders.file}]`);
 }
 
 export function getResourceTitle(
@@ -137,6 +173,7 @@ export function getResourceTitle(
   const firstLine = record.content
     .replaceAll("\uFFFC", "")
     .replace(/\[Image #\d+\]/g, "")
+    .replace(/\[Video #\d+\]/g, "")
     .replace(/\[File #\d+\]/g, "")
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -168,10 +205,13 @@ export function resourceGroupLeafLabel(
 export function getResourceSummary(
   record: Pick<ClipboardRecord, "type" | "content">,
   imagePlaceholder = "图片",
+  locale?: Pick<RecordLocaleText, "videoPlaceholder" | "filePlaceholder">,
 ): string {
-  const summary = record.content
-    .replaceAll("\uFFFC", `[${imagePlaceholder}]`)
-    .replace(/\[File #\d+\]/g, "[文件]")
+  const summary = replaceStashAttachmentTokens(record.content, {
+    image: imagePlaceholder,
+    video: locale?.videoPlaceholder ?? "视频",
+    file: locale?.filePlaceholder ?? "文件",
+  })
     .replace(/\s+/g, " ")
     .trim();
   return summary.length > 180 ? `${summary.slice(0, 180)}…` : summary;
@@ -186,15 +226,22 @@ export function recordFileMediaKind(
 }
 
 /** 条目显示文本：三窗口统一规则（收口原主窗口/径向菜单两套实现）。
- *  imagePlaceholder 由调用方传入（如 t("clipboard.image")），domain 不依赖 i18n。 */
+ *  imagePlaceholder 由调用方传入（如 t("clipboard.image")），domain 不依赖
+ *  i18n；视频/文件占位词经 locale 可选注入（缺省中文历史行为）。图文暂存
+ *  记录的正文 token 占位化——卡片标题/紧凑条渲染原文，序列化标记不外漏。 */
 export function recordDisplayName(
   record: Pick<ClipboardRecord, "type" | "content" | "is_api_key" | "key_preview">,
   imagePlaceholder: string,
+  locale?: Pick<RecordLocaleText, "videoPlaceholder" | "filePlaceholder">,
 ): string {
   if (record.type === "image") return `[${imagePlaceholder}]`;
   if (record.type === "file") return fileNameFromPath(record.content);
   if (record.is_api_key) return record.key_preview || record.content;
-  return record.content;
+  return replaceStashAttachmentTokens(record.content, {
+    image: imagePlaceholder,
+    video: locale?.videoPlaceholder ?? "视频",
+    file: locale?.filePlaceholder ?? "文件",
+  });
 }
 
 // ── 类别过滤（全项目唯一实现：主窗口 / 径向菜单 / store 共用）──
