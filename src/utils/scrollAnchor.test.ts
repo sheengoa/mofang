@@ -126,3 +126,77 @@ describe("applyListScrollAnchor", () => {
     expect(applyListScrollAnchor(null, anchor, "k")).toBe(false);
   });
 });
+
+describe("嵌套列表（data 属性规格）", () => {
+  // 资源页卡片网格形态：容器 > 列容器 > 条目，条目以 data 属性标记。
+  function createNestedList(itemTops: [string, RectStub][]) {
+    const container = document.createElement("div");
+    const column = document.createElement("div");
+    container.appendChild(column);
+    const items = itemTops.map(([id, rect]) => {
+      const item = document.createElement("div");
+      item.setAttribute("data-resource-item-id", id);
+      stubRect(item, rect);
+      column.appendChild(item);
+      return item;
+    });
+    document.body.appendChild(container);
+    return { container, items };
+  }
+
+  it("capture 深度匹配嵌套条目，缺省规格仍只扫直接子元素", () => {
+    const { container } = createNestedList([
+      ["a", { top: -200, bottom: -20 }],
+      ["b", { top: 12, bottom: 120 }],
+    ]);
+    stubRect(container, { top: 0, bottom: 400 });
+    Object.defineProperty(container, "scrollTop", { value: 300, writable: true, configurable: true });
+
+    expect(captureListScrollAnchor(container, "resource|", "data-resource-item-id")).toEqual({
+      viewKey: "resource|",
+      itemId: "b",
+      offsetInViewport: 12,
+      scrollTop: 300,
+    });
+    // 缺省规格（径向菜单直接子元素扫描）：嵌套条目不可见，视为空态只留像素位置。
+    expect(captureListScrollAnchor(container, "resource|")).toEqual({
+      viewKey: "resource|",
+      itemId: null,
+      offsetInViewport: 0,
+      scrollTop: 300,
+    });
+  });
+
+  it("apply 把嵌套锚点条目对位到捕获偏移", () => {
+    const nestedAnchor: ListScrollAnchor = {
+      viewKey: "resource|",
+      itemId: "b",
+      offsetInViewport: 10,
+      scrollTop: 300,
+    };
+    const { container } = createNestedList([
+      ["x", { top: -140, bottom: 40 }],
+      ["b", { top: 40, bottom: 160 }],
+    ]);
+    stubRect(container, { top: 0, bottom: 400 });
+    Object.defineProperty(container, "scrollTop", { value: 200, writable: true, configurable: true });
+
+    expect(applyListScrollAnchor(container, nestedAnchor, "resource|", "data-resource-item-id")).toBe(true);
+    expect(container.scrollTop).toBe(200 + (40 - 10));
+  });
+
+  it("apply 条目已删除时退回像素位置", () => {
+    const nestedAnchor: ListScrollAnchor = {
+      viewKey: "resource|",
+      itemId: "b",
+      offsetInViewport: 10,
+      scrollTop: 300,
+    };
+    const { container } = createNestedList([["x", { top: 0, bottom: 120 }]]);
+    stubRect(container, { top: 0, bottom: 400 });
+    Object.defineProperty(container, "scrollTop", { value: 88, writable: true, configurable: true });
+
+    expect(applyListScrollAnchor(container, nestedAnchor, "resource|", "data-resource-item-id")).toBe(false);
+    expect(container.scrollTop).toBe(300);
+  });
+});

@@ -206,6 +206,8 @@ export default function ResourcePage() {
     showFeedback,
     setMissingCount,
     resourceListRef,
+    // 视图键：分组/筛选/搜索/排序任一变化即视为视图切换，条目锚点作废。
+    scrollViewKey: [resourceGroup ?? "", typeFilter, search, sortOrderLocal].join("|"),
   });
 
   // 分组列表加载/库修订号对账/资源库路径子系统收口于 useResourceGroupSync；
@@ -942,7 +944,8 @@ export default function ResourcePage() {
                     const view = resourceViews.get(record.id);
                     if (!view) return null;
                     return (
-                    <div className="resource-item" key={record.id}>
+                    // data-resource-item-id：详情返回滚动锚点标记（useResourceDetail 捕获视口顶条目按条目对位）。
+                    <div className="resource-item" key={record.id} data-resource-item-id={record.id}>
                       <ResourceCard
                         view={view}
                         search={search}

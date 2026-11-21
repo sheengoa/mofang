@@ -512,6 +512,25 @@ describe("架构守卫：领域规则必须全局共享", () => {
       resourceDetail.includes("pendingScrollTopRef"),
       "主窗口资源页的滚动位置保持机制不得移除",
     ).toBe(true);
+    // 详情往返（列表整体重挂载）升级为条目级对位：卡片 content-visibility
+    // 的占位高度先于真实内容参与布局，纯像素恢复会落在错位内容上
+    // （感知为返回详情后停留位置漂移）；条目级对位回摆不依赖真实高度。
+    expect(
+      resourceDetail.includes("captureListScrollAnchor")
+        && resourceDetail.includes("applyListScrollAnchor"),
+      "资源详情往返必须用条目级滚动锚点对位（utils/scrollAnchor.ts），像素兜底只作退路",
+    ).toBe(true);
+    // 锚点标记两侧配对：JSX 字面量（无法引用常量）与 hook 常量必须同名，
+    // 单侧改名会静默退化成纯像素恢复（capture 找不到条目走 px 退路）。
+    expect(
+      resourceDetail.includes('RESOURCE_SCROLL_ITEM_ATTRIBUTE = "data-resource-item-id"'),
+      "资源滚动锚点常量名与 ResourcePage JSX 字面量必须一致（data-resource-item-id）",
+    ).toBe(true);
+    const resourcePage = readSource("pages/ResourcePage.tsx");
+    expect(
+      resourcePage.includes("data-resource-item-id={record.id}"),
+      "资源列表条目必须挂 data-resource-item-id（详情返回条目级对位的捕获标记）",
+    ).toBe(true);
   });
 
   it("规则 22：设置页静态说明必须用行尾 InfoTip，禁止可见 hint 元素回归", () => {

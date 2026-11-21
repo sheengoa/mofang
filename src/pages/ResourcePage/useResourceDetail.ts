@@ -3,6 +3,14 @@
 // 自 ResourcePage.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
 // 记录列表（records）、删除通道、确认框、反馈与缺失计数、列表滚动
 // 容器经 params 注入。
+//
+// 滚动恢复双轨（守卫：规则 21）：详情往返列表整体重挂载，卡片
+// content-visibility: auto 的占位高度（contain-intrinsic-size）先于
+// 真实内容参与布局，按像素直接恢复会落在错位内容上；因此像素兜底
+// （pendingScrollTopRef，锚点条目已删除时唯一退路）之外，再按「视口
+// 顶条目 + 偏移」条目级对位（utils/scrollAnchor.ts），条目元素在
+// 占位布局下也能定位，回摆不依赖真实卡片高度。视图键（分组/筛选/
+// 搜索/排序）在详情期间变化则锚点作废，仅像素兜底。
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +19,11 @@ import type { ClipboardRecord } from "../../types";
 import type { RecordView } from "../../domain/recordView";
 import type { DeleteRecordsSummary } from "../../stores/clipboardStore";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { applyListScrollAnchor, captureListScrollAnchor, type ListScrollAnchor } from "../../utils/scrollAnchor";
+
+/** 资源列表条目的滚动锚点属性：挂在 .resource-item 上（ResourcePage
+ * 渲染），详情往返用它把视口顶条目摆回原位。 */
+export const RESOURCE_SCROLL_ITEM_ATTRIBUTE = "data-resource-item-id";
 
 export function useResourceDetail({
   records,
@@ -19,6 +32,7 @@ export function useResourceDetail({
   showFeedback,
   setMissingCount,
   resourceListRef,
+  scrollViewKey,
 }: {
   records: ClipboardRecord[];
   deleteRecord: (id: string) => Promise<DeleteRecordsSummary>;
@@ -30,12 +44,15 @@ export function useResourceDetail({
   showFeedback: (next: "deleteFailed" | "deletedWithMissing" | "openFailed") => void;
   setMissingCount: (count: number) => void;
   resourceListRef: RefObject<HTMLDivElement | null>;
+  /** 详情往返滚动锚点的视图键：分组/筛选/搜索/排序拼串，变化即锚点作废。 */
+  scrollViewKey: string;
 }) {
   const { t } = useTranslation();
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
   const [detailRecord, setDetailRecord] = useState<ClipboardRecord | null>(null);
   const detailHistoryRef = useRef(false);
   const pendingScrollTopRef = useRef<number | null>(null);
+  const scrollAnchorRef = useRef<ListScrollAnchor | null>(null);
 
   const closeDetail = useCallback(() => {
     if (!detailRecordId) return;
@@ -69,12 +86,14 @@ export function useResourceDetail({
   const openDetail = useCallback((view: RecordView) => {
     const record = records.find((r) => r.id === view.id);
     if (!record) return;
-    pendingScrollTopRef.current = resourceListRef.current?.scrollTop ?? 0;
+    const list = resourceListRef.current;
+    pendingScrollTopRef.current = list?.scrollTop ?? 0;
+    scrollAnchorRef.current = captureListScrollAnchor(list, scrollViewKey, RESOURCE_SCROLL_ITEM_ATTRIBUTE);
     setDetailRecord(record);
     detailHistoryRef.current = true;
     setDetailRecordId(record.id);
     window.history.pushState({ resourceDetailId: record.id }, "", `#resource/${record.id}`);
-  }, [records, resourceListRef]);
+  }, [records, resourceListRef, scrollViewKey]);
 
   // 浏览器返回键（popstate）时关闭详情：openDetail pushState 的对向操作。
   useEffect(() => {
@@ -88,16 +107,25 @@ export function useResourceDetail({
     return () => window.removeEventListener("popstate", handlePopState);
   }, [detailRecordId]);
 
-  // 关闭详情后恢复进入前的列表滚动位置（下一帧执行，等列表重新挂载）。
+  // 关闭详情后恢复进入前的列表滚动位置（下一帧执行，等列表重新挂载）：
+  // 像素兜底先落位（锚点条目可能已被删除），条目级对位在其上把视口顶
+  // 条目摆回捕获时的偏移，抵消 content-visibility 占位高度带来的错位。
   useEffect(() => {
     if (detailRecordId || pendingScrollTopRef.current === null) return;
     const top = pendingScrollTopRef.current;
     pendingScrollTopRef.current = null;
+    const anchor = scrollAnchorRef.current;
+    scrollAnchorRef.current = null;
     const frame = requestAnimationFrame(() => {
-      resourceListRef.current?.scrollTo({ top, behavior: "auto" });
+      const list = resourceListRef.current;
+      if (!list) return;
+      list.scrollTo({ top, behavior: "auto" });
+      if (anchor && anchor.viewKey === scrollViewKey) {
+        applyListScrollAnchor(list, anchor, scrollViewKey, RESOURCE_SCROLL_ITEM_ATTRIBUTE);
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [detailRecordId, resourceListRef]);
+  }, [detailRecordId, resourceListRef, scrollViewKey]);
 
   // 详情页 Esc 关闭：输入控件内不拦（先让输入框自己响应）。
   useEscapeKey((event) => {

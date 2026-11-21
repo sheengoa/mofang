@@ -3,7 +3,8 @@
 // anchoring，用户停留的内容就被顶走，感知为「停留位置被重置」。这里
 // 把「视口顶条目 + 偏移」显式记住，同视图内容更新后重新对位；视图
 // 本身切换（tab/类别/分组）时不恢复。主窗口资源页的 pendingScrollTopRef
-// 是同一问题的像素级兜底，本模块提供条目级精确对位（守卫：规则 21）。
+// 是同一问题的像素级兜底，详情往返（列表整体重挂载）另用条目级精确
+// 对位（守卫：规则 21）。
 
 export interface ListScrollAnchor {
   /** 视图标识：tab/类别/分组拼串，视图切换后锚点作废。 */
@@ -16,18 +17,34 @@ export interface ListScrollAnchor {
   scrollTop: number;
 }
 
+/** 条目收集：缺省扫描容器直接子元素（径向菜单扁平列表）；嵌套列表
+ * （资源页卡片网格 .resource-column > .resource-item）传条目携带的
+ * data 属性名，按 `[attr]` 深度匹配。 */
+function collectItems(container: HTMLElement, itemAttribute?: string): HTMLElement[] {
+  if (itemAttribute === undefined) {
+    return Array.from(container.children) as HTMLElement[];
+  }
+  return Array.from(container.querySelectorAll<HTMLElement>(`[${itemAttribute}]`));
+}
+
+/** 条目 id 读取：与 collectItems 的识别方式一一对应。 */
+function itemIdOf(element: HTMLElement, itemAttribute?: string): string | null {
+  if (itemAttribute === undefined) return element.dataset?.radialItemId ?? null;
+  return element.getAttribute(itemAttribute);
+}
+
 /** 捕获容器当前的滚动锚点。容器为空返回 null。 */
 export function captureListScrollAnchor(
   container: HTMLElement | null,
   viewKey: string,
+  itemAttribute?: string,
 ): ListScrollAnchor | null {
   if (!container) return null;
   const containerTop = container.getBoundingClientRect().top;
   let itemId: string | null = null;
   let offsetInViewport = 0;
-  for (const child of Array.from(container.children)) {
-    const element = child as HTMLElement;
-    const id = element.dataset?.radialItemId;
+  for (const element of collectItems(container, itemAttribute)) {
+    const id = itemIdOf(element, itemAttribute);
     if (!id) continue;
     const rect = element.getBoundingClientRect();
     // 第一个底边仍在容器上缘之下的条目即视口顶条目（上方条目已滚出）。
@@ -47,13 +64,13 @@ export function applyListScrollAnchor(
   container: HTMLElement | null,
   anchor: ListScrollAnchor | null,
   viewKey: string,
+  itemAttribute?: string,
 ): boolean {
   if (!container || !anchor || anchor.viewKey !== viewKey) return false;
   if (anchor.itemId !== null) {
     const containerTop = container.getBoundingClientRect().top;
-    for (const child of Array.from(container.children)) {
-      const element = child as HTMLElement;
-      if (element.dataset?.radialItemId !== anchor.itemId) continue;
+    for (const element of collectItems(container, itemAttribute)) {
+      if (itemIdOf(element, itemAttribute) !== anchor.itemId) continue;
       const delta = element.getBoundingClientRect().top - containerTop;
       container.scrollTop += delta - anchor.offsetInViewport;
       return true;
