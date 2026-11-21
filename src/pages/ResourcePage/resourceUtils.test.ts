@@ -136,9 +136,9 @@ describe("resourceUtils", () => {
   it("drops to a single column when too narrow, grows with width, caps at five (legacy pages)", () => {
     expect(computeResourceColumnCount(0)).toBe(2);
     expect(computeResourceColumnCount(440)).toBe(1);
-    expect(computeResourceColumnCount(1326)).toBe(2);
-    expect(computeResourceColumnCount(1420)).toBe(3);
-    expect(computeResourceColumnCount(2400)).toBe(5);
+    expect(computeResourceColumnCount(660)).toBe(2);
+    expect(computeResourceColumnCount(1326)).toBe(4);
+    expect(computeResourceColumnCount(1660)).toBe(5);
     expect(computeResourceColumnCount(4000)).toBe(5);
   });
 
@@ -151,24 +151,27 @@ describe("resourceUtils", () => {
 
   it("lets the card-size setting narrow the column slot for more columns", () => {
     // 200px 档：同宽下容纳更多列——历史 5 列口径下受限；资源页放开 8 列后
-    // 小档真正生效。460 档与默认行为一致。
+    // 小档真正生效。320 档与默认行为一致（320 即 2026-11-21 定案的默认
+    // 档），460 旧默认档同宽下列数更少。
     expect(computeResourceColumnCount(1326, 200)).toBe(5);
     expect(computeResourceColumnCount(1326, 200, 8)).toBe(6);
     expect(computeResourceColumnCount(1326, 200, 8)).toBeGreaterThan(
       computeResourceColumnCount(1326, 460, 8),
     );
-    expect(computeResourceColumnCount(1326, 460, 8)).toBe(
+    expect(computeResourceColumnCount(1326, 320)).toBe(
       computeResourceColumnCount(1326),
     );
   });
 
   it("scales card inner sizes with the slider value and clamps extremes", () => {
-    expect(resourceCardScale(460)).toBe(1);
+    expect(resourceCardScale(320)).toBe(1);
+    expect(resourceCardScale(460)).toBe(1.35);
     expect(resourceCardScale(0)).toBe(1);
     expect(resourceCardScale(-1)).toBe(1);
     expect(resourceCardScale(NaN)).toBe(1);
-    expect(resourceCardScale(200)).toBe(0.8);
-    expect(resourceCardScale(230)).toBe(0.8);
+    // 下限 1.0（2026-11-21 用户定案）：拖小不牺牲可读，标题永不低于 12px。
+    expect(resourceCardScale(200)).toBe(1);
+    expect(resourceCardScale(230)).toBe(1);
     expect(resourceCardScale(690)).toBe(1.35);
     expect(resourceCardScale(800)).toBe(1.35);
   });

@@ -22,10 +22,13 @@ export const RADIAL_SCALE_MIN = 50;
 export const RADIAL_SCALE_MAX = 200;
 export const RADIAL_SCALE_DEFAULT = 100;
 
-/** 资源卡片基准宽度（px）：滑块值，列数随窗口自适应的最小列宽。460 为历史默认。 */
+/** 资源卡片基准宽度（px）：滑块值，列数随窗口自适应的最小列宽。
+ *  默认 320（2026-11-21 用户定案：460 历史默认观感偏大，1280 主窗仅 2 列
+ *  单卡 ~556px；320 下 3 列起）。320 同时是 cardGrid.ts 的缩放基准——
+ *  默认档 = 缩放系数 1.0，两处必须同值同步改。 */
 export const RESOURCE_CARD_SIZE_MIN = 200;
 export const RESOURCE_CARD_SIZE_MAX = 800;
-export const RESOURCE_CARD_SIZE_DEFAULT = 460;
+export const RESOURCE_CARD_SIZE_DEFAULT = 320;
 
 export const clampResourceCardSize = (size: number): number =>
   Math.min(

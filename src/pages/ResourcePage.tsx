@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useResourceStore } from "../stores/clipboardStore";
 import { useProjectStore } from "../stores/projectStore";
 import { useShallow } from "zustand/react/shallow";
-import { useSettingsStore, RESOURCE_CARD_SIZE_MAX, RESOURCE_CARD_SIZE_MIN } from "../stores/settingsStore";
+import { useSettingsStore } from "../stores/settingsStore";
 import { useMultiSelect } from "../hooks/useMultiSelect";
 import { useArrowKeyNav } from "../hooks/useArrowKeyNav";
 import { useCardColumns } from "../hooks/useCardColumns";
@@ -18,6 +18,7 @@ import { useBackToTop } from "../hooks/useBackToTop";
 import { useRecordLocale } from "../hooks/useRecordLocale";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import ResourceDetailPage from "./ResourcePage/ResourceDetailPage";
+import { ResourceCardSizeControl } from "./ResourcePage/ResourceCardSizeControl";
 import { useResourceGroupSync } from "./ResourcePage/useResourceGroupSync";
 import { useResourceDetail } from "./ResourcePage/useResourceDetail";
 import { useResourceMissingTrace } from "./ResourcePage/useResourceMissingTrace";
@@ -705,25 +706,7 @@ export default function ResourcePage() {
                 : t("resources.changeLibraryPath")}
             </span>
           </button>
-          <div className="resource-card-size-section">
-            <div className="resource-card-size-label">{t("resources.cardSize")}</div>
-            <div className="resource-card-size-row">
-              <span className="resource-card-size-end">{t("resources.cardSizeCompact")}</span>
-              <input
-                type="range"
-                className="ui-slider resource-card-size-slider"
-                min={RESOURCE_CARD_SIZE_MIN}
-                max={RESOURCE_CARD_SIZE_MAX}
-                step={10}
-                value={cardSize}
-                onChange={(event) => handleCardSizeChange(Number(event.target.value))}
-                aria-label={t("resources.cardSize")}
-              />
-              <span className="resource-card-size-end">{t("resources.cardSizeSpacious")}</span>
-              <span className="resource-card-size-value">{cardSize}px</span>
-            </div>
-            <p className="resource-card-size-hint">{t("resources.cardSizeHint")}</p>
-          </div>
+          <ResourceCardSizeControl cardSize={cardSize} onChange={handleCardSizeChange} />
         </section>
       )}
 
