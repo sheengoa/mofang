@@ -11,6 +11,23 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipboardRecord } from "../../types";
 
+/** 可滚动的祖先链（详情页正文列 .resource-detail-main 等）：只认
+ * overflow 可滚且当前确有溢出的容器——中间包装层（.resource-detail-stage）
+ * 虽声明 overflow:auto 但高度随内容伸展、从不滚动，误判会让回滚写空。
+ * 滚动钳制可能发生在链上任何一层，全部保存全部回滚。 */
+function scrollAncestorsOf(el: HTMLElement): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  let node: HTMLElement | null = el.parentElement;
+  while (node) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) {
+      found.push(node);
+    }
+    node = node.parentElement;
+  }
+  return found;
+}
+
 export function useResourceDetailContentEdit({
   savedContent,
   setSavedContent,
@@ -59,14 +76,26 @@ export function useResourceDetailContentEdit({
   // 编辑器高度跟随内容伸缩，避免固定高度出现内部滚动条截断正文。
   // 加 2px 余量：分数缩放下 scrollHeight 取整可能略小于实际内容，
   // 否则会浮现一条内部滚动条（滚动统一交给主窗口页面层级）。
+  // 测量必须先把 height 置 auto：textarea 的 auto 高度是 rows 基准而非
+  // 内容高度，不减回去编辑器只增不缩（删大段文字后残留大片空白）。
+  // 但置 auto 的瞬间正文塌缩，读 scrollHeight 的强制同步布局会立即把
+  // 滚动容器 scrollTop 钳到塌缩后的新上限——每次输入视口都被拽走、
+  // 再被光标可见性滚动拉回，来回跳动无法编辑。因此测量前后显式保存
+  // 并回滚滚动位置：三步在同一同步块内完成，塌缩只存在于测量内部
+  // 不落 paint，用户视角完全静止；光标在视口内则回滚后无需再调整。
   useEffect(() => {
     const el = contentEditorRef.current;
     if (!el) return;
     const syncHeight = () => {
       // 同备注输入框：面板隐藏时 scrollHeight 为 0，跳过防止压扁。
       if (el.clientWidth === 0) return;
+      const scrollers = scrollAncestorsOf(el);
+      const prevTops = scrollers.map((node) => node.scrollTop);
       el.style.height = "auto";
       el.style.height = `${el.scrollHeight + 2}px`;
+      scrollers.forEach((node, index) => {
+        if (node.scrollTop !== prevTops[index]) node.scrollTop = prevTops[index];
+      });
     };
     syncHeight();
     window.addEventListener("resize", syncHeight);
