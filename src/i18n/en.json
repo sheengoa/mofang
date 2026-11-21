@@ -1147,7 +1147,7 @@
     "savePopClose": "Close",
     "savePopNameLabel": "Name",
     "savePopNamePh": "Blank keeps the product's original name",
-    "savePopNameHint": "Numbered -1/-2 for many · same name gets (1), never overwrites · cleared after each save",
+    "savePopNameHint": "Numbered -1/-2 for many · same name gets (1), never overwrites · applies to the next generated batch",
     "savePopGroupLabel": "Save into group",
     "savePopGroupKept": "Last selection kept — confirm directly",
     "savePopSearchPh": "Search groups to jump fast…",

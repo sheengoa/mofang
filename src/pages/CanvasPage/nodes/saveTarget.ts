@@ -7,6 +7,11 @@ import type { ResourceFolder } from "../../../types";
 // 化）；单张直接用基名，多张按「基名-1 / 基名-2」展开；库内同名冲突由
 // 后端加「 (1)」序号不覆盖；指定路径目标由前端拼基名（目录内覆盖沿用
 // 「另存是用户显式动作」的旧语义，目录选择本身不变）。
+//
+// 详情作用时机（用户 2026-11-21 定案）：基名/分组只作用于下一批产物
+// ——改详情不再把现有产物重存一份。旧行为（详情变更即重存）与命名一
+// 次性叠加成陷阱：先设名再重新执行工具时，名字套在旧产物上（内容张冠
+// 李戴），真正的新产物反而无名落库。改已有产物的名字走资源库改名。
 
 /** 库内保存的基名展开：第 index 张（0 起）的 baseName 参数；空基名 =
  *  产物原名（Rust 端留空即沿用）。 */
@@ -27,23 +32,33 @@ export function saveDirFileNameOf(sourcePath: string, base: string, count: numbe
   return `${stem}${ext}`;
 }
 
-/** 已保存产物指纹：上游路径 + 目标详情（分组/基名）拼接。详情变更即
- *  重存一份（旧文件保留，与换保存目标同语义）。
- *  兼容约定：分组/基名双空时保持改版前的 join("\n") 格式逐字一致——
- *  存量节点（指纹是旧格式）升级后首刷不触发冗余重存；设详情后走 JSON
- *  格式，详情清除回双空则与最初无详情保存匹配（不再补存，旧文件保留
- *  原则一致）。 */
-export function saveFingerprintOf(paths: string[], group: string, name: string): string {
-  if (!group && !name) return paths.join("\n");
-  return JSON.stringify([paths, group, name]);
+/** 已保存产物指纹：只含上游产物路径（2026-11-21 定案：详情不进指纹
+ *  ——基名/分组编辑不触发重存，保存时点读当前详情；指纹变化只由产物
+ *  换批驱动）。换保存目标（auto_target/auto_dir）仍整体重置走重存，
+ *  位置变化属「现有产物换地方」，与命名语义不同。 */
+export function saveFingerprintOf(paths: string[]): string {
+  return paths.join("\n");
 }
 
-/** 保存成功后应落的指纹（2026-11-14 用户定案：命名一次性——名字属于
- *  上一批产物，保存成功即清空，不带入下一批；分组路径保留记忆）。指纹
- *  必须同步按空名计算：只清 auto_name 不动指纹，管线下一拍会因指纹不
- *  符把现有产物冗余重存一份。 */
-export function savedFingerprintAfter(paths: string[], group: string): string {
-  return saveFingerprintOf(paths, group, "");
+/** 指纹比对（含存量兼容）：旧版指纹含详情——裸 join("\n")（详情双空，
+ *  与新格式逐字同形）或 JSON [paths, group, name]（任一详情非空）。JSON
+ *  形态取路径部分比对，保证存量节点升级后首刷不因格式不同把现有产物
+ *  冗余重存一份（无名副本入库）。 */
+export function savedFingerprintMatches(stored: string, paths: string[]): boolean {
+  const raw = paths.join("\n");
+  if (stored === raw) return true;
+  if (!stored.startsWith("[")) return false;
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return (
+      Array.isArray(parsed) &&
+      Array.isArray(parsed[0]) &&
+      (parsed[0] as unknown[]).every((part) => typeof part === "string") &&
+      (parsed[0] as string[]).join("\n") === raw
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface SaveGroupRow {

@@ -1143,7 +1143,7 @@
     "savePopClose": "关闭",
     "savePopNameLabel": "名称",
     "savePopNamePh": "留空使用产物原名",
-    "savePopNameHint": "多张自动 -1/-2 · 同名加 (1) 不覆盖 · 保存成功后自动清空",
+    "savePopNameHint": "多张自动 -1/-2 · 同名加 (1) 不覆盖 · 名字在下一次产物生成时生效",
     "savePopGroupLabel": "保存到分组",
     "savePopGroupKept": "上次选择已保留，可直接确定",
     "savePopSearchPh": "搜索分组名，快速定位…",

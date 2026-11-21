@@ -37,7 +37,8 @@ export function SaveMediaBody({ node, services }: NodeProps) {
   const autoError = meta.auto_error ?? "";
   // 目标行文案：库目标=分组名（空=未分组），指定路径=目录路径；名称空=
   // 「用产物原名」弱化显示（2026-11-14 命名一次性：保存成功清名后目标
-  // 行一眼可辨「名字已清」）。点击开浮层改分组/基名（详情变更自动重存）。
+  // 行一眼可辨「名字已清」）。点击开面板改分组/基名（详情只作用于下一
+  // 批产物，2026-11-21 定案，见 saveTarget.ts）。
   const groupName = (meta.auto_group ?? "").trim() || t("canvas.savePopUngrouped");
   const nameText = (meta.auto_name ?? "").trim();
   const targetLabel =

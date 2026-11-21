@@ -5,7 +5,7 @@ import {
   groupAncestors,
   isGroupRowVisible,
   saveBaseNameOf,
-  savedFingerprintAfter,
+  savedFingerprintMatches,
   saveDirFileNameOf,
   saveFingerprintOf,
   searchGroupRows,
@@ -13,10 +13,12 @@ import {
 } from "./saveTarget";
 
 // 保存目标详情纯逻辑（2026-11-10 用户定案）：基名留空=产物原名；单张
-// 直接用，多张按 -1/-2 展开；指定路径目标前端拼名；指纹含目标详情，
-// 详情变更即重存；分组树拍平首行固定未分组、子级带深度。
+// 直接用，多张按 -1/-2 展开；指定路径目标前端拼名；分组树拍平首行固定
+// 未分组、子级带深度。
 // 2026-11-14 用户定案（原型 specs/原型-保存目标面板.html）：折叠树默认
-// 只列顶级分组、搜索平铺命中带父路径、保存成功清名指纹按空名对齐。
+// 只列顶级分组、搜索平铺命中带父路径；命名一次性——保存成功清名。
+// 2026-11-21 用户定案：详情只作用于下一批产物——指纹只含产物路径，
+// 改详情不重存现有产物；旧版含详情指纹（JSON 形态）按路径部分兼容。
 // 2026-11-14 用户定案（原型 specs/原型-保存目标面板-新建分组.html）：
 // 面板内新建分组——父路径拼段名入库、同级同名先拦不丢词。
 
@@ -57,22 +59,43 @@ describe("saveDirFileNameOf", () => {
   });
 });
 
-describe("saveFingerprintOf", () => {
-  it("产物不变但分组/基名变更时指纹变化（触发重存）", () => {
+describe("saveFingerprintOf（指纹只含产物路径）", () => {
+  it("指纹等于路径 join：产物换批才变化，与详情无关", () => {
     const paths = ["a.png"];
-    const base = saveFingerprintOf(paths, "方案图", "截图");
-    expect(base).toBe(saveFingerprintOf(paths, "方案图", "截图"));
-    expect(base).not.toBe(saveFingerprintOf(paths, "未分组", "截图"));
-    expect(base).not.toBe(saveFingerprintOf(paths, "方案图", ""));
-    expect(base).not.toBe(saveFingerprintOf(["b.png"], "方案图", "截图"));
+    expect(saveFingerprintOf(paths)).toBe("a.png");
+    expect(saveFingerprintOf(["a.png", "b.png"])).toBe("a.png\nb.png");
+    // 产物不变 → 同指纹（改基名/分组不触发重存的根基）
+    expect(saveFingerprintOf(["a.png"])).toBe(saveFingerprintOf(["a.png"]));
+    // 产物换批 → 指纹必变
+    expect(saveFingerprintOf(["a.png"])).not.toBe(saveFingerprintOf(["b.png"]));
+  });
+});
+
+describe("savedFingerprintMatches（存量指纹兼容）", () => {
+  const paths = ["cache/gen/u1.mp3"];
+
+  it("新格式（裸路径串）逐字相等即匹配", () => {
+    expect(savedFingerprintMatches(saveFingerprintOf(paths), paths)).toBe(true);
+    expect(savedFingerprintMatches(paths.join("\n"), paths)).toBe(true);
   });
 
-  it("空详情指纹与改版前 join 格式逐字一致（存量节点升级零重存）", () => {
-    const paths = ["cache/gen/u1-0.png", "cache/gen/u1-1.png"];
-    expect(saveFingerprintOf(paths, "", "")).toBe(paths.join("\n"));
-    // 任一详情非空即走新格式（设详情仍触发重存）
-    expect(saveFingerprintOf(paths, "", "截图")).not.toBe(paths.join("\n"));
-    expect(saveFingerprintOf(paths, "方案图", "")).not.toBe(paths.join("\n"));
+  it("旧版 JSON 指纹取路径部分比对：升级首刷不冗余重存", () => {
+    const legacyNamed = JSON.stringify([paths, "方案图", "截图"]);
+    const legacyGrouped = JSON.stringify([paths, "方案图", ""]);
+    expect(savedFingerprintMatches(legacyNamed, paths)).toBe(true);
+    expect(savedFingerprintMatches(legacyGrouped, paths)).toBe(true);
+    // 路径部分不同（真换批）不匹配，照常触发保存
+    expect(savedFingerprintMatches(legacyNamed, ["cache/gen/u2.mp3"])).toBe(false);
+  });
+
+  it("空指纹（从未保存）不匹配任何产物", () => {
+    expect(savedFingerprintMatches("", paths)).toBe(false);
+  });
+
+  it("非法 JSON 与畸形结构按不匹配处理（下一拍照常保存）", () => {
+    expect(savedFingerprintMatches("[broken", paths)).toBe(false);
+    expect(savedFingerprintMatches("[\"不是路径数组\"]", paths)).toBe(false);
+    expect(savedFingerprintMatches("[[1,2],\"方案图\",\"\"]", paths)).toBe(false);
   });
 });
 
@@ -169,18 +192,6 @@ describe("searchGroupRows（搜索平铺命中）", () => {
     expect(searchGroupRows(rows, "未分组")).toEqual([]);
     expect(searchGroupRows(rows, "")).toEqual([]);
     expect(searchGroupRows(rows, "不存在")).toEqual([]);
-  });
-});
-
-describe("savedFingerprintAfter（保存成功清名后的指纹对齐）", () => {
-  it("等于按空名计算的指纹：管线下一拍不再冗余重存", () => {
-    const paths = ["a.png", "b.png"];
-    expect(savedFingerprintAfter(paths, "方案图")).toBe(saveFingerprintOf(paths, "方案图", ""));
-    expect(savedFingerprintAfter(paths, "")).toBe(saveFingerprintOf(paths, "", ""));
-    // 双空走 join 格式兼容约定
-    expect(savedFingerprintAfter(paths, "")).toBe(paths.join("\n"));
-    // 与保存时（带名）指纹不同：清名本身不靠它触发重存（落库即对齐）
-    expect(savedFingerprintAfter(paths, "方案图")).not.toBe(saveFingerprintOf(paths, "方案图", "旧名"));
   });
 });
 

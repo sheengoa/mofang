@@ -3,20 +3,21 @@ import type { ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useCanvasStore, type SaveMediaMeta } from "../../../stores/canvasStore";
 import { SaveRuntimeCtx, type SaveRuntime } from "./saveRuntimeCtx";
-import { saveBaseNameOf, savedFingerprintAfter, saveDirFileNameOf, saveFingerprintOf } from "./saveTarget";
+import { saveBaseNameOf, savedFingerprintMatches, saveDirFileNameOf, saveFingerprintOf } from "./saveTarget";
 import { upstreamMediaOf } from "./upstream";
 
 // 自动保存管线运行时 Provider（决策 19：连线后的下一步是选保存位置，
 // 产物一出现即自动落盘）。挂画布节点层外圈，SaveMediaBody 经
 // useSaveRuntime（saveRuntimeCtx）取用户操作；触发 effect 在此
-// 自驱动（依赖 store 订阅）。目标详情（库内分组 auto_group + 基名
-// auto_name）纳入指纹：详情变更即对现有产物自动重存一份，旧文件保留
-// （2026-11-10 用户定案：分组/基名可配 + 冲突加 (1) 不覆盖）。
+// 自驱动（依赖 store 订阅）。指纹只含产物路径：详情（库内分组
+// auto_group + 基名 auto_name）不进指纹，改详情不触发对现有产物的
+// 重存——保存时点读当前详情，作用于下一批产物（2026-11-21 用户定案，
+// 撤销 2026-11-10「详情变更即重存」：与命名一次性叠加会先设名再重抽
+// 时把名字套上旧产物、新产物反而无名落库）。换保存目标仍整体重置重存。
 //
-// 命名一次性（2026-11-14 用户定案：名字属于上一批产物，下一批不继承）
-// ——保存成功即清 auto_name；指纹同步按空名重算落库（savedFingerprint-
-// After），否则管线下一拍因指纹不符把现有产物冗余重存一份。分组路径
-// 保留记忆（下次保存沿用上次分组，可再改）。
+// 命名一次性（2026-11-14 用户定案：名字属于它命名的那批产物，下一批
+// 不继承）——保存成功即清 auto_name；分组路径保留记忆（下次保存沿用
+// 上次分组，可再改）。改已有产物的名字走资源库改名。
 
 export function SaveRuntimeProvider({ children }: { children: ReactNode }) {
   const nodes = useCanvasStore((s) => s.nodes);
@@ -53,12 +54,13 @@ export function SaveRuntimeProvider({ children }: { children: ReactNode }) {
 
   const setSaveTargetDetails = useCallback(
     (nodeId: string, group: string, name: string) => {
+      // 详情只作用于下一批产物：不清指纹、不重存现有产物、也不动
+      // auto_state——在途保存的「saving」守卫不能被详情写入拆掉（否则
+      // effect 在保存完成前重入，按旧指纹再存一份）。保存失败后的重试
+      // 走徽章（retrySaveAuto），重试本就按最新详情取参。
       writeSaveMeta(nodeId, {
         auto_group: group,
         auto_name: name,
-        auto_state: "",
-        auto_error: "",
-        auto_fingerprint: "",
       });
     },
     [writeSaveMeta],
@@ -117,13 +119,12 @@ export function SaveRuntimeProvider({ children }: { children: ReactNode }) {
             await invoke("canvas_export_to_path", { sourcePath: path, target: `${base}/${fileName}` });
           }
         }
-        // 成功即清命名（命名一次性，不带入下一批）+ 指纹按空名对齐：
-        // 下一拍 paths 不变时指纹匹配不再重存；用户再设新名走详情变更
-        // 语义照常触发重存。
+        // 成功即清命名（命名一次性，不带入下一批）；指纹只含产物路径，
+        // 与详情无关——下一拍产物不变时不再重存，改详情也不触发。
         writeSaveMeta(nodeId, {
           auto_state: "saved",
           auto_error: "",
-          auto_fingerprint: savedFingerprintAfter(paths, group),
+          auto_fingerprint: saveFingerprintOf(paths),
           auto_name: "",
           status: "saved",
           target: target === "library" ? "library" : "path",
@@ -139,8 +140,9 @@ export function SaveRuntimeProvider({ children }: { children: ReactNode }) {
     [writeSaveMeta],
   );
 
-  /** 自动保存管线：目标已设的保存节点，上游产物 + 目标详情指纹变化即
-   *  自动导出。error 态停自动重试（等用户点徽章），saving 态防并发。 */
+  /** 自动保存管线：目标已设的保存节点，上游产物路径变化即按当前详情
+   *  自动导出（详情变更不触发——只作用于下一批产物）。error 态停自动
+   *  重试（等用户点徽章），saving 态防并发。 */
   useEffect(() => {
     for (const node of nodes) {
       const meta = node.metadata;
@@ -150,10 +152,9 @@ export function SaveRuntimeProvider({ children }: { children: ReactNode }) {
       if (meta.auto_state === "saving" || meta.auto_state === "error") continue;
       const paths = upstreamMediaOf(nodes, connections, node.id)?.paths ?? [];
       if (!paths.length) continue;
+      if (savedFingerprintMatches(meta.auto_fingerprint ?? "", paths)) continue;
       const group = meta.auto_group ?? "";
       const name = meta.auto_name ?? "";
-      const fingerprint = saveFingerprintOf(paths, group, name);
-      if (meta.auto_fingerprint === fingerprint) continue;
       void runAutoSave(node.id, target === "dir" ? "dir" : "library", meta.auto_dir ?? "", paths, group, name);
     }
   }, [nodes, connections, runAutoSave]);
