@@ -276,12 +276,16 @@
 }
 
 /* 视频盒同 inputs.css 视频段：播放条占网格第二行，高度吃满画面轨、
-   宽度随比例推导，横版超限 max-width 保底 contain 留白不变形。 */
+   宽度随比例推导，横版超限 max-width 保底 contain 留白不变形。
+   max-height:100% 同 inputs.css 视频段必带——基类 330px 自动高帽残留
+   会把保存视频产物钉死在 330 高，拉伸节点画面不跟手（2026-11-21
+   用户实测同源问题，与图像侧 .fc-media-box 规则一并重置两轴）。 */
 .fc-root .pc-node.pc-resized .fc-save-stage.filled .media-playback-video {
   height: 100%;
   width: auto;
   aspect-ratio: var(--media-ar, auto);
   max-width: 100%;
+  max-height: 100%;
   margin: auto;
   background: none;
 }

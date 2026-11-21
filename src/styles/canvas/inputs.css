@@ -409,22 +409,42 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+/* 加载音频（无画面轨）在拉伸后的舞台内垂直居中——与预览音频段（本文件
+   末尾 :not(.has-video) 规则）同一语言：flex:none 摘掉共享规则的 grow
+   再交 auto margin 居中（Chrome 先算 grow 后给 auto margin 分空间，
+   只写 margin 撤不掉 grow 就永远贴顶——2026-11-21 实测，举一反三随
+   视频跟随问题一并修正）。 */
+.fc-root .pc-node.pc-resized .fc-load-media .media-playback:not(.has-video) {
+  flex: none;
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
 /* 视频盒与图像盒语义同（最大等比盒）但公式不同构：播放器网格第二行
    是播放条，容器取 cqh 会把条算进可用高——照监视器段先例（2026-11-07
    实测定案）高度吃满画面轨、宽度随 --media-ar 推导；横版超限 max-width
-   保底，contain 居中留白不变形（黑底已移除，留白透节点表面）。 */
+   保底，contain 居中留白不变形（黑底已移除，留白透节点表面）。
+   max-height:100% 必须随行重置——基类（components/media.css）的 330px
+   自动高帽在这里残留会把画面钉死在 330 高（2026-11-21 用户实测：加载
+   视频节点拉伸后画面不跟手而加载图像正常——图像侧 fc-media-box 规则
+   一直带着这条重置，视频侧漏了），与监视器段（canvas-video-tools.css
+   同样带 max-height:100%）对齐。 */
 .fc-root .pc-node.pc-resized .fc-load-media .media-playback-video,
 .fc-root .pc-node.pc-resized .fc-node-form > .media-playback .media-playback-video {
   height: 100%;
   width: auto;
   aspect-ratio: var(--media-ar, auto);
   max-width: 100%;
+  max-height: 100%;
   margin: auto;
   background: none;
 }
 
-/* 预览音频（无画面轨）：播放器条表单内垂直居中，横向保持满行。 */
+/* 预览音频（无画面轨）：播放器条表单内垂直居中，横向保持满行。flex:none
+   同加载音频段——共享让位规则的 grow 1 会先吃光自由空间，auto margin
+   拿不到空间，居中从未真正生效过（2026-11-21 实测修正）。 */
 .fc-root .pc-node.pc-resized .fc-node-form > .media-playback:not(.has-video) {
+  flex: none;
   margin-top: auto;
   margin-bottom: auto;
 }
