@@ -463,18 +463,22 @@
 }
 
 /* ── 媒体引用胶囊（详情页图文混排/兜底段/径向预览与新建窗口标记同族）──
-   与 clipboard-create 标记逐行同构：thumb 缩略位 + 编号标签，空缩略位由
-   mask 图标占位（图标只活在样式层，跟随字色）；视频缩略位命中封面帧
-   （useVideoPosterData，与卡片海报共享抽帧缓存）后换真实画面。 */
+   「云絮玻璃」皮肤（2026-11-22 原型定稿，clipboard-create 标记逐行同构）：
+   全圆胶囊 + 玻璃质感高光（上内高光 + 同色软投影）+ 悬浮轻抬；视频胶囊
+   独立紫罗兰（视频类型色，与 media/cards 的 #AF52DE 同源）；缩略位方形
+   （19×19 · 6px 圆角）带白色细环。空缩略位由 mask 图标占位（图标只活在
+   样式层，跟随字色）；视频缩略位命中封面帧（useVideoPosterData，与卡片
+   海报共享抽帧缓存）后换真实画面。 */
 .media-ref-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin: 0 2px;
-  padding: 2px 8px 2px 3px;
-  border: 1px solid var(--accent-border-soft);
-  border-radius: 7px;
-  background: var(--accent-bg);
+  gap: 6px;
+  margin: 0 3px;
+  padding: 3px 13px 3px 4px;
+  border: 1px solid rgba(0, 122, 255, 0.3);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.14), rgba(0, 122, 255, 0.07));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(0, 122, 255, 0.14);
   color: var(--accent);
   font: inherit;
   font-weight: var(--weight-medium);
@@ -482,12 +486,35 @@
   vertical-align: baseline;
   cursor: pointer;
   user-select: none;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
 }
 
 .media-ref-capsule:hover,
 .media-ref-capsule:focus-visible {
-  border-color: var(--accent);
+  border-color: rgba(0, 122, 255, 0.55);
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.2), rgba(0, 122, 255, 0.11));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 10px rgba(0, 122, 255, 0.22);
+  transform: translateY(-1px);
   outline: none;
+}
+
+/* 视频胶囊：紫罗兰独立色，扫一眼即可分辨媒体类型。 */
+.media-ref-capsule.is-video {
+  border-color: rgba(175, 82, 222, 0.32);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.13), rgba(175, 82, 222, 0.06));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(175, 82, 222, 0.14);
+  color: #7a2fbe;
+}
+
+.media-ref-capsule.is-video:hover,
+.media-ref-capsule.is-video:focus-visible {
+  border-color: rgba(175, 82, 222, 0.6);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.2), rgba(175, 82, 222, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 10px rgba(175, 82, 222, 0.24);
 }
 
 .media-ref-capsule-thumb {
@@ -495,11 +522,12 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 15px;
-  border-radius: 4px;
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--chip-bg);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
 }
 
 .media-ref-capsule-thumb img {
@@ -526,6 +554,49 @@
   background: currentColor;
   -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
   mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
+}
+
+/* 暗色主题：填充加深一档、白色高光换弱环、投影转黑底（玻璃质感在纯黑
+   上靠色层差而非阴影区分）。 */
+[data-theme="dark"] .media-ref-capsule {
+  border-color: rgba(0, 122, 255, 0.42);
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.2), rgba(0, 122, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+[data-theme="dark"] .media-ref-capsule:hover,
+[data-theme="dark"] .media-ref-capsule:focus-visible {
+  border-color: rgba(0, 122, 255, 0.65);
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.28), rgba(0, 122, 255, 0.15));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 80, 200, 0.35);
+}
+
+[data-theme="dark"] .media-ref-capsule.is-video {
+  border-color: rgba(175, 82, 222, 0.45);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.2), rgba(175, 82, 222, 0.1));
+  color: #cf9df1;
+}
+
+[data-theme="dark"] .media-ref-capsule.is-video:hover,
+[data-theme="dark"] .media-ref-capsule.is-video:focus-visible {
+  border-color: rgba(175, 82, 222, 0.68);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.28), rgba(175, 82, 222, 0.15));
+}
+
+[data-theme="dark"] .media-ref-capsule-thumb {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* 减动效偏好：关掉悬浮过渡；轻抬位移直接归零（ctx-menu/card 同款约定）。 */
+@media (prefers-reduced-motion: reduce) {
+  .media-ref-capsule {
+    transition: none;
+  }
+
+  .media-ref-capsule:hover,
+  .media-ref-capsule:focus-visible {
+    transform: none;
+  }
 }
 
 /* ── 媒体引用灯箱内容壳（容器/关闭钮复用 chrome.css .image-lightbox）──

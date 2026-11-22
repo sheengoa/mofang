@@ -670,21 +670,25 @@
   box-shadow: 0 0.5px 0 0 rgba(255,255,255,0.03) inset;
 }
 
-/* 标记胶囊（图片/文件同族）：小缩略位 + 编号标签。缩略位有真实 dataUrl
-   时渲染 <img> cover 填充，空置时由 mask 图标占位（图标只活在样式层——
-   标记在原生 DOM 中创建，Icons 是 JSX 不可直接用；序列化仍是纯编号文本，
+/* 标记胶囊（图片/文件同族）：小缩略位 + 编号标签。「云絮玻璃」皮肤
+   （2026-11-22 原型定稿，与 shared.css 的 .media-ref-capsule 逐行同构）：
+   全圆胶囊 + 玻璃质感高光 + 悬浮轻抬，视频标记独立紫罗兰，缩略位方形
+   （19×19 · 6px 圆角）带白色细环。缩略位有真实 dataUrl 时渲染 <img>
+   cover 填充，空置时由 mask 图标占位（图标只活在样式层——标记在原生
+   DOM 中创建，Icons 是 JSX 不可直接用；序列化仍是纯编号文本，
    getEditorContent 克隆重写，胶囊内嵌元素不进正文）。 */
 .clipboard-create-image-marker,
 .clipboard-create-video-marker,
 .clipboard-create-file-marker {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin: 0 2px;
-  padding: 2px 8px 2px 3px;
-  border: 1px solid var(--accent-border-soft);
-  border-radius: 7px;
-  background: var(--accent-bg);
+  gap: 6px;
+  margin: 0 3px;
+  padding: 3px 13px 3px 4px;
+  border: 1px solid rgba(0, 122, 255, 0.3);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.14), rgba(0, 122, 255, 0.07));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(0, 122, 255, 0.14);
   color: var(--accent);
   font: inherit;
   font-weight: var(--weight-medium);
@@ -692,6 +696,19 @@
   vertical-align: baseline;
   cursor: pointer;
   user-select: none;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+/* 视频标记：紫罗兰独立色（与 media/cards 视频类型色同源）。 */
+.clipboard-create-video-marker {
+  border-color: rgba(175, 82, 222, 0.32);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.13), rgba(175, 82, 222, 0.06));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(175, 82, 222, 0.14);
+  color: #7a2fbe;
 }
 
 .clipboard-create-marker-thumb {
@@ -699,11 +716,12 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 15px;
-  border-radius: 4px;
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--chip-bg);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
 }
 
 .clipboard-create-marker-thumb img {
@@ -762,15 +780,77 @@
   opacity: 0.7;
 }
 
-.clipboard-create-image-marker[data-pending="true"] {
-  cursor: wait;
-  opacity: 0.7;
+/* 悬浮轻抬（与 .media-ref-capsule 同族手感）。 */
+.clipboard-create-image-marker:hover,
+.clipboard-create-image-marker:focus-visible,
+.clipboard-create-file-marker:hover,
+.clipboard-create-file-marker:focus-visible {
+  border-color: rgba(0, 122, 255, 0.55);
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.2), rgba(0, 122, 255, 0.11));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 10px rgba(0, 122, 255, 0.22);
+  transform: translateY(-1px);
+  outline: none;
 }
 
-.clipboard-create-image-marker:hover,
-.clipboard-create-image-marker:focus-visible {
-  border-color: var(--accent);
+.clipboard-create-video-marker:hover,
+.clipboard-create-video-marker:focus-visible {
+  border-color: rgba(175, 82, 222, 0.6);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.2), rgba(175, 82, 222, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 3px 10px rgba(175, 82, 222, 0.24);
+  transform: translateY(-1px);
   outline: none;
+}
+
+/* 暗色主题：填充加深、白色高光换弱环、投影转黑底。 */
+[data-theme="dark"] .clipboard-create-image-marker,
+[data-theme="dark"] .clipboard-create-video-marker,
+[data-theme="dark"] .clipboard-create-file-marker {
+  border-color: rgba(0, 122, 255, 0.42);
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.2), rgba(0, 122, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+[data-theme="dark"] .clipboard-create-video-marker {
+  border-color: rgba(175, 82, 222, 0.45);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.2), rgba(175, 82, 222, 0.1));
+  color: #cf9df1;
+}
+
+[data-theme="dark"] .clipboard-create-image-marker:hover,
+[data-theme="dark"] .clipboard-create-image-marker:focus-visible,
+[data-theme="dark"] .clipboard-create-file-marker:hover,
+[data-theme="dark"] .clipboard-create-file-marker:focus-visible {
+  border-color: rgba(0, 122, 255, 0.65);
+  background: linear-gradient(180deg, rgba(0, 122, 255, 0.28), rgba(0, 122, 255, 0.15));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 80, 200, 0.35);
+}
+
+[data-theme="dark"] .clipboard-create-video-marker:hover,
+[data-theme="dark"] .clipboard-create-video-marker:focus-visible {
+  border-color: rgba(175, 82, 222, 0.68);
+  background: linear-gradient(180deg, rgba(175, 82, 222, 0.28), rgba(175, 82, 222, 0.15));
+}
+
+[data-theme="dark"] .clipboard-create-marker-thumb {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* 减动效偏好：关掉悬浮过渡；轻抬位移直接归零（ctx-menu/card 同款约定）。 */
+@media (prefers-reduced-motion: reduce) {
+  .clipboard-create-image-marker,
+  .clipboard-create-video-marker,
+  .clipboard-create-file-marker {
+    transition: none;
+  }
+
+  .clipboard-create-image-marker:hover,
+  .clipboard-create-image-marker:focus-visible,
+  .clipboard-create-video-marker:hover,
+  .clipboard-create-video-marker:focus-visible,
+  .clipboard-create-file-marker:hover,
+  .clipboard-create-file-marker:focus-visible {
+    transform: none;
+  }
 }
 
 /* 剪藏建档的图片预览灯箱与资源详情灯箱（components.css .image-lightbox）
