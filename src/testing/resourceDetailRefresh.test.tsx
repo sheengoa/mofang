@@ -4,7 +4,7 @@
 // 刷新（兼作重试入口）、编辑态与历史版本预览态隐藏（防误伤草稿、防与
 // 快照语义冲突）。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 
 afterEach(() => {
   cleanup();
@@ -160,3 +160,49 @@ describe("资源详情页刷新按钮", () => {
     expect(findButton(container, "刷新")).toBeUndefined();
   });
 });
+
+describe("详情页编辑门槛（has_images 分形态）", () => {
+  it("资源形态：带图像的文件承载文本资源双击正文进入编辑态（has_images 不再一刀切）", async () => {
+    const { container } = renderDetail({
+      has_images: true,
+      resource_file_size: 200,
+    });
+    await waitFor(() => {
+      expect(container.querySelector("[data-chunk-start]")?.textContent).toContain("旧正文");
+    });
+    // 编辑入口按钮出现
+    expect(findButton(container, "编辑内容")).toBeTruthy();
+    // 双击正文块进入编辑态（textarea 替换只读正文）
+    fireEvent.doubleClick(container.querySelector("[data-chunk-start]") as HTMLElement);
+    await waitFor(() => {
+      expect(container.querySelector("textarea")).toBeTruthy();
+    });
+  });
+
+  it("record 形态：图文暂存记录保持只读（占位符归新建窗口编辑器维护）", async () => {
+    const onSaveContent = vi.fn(async () => {});
+    render(
+      <ResourceDetailPage
+        record={{ ...record, has_images: true }}
+        typeLabel={() => "文本"}
+        onBack={() => {}}
+        onDelete={() => {}}
+        onRecordUpdated={() => {}}
+        hideResourceOps
+        onSaveContent={onSaveContent}
+      />,
+    );
+    await waitFor(() => {
+      expect(containerQuery()?.textContent).toContain("旧正文");
+    });
+    expect(findButton(document.body, "编辑内容")).toBeFalsy();
+    fireEvent.doubleClick(document.querySelector("[data-chunk-start]") as HTMLElement);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // 只读：无编辑态 textarea
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+});
+
+function containerQuery() {
+  return document.querySelector("[data-chunk-start]");
+}

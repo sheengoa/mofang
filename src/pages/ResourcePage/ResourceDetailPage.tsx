@@ -315,11 +315,13 @@ export default function ResourceDetailPage({
   // 字符数估算。
   // 编辑目标的形态分派（2026-11-14 用户定案：编辑完全复用资源库详情页
   // 交互，双击进入页内编辑态、不弹窗）：资源形态取材与保存都是 backing
-  // 文件；record 形态（主窗口剪切板/快捷输入）编辑目标是记录正文本身
-  // （数据库文本/链接），保存经 onSaveContent 注入，文件类记录保持只读
-  // （文件语义归资源库，主窗口纯展示预览）。
-  const contentEditable = !record.has_images
-    && fullTextContent !== null
+  // 文件——含图像/视频/文件引用的 .md 也在内（引用即 markdown 文本，正文
+  // textarea 原文往返、语法自然保留；2026-11-22 用户定案解除 has_images
+  // 一刀切，此前双击无法进入编辑的根因）；record 形态（主窗口剪切板/
+  // 快捷输入）编辑目标是记录正文本身（数据库文本/链接），保存经
+  // onSaveContent 注入，图文暂存记录保持只读（正文含 [Image #N] 占位符，
+  // 须由新建窗口的图文编辑器维护——recordTextEditable 内含 !has_images）。
+  const contentEditable = fullTextContent !== null
     && !textDetailTruncated
     && (record.resource_file_size ?? fullTextContent.length) <= 1024 * 1024
     && (hideResourceOps
@@ -808,10 +810,6 @@ export default function ResourceDetailPage({
                 applyAnnotation={applyAnnotation}
                 clearAnnotationsInRange={clearAnnotationsInRange}
                 copySelectedText={copySelectedText}
-                onImageZoom={(src) => setLightboxSrc(src)}
-                lightboxSrc={lightboxSrc}
-                onLightboxClose={() => setLightboxSrc(null)}
-                imageAlt={title}
               />
             ) : (
               <ResourceSegments segments={segments || []} />

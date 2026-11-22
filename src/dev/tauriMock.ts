@@ -59,6 +59,8 @@ export function installBrowserMock(): void {
   const callbacks = new Map<number, (...args: unknown[]) => void>();
   let callbackSeq = 1;
   let eventSeq = 1;
+  // 最近一次注册的径向呼出监听器：窗口重聚焦时补发呼出（见 listen 分支注释）。
+  const radialShowEntry: { current: MockEventListener | null } = { current: null };
 
   (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -78,6 +80,18 @@ export function installBrowserMock(): void {
             const eventId = nextMockEventId();
             mockEventListeners.push(entry);
             mockEventEntries.set(eventId, entry);
+            // 径向呼出事件：真机由快捷键/mofang-ctl 先显窗再广播，浏览器
+            // mock 没有这条链路——监听器一注册就补发一次「呼出」，窗口重
+            // 聚焦（浏览器里切标签回来）也补发，对齐「呼出即可见」体感；
+            // 否则页面永远停在停泊态（main opacity:0 全白）。组件对未经
+            // hide 的重复 show 已有防御重置，重复补发安全。
+            const eventName: string = args.event;
+            if (eventName === "radial-menu-show") {
+              radialShowEntry.current = entry.cb;
+              queueMicrotask(() => {
+                entry.cb({ event: eventName, payload: { theme: "system" }, id: 0 });
+              });
+            }
             return Promise.resolve(eventId);
           }
           return Promise.resolve(nextMockEventId());
@@ -111,6 +125,16 @@ export function installBrowserMock(): void {
   // OS 拖入链路 mockEmit("tauri://drag-drop", { paths, position })。
   (window as unknown as { __TAURI_MOCK_EMIT__?: (event: string, payload: unknown) => void }).__TAURI_MOCK_EMIT__ =
     mockEmit;
+  // 窗口重聚焦即视为再次呼出径向菜单：真实后端里失焦会隐藏窗口（启动器
+  // 式行为）、快捷键呼出重新广播 show；浏览器里窗口不隐藏，切标签回来
+  // 若无补发就会停在停泊态全白。
+  window.addEventListener("focus", () => {
+    radialShowEntry.current?.({
+      event: "radial-menu-show",
+      payload: { theme: "system" },
+      id: 0,
+    });
+  });
 
   try {
     window.localStorage.setItem("resource_view_mode", "project");

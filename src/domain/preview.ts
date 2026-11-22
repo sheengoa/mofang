@@ -324,6 +324,66 @@ export function parseResourceMarkdownSegments(
   return segments;
 }
 
+/** 引用切段 → 段落流（详情页混排与文本卡片共用）：text 段按换行拆行，
+ *  媒体段内联到当前行尾——粘贴时图片/视频/文件的 token 就在行内（无
+ *  换行），渲染必须保持原排版而不是把胶囊逐个拆成独立块。空行（连续
+ *  换行）产出空数组行，渲染方以 <br> 兜住行高；text item 携带全文偏移
+ *  start（标注划选换算沿用 data-chunk-start 体系）。 */
+export type ResourceMarkdownFlowItem =
+  | { kind: "text"; text: string; start: number }
+  | { kind: "image"; path: string; alt: string }
+  | { kind: "video"; path: string }
+  | { kind: "file"; path: string; name: string };
+
+export function groupResourceMarkdownFlow(
+  segments: ResourceMarkdownSegment[],
+): ResourceMarkdownFlowItem[][] {
+  const lines: ResourceMarkdownFlowItem[][] = [[]];
+  for (const segment of segments) {
+    if (segment.kind !== "text") {
+      lines[lines.length - 1].push(
+        segment.kind === "image"
+          ? { kind: "image", path: segment.path, alt: segment.alt }
+          : segment.kind === "video"
+            ? { kind: "video", path: segment.path }
+            : { kind: "file", path: segment.path, name: segment.name },
+      );
+      continue;
+    }
+    const parts = segment.text.split("\n");
+    let consumed = 0;
+    parts.forEach((part, index) => {
+      if (index > 0) {
+        consumed += 1; // 换行符本身
+        lines.push([]);
+      }
+      if (part.length > 0) {
+        lines[lines.length - 1].push({ kind: "text", text: part, start: segment.start + consumed });
+        consumed += part.length;
+      }
+    });
+  }
+  return lines;
+}
+
+/** 资源 .md 预览文本 → 径向预览段：引用切段映射为交错段（与详情页同族
+ *  的胶囊形态），无任何引用回退整段文本（零行为变化）。径向条目预览的
+ *  文本取材分支消费（useRadialPreview）。 */
+export function resourceTextToRadialSegments(
+  content: string,
+  markdownPath?: string,
+): RadialPreviewSegment[] {
+  const mdSegments = parseResourceMarkdownSegments(content, markdownPath);
+  if (!mdSegments.some((mdSegment) => mdSegment.kind !== "text")) {
+    return [{ type: "text", content }];
+  }
+  return mdSegments.map((mdSegment) => mdSegment.kind === "text"
+    ? { type: "text", content: mdSegment.text }
+    : mdSegment.kind === "file"
+      ? { type: "file", name: mdSegment.name, path: mdSegment.path }
+      : { type: mdSegment.kind, path: mdSegment.path });
+}
+
 /** 编辑回填的附件拆分与正文还源（「已有内容」编辑唯一入口）：
  *  - 数据库记录正文含 token（字面 [Image|Video|File #N] / \uFFFC）→ 按
  *    attachments 顺序约定拆分，正文原样；

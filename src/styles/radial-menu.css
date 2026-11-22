@@ -1049,39 +1049,16 @@ html {
   white-space: pre-wrap;
 }
 
-/* 文件附件段：文件名条（tooltip 带完整路径），非媒体无内嵌预览。 */
-.content-preview-file {
-  padding: 9px 11px;
-  border: 1px dashed var(--separator);
-  border-radius: 7px;
-  background: var(--input-bg);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.content-preview-image {
-  display: block;
-  width: 100%;
-  /* 竖图/长图按面板可视高度展示（扣除标题栏、内边距与图片纵向外边距），
-     避免固定上限把竖图压成小条、面板大面积留白；混排内容超出时靠滚动。 */
-  max-height: calc(100vh - 96px);
+/* 媒体引用胶囊（MediaRefCapsule）的包裹行：与文本/播放器段同节奏的
+   纵向间距，胶囊左对齐不随面板拉伸。 */
+.content-preview-ref {
   margin: 10px 0;
-  border-radius: 6px;
-  object-fit: contain;
 }
 
-.content-preview-image-loading {
-  display: block;
-  width: 100%;
-  height: 96px;
-  margin: 10px 0;
-  border-radius: 6px;
-  background: var(--chip-bg);
+.content-preview-ref .media-ref-capsule {
+  margin: 0;
 }
 
-.content-preview-image-error,
 .content-preview-loading {
   display: flex;
   align-items: center;

@@ -197,9 +197,12 @@
   padding: calc(12px * var(--card-scale, 1));
   background: color-mix(in srgb, var(--accent) 5%, var(--input-bg));
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: calc(var(--text-sm) * var(--card-scale, 1));
-  line-height: 1.55;
+  /* 文本卡片字体与详情正文同源（用户定案「始终和点击进去的文本一致」）：
+     阅读版式无衬线 + 同字号 + 1.9 行高 + 同字距，仅按卡片缩放系数折算。 */
+  font-family: var(--font);
+  font-size: calc(var(--text-md) * var(--card-scale, 1));
+  line-height: 1.9;
+  letter-spacing: 0.01em;
   overflow: hidden;
   text-align: left;
   white-space: pre-wrap;
@@ -216,6 +219,9 @@
   width: 100%;
   min-height: 0;
   margin: 0;
+  /* dialog.css 基类的 line-height: 1.5 不覆盖容器对齐后的 1.9 阅读行距 */
+  line-height: inherit;
+  letter-spacing: inherit;
 }
 
 .resource-card-text-preview > .inline-text-file-preview {

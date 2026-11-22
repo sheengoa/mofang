@@ -171,6 +171,7 @@ describe("buildRadialPreviewSegments with file attachments", () => {
 // parseResourceMarkdownSegments：文件承载 .md 的图片/附件引用反解析。
 // 回归锚点：详情页曾把 markdown 图片引用当纯文本渲染，图片全部不可见。
 import { parseResourceMarkdownSegments, resolveRelativeResourceRef, resolveStashEditSource } from "./preview";
+import { groupResourceMarkdownFlow, resourceTextToRadialSegments } from "./preview";
 
 describe("resolveRelativeResourceRef", () => {
   it("resolves ./ and ../ segments against the markdown directory", () => {
@@ -310,5 +311,55 @@ describe("resolveStashEditSource", () => {
       videoPaths: ["c1.mp4", "c2.mp4"],
       filePaths: ["z.zip"],
     });
+  });
+});
+
+describe("resourceTextToRadialSegments", () => {
+  it("无引用回退整段文本（零行为变化）", () => {
+    expect(resourceTextToRadialSegments("第一行\n第二行", "C:/库/两条.md")).toEqual([
+      { type: "text", content: "第一行\n第二行" },
+    ]);
+  });
+
+  it("引用切段映射为交错段：文本原文、相对引用解析为绝对路径、文件带原名", () => {
+    const content = "开场![截图 1](.copy-creator/attachments/tx/i.png)中间[视频 1](.copy-creator/attachments/tx/v.mp4)尾[附件 1](.copy-creator/attachments/tx/材料.zip)";
+    expect(resourceTextToRadialSegments(content, "C:/库/两条.md")).toEqual([
+      { type: "text", content: "开场" },
+      { type: "image", path: "C:/库/.copy-creator/attachments/tx/i.png" },
+      { type: "text", content: "中间" },
+      { type: "video", path: "C:/库/.copy-creator/attachments/tx/v.mp4" },
+      { type: "text", content: "尾" },
+      { type: "file", name: "材料.zip", path: "C:/库/.copy-creator/attachments/tx/材料.zip" },
+    ]);
+  });
+});
+
+describe("groupResourceMarkdownFlow", () => {
+  it("无换行的连续引用与文本同行内联（粘贴时 token 不换行）", () => {
+    const segments = parseResourceMarkdownSegments(
+      "开头![截图 1](.a.png)![截图 2](.b.png)中间[视频 1](.c.mp4)结尾",
+      "C:/库/两条.md",
+    );
+    expect(groupResourceMarkdownFlow(segments)).toEqual([
+      [
+        { kind: "text", text: "开头", start: 0 },
+        { kind: "image", path: "C:/库/.a.png", alt: "截图 1" },
+        { kind: "image", path: "C:/库/.b.png", alt: "截图 2" },
+        { kind: "text", text: "中间", start: 32 },
+        { kind: "video", path: "C:/库/.c.mp4" },
+        { kind: "text", text: "结尾", start: 48 },
+      ],
+    ]);
+  });
+
+  it("换行拆行、空行产出空数组行、偏移按原文累计", () => {
+    const content = "第一行\n\n![截图 1](.a.png)\n尾行";
+    const segments = parseResourceMarkdownSegments(content, "C:/库/两条.md");
+    expect(groupResourceMarkdownFlow(segments)).toEqual([
+      [{ kind: "text", text: "第一行", start: 0 }],
+      [],
+      [{ kind: "image", path: "C:/库/.a.png", alt: "截图 1" }],
+      [{ kind: "text", text: "尾行", start: 21 }],
+    ]);
   });
 });

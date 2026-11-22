@@ -49,6 +49,9 @@ export function ResourceItemVisual({ item }: ResourceItemVisualProps) {
         <InlineTextFilePreview
           resourcePath={item.textPreviewPath}
           resourceVersion={item.resourceVersion ?? item.createdAt}
+          // .md 引用切段：条目本体与展开预览/详情页/卡片同族胶囊渲染，
+          // 原始 markdown 语法不再上条目（用户定案「始终如一」）。
+          markdownPath={item.textPreviewPath}
         />
       </div>
     );

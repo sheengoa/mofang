@@ -100,8 +100,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       .sort();
     expect(offenders, "视频/音频渲染必须复用 VideoPoster/ResourceMediaPlayer/FileMediaVisual/MediaPlayback").toEqual([
       "/components/MediaPlayback.tsx",
-      "/components/VideoPoster.tsx",
-      "/pages/ResourcePage/ResourceMedia.tsx",
+      "/pages/ResourcePage/ResourceMediaPlayer.tsx",
     ]);
   });
 
@@ -201,8 +200,8 @@ describe("架构守卫：领域规则必须全局共享", () => {
     const detail = readSource("pages/ResourcePage/ResourceDetailPage.tsx");
     expect(
       detail,
-      "编辑目标形态分派：资源形态编辑文件，record 形态经 onSaveContent 编辑记录正文（双击进编辑，无弹窗）",
-    ).toMatch(/const contentEditable = !record\.has_images\s*&& fullTextContent !== null[\s\S]*&& \(hideResourceOps\s*\? onSaveContent !== undefined && recordTextEditable\(record\)\s*: Boolean\(textEditPath\)\)/);
+      "编辑目标形态分派：资源形态编辑文件（含图像/文件引用的 .md，引用即 markdown 文本），record 形态经 onSaveContent 编辑记录正文（图文只读由 recordTextEditable 内含 !has_images 承担）（双击进编辑，无弹窗）",
+    ).toMatch(/const contentEditable = fullTextContent !== null\s*&& !textDetailTruncated[\s\S]*&& \(hideResourceOps\s*\? onSaveContent !== undefined && recordTextEditable\(record\)\s*: Boolean\(textEditPath\)\)/);
     expect(
       detail,
       "record 形态必须隐藏备注编辑块",

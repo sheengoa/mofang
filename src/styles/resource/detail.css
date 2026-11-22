@@ -657,64 +657,18 @@
   contain-intrinsic-size: auto 2000px;
 }
 
-/* .md 图文混排态：落盘 markdown 里的 ![截图 N](…) / [附件 N](…) 引用
-   渲染为图片 figure 与文件条，夹在文本块之间。图片保持阅读版式内的
-   留白节奏（上下 14px），宽度随容器、高度钳 480px——竖版大图不满屏
-   压垮滚动节奏；点击走详情页灯箱（zoom-in 指针提示可放大）。 */
-.resource-detail-text-chunks.mixed .resource-detail-md-figure {
-  margin: 14px 0;
-}
-
-.resource-detail-text-chunks.mixed .resource-detail-md-image {
-  display: block;
-  max-width: 100%;
-  max-height: 480px;
-  margin: 0 auto;
-  border: 1px solid var(--separator);
-  border-radius: 7px;
-  background: var(--panel-bg);
-  cursor: zoom-in;
-}
-
-.resource-detail-text-chunks.mixed .resource-detail-md-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 10px 2px;
-  padding: 2px 8px 2px 3px;
-  width: fit-content;
-  max-width: 100%;
-  border: 1px solid var(--accent-border-soft);
-  border-radius: 7px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-weight: var(--weight-medium);
-  cursor: default;
-}
-
-.resource-detail-text-chunks.mixed .resource-detail-md-file-icon {
-  display: inline-flex;
-  flex: none;
-}
-
-.resource-detail-text-chunks.mixed .resource-detail-md-file-icon svg {
-  width: 13px;
-  height: 13px;
-}
-
-.resource-detail-text-chunks.mixed .resource-detail-md-file-thumb {
-  width: 20px;
-  height: 15px;
-  border-radius: 4px;
-  overflow: hidden;
-  flex: none;
-}
-
-.resource-detail-text-chunks.mixed .resource-detail-md-file-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+/* .md 图文混排态：落盘 markdown 里的 ![截图 N](…) / [视频 N](…) /
+   [附件 N](…) 引用渲染为引用胶囊（MediaRefCapsule，与新建窗口标记同族），
+   按段落流内联跟随文本（token 无换行就同行，与粘贴时排版一致；换行即
+   换行）；点击胶囊开完整预览灯箱（MediaRefLightbox）。行容器继承外层
+   阅读版式字体，空行以 <br> 兜住行高；contain-intrinsic-size 由组件按
+   行内字符数内联覆盖（与纯文本块同款公式）。 */
+.resource-detail-text-chunks.mixed .resource-detail-md-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  content-visibility: auto;
 }
 
 /* 划选选区：WebKitGTK 与暗色偏好下默认选区呈灰色，显式定义为

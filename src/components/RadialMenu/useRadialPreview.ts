@@ -11,6 +11,7 @@ import { readResourceTextPreview, readQuickInputTextPreview } from "../../domain
 import type { RadialPreviewDirection } from "../../domain/preview";
 import {
   loadRecordPreviewSegments,
+  resourceTextToRadialSegments,
   RADIAL_PREVIEW_WIDTH,
   type RadialPreviewSegment,
 } from "../../domain/preview";
@@ -134,10 +135,12 @@ export function useRadialPreview({
         } else if (item.textPreviewPath) {
           // 文本取材经 domain 判定读文件内容（含编辑后 type 为 text 的记录），
           // 不依赖 resource_kind 与 type；大文件由后端截断返回，读取失败时
-          // 回退为路径展示。
+          // 回退为路径展示。.md 落盘引用（![截图 N](rel)/[视频 N]/[附件 N]）
+          // 切段为交错段——径向预览与详情页/新建窗口同族的胶囊形态；无引用
+          // 回退整段文本。
           try {
             const preview = await readResourceTextPreview(item.textPreviewPath);
-            segments = [{ type: "text", content: preview.content }];
+            segments = resourceTextToRadialSegments(preview.content, item.textPreviewPath);
           } catch {
             segments = [{ type: "text", content: item.textPreviewPath }];
           }

@@ -1,16 +1,20 @@
 // 文件承载文本资源的只读正文体（ResourceDetailPage externalTextPath 分支）。
 // 自 ResourceDetailPage.tsx 拆出（架构守卫规则 27 行数上限）。
 // 纯文本：分块 + 块内标注分段渲染（原样迁移，行为零变化）；落盘 .md 含
-// 图片/附件引用（写端 render_resource_markdown 的 `![截图 N](rel)` /
-// `[附件 N](rel)` 格式）时按 parseResourceMarkdownSegments 切段做图文
-// 混排——text 段沿用同一套标注偏移体系（块携带原文全局偏移），image 段
-// 走 media server 原图 + onZoom 灯箱，file 段文件名条。编辑态 textarea
-// 与保存链路不在此组件（md 原文往返编辑，图片引用语法自然保留）。
+// 图片/视频/附件引用（写端 render_resource_markdown 的 `![截图 N](rel)` /
+// `[视频 N](rel)` / `[附件 N](rel)` 格式）时按 parseResourceMarkdownSegments
+// 切段、groupResourceMarkdownFlow 组段为段落流——粘贴时 token 就在行内
+// （无换行），胶囊必须内联跟随文本而不是逐个拆成独立块；媒体段渲染为与
+// 新建窗口同族的引用胶囊（MediaRefCapsule，按出现顺序重编号），点击开
+// 完整预览灯箱（MediaRefLightbox：原图/视频播放/文件文本窗）。text 行沿
+// 用同一套标注偏移体系（data-chunk-start 携带原文全局偏移）。编辑态
+// textarea 与保存链路不在此组件（md 原文往返编辑，引用语法自然保留）。
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  groupResourceMarkdownFlow,
   parseResourceMarkdownSegments,
   splitTextChunks,
 } from "../../domain/preview";
@@ -20,10 +24,8 @@ import {
   type AnnotationKind,
   type ResourceAnnotation,
 } from "../../domain/annotations";
-import { fileMediaKindFromPath } from "../../domain/mediaKind";
-import { Icons } from "../../components/Icons";
-import { ImageLightbox } from "../../components/ImageLightbox";
-import { ResourceFileImage, ResourceImageOriginal, ResourceMediaPlayer } from "./ResourceMedia";
+import { MediaRefCapsule } from "../../components/MediaRefCapsule";
+import { MediaRefLightbox, type MediaRefPreview } from "../../components/MediaRefLightbox";
 import { ANN_ICONS } from "./annotationIcons";
 
 // content-visibility 跳渲染时的高度估算：每行约 72 个全半角混合字符，
@@ -43,12 +45,6 @@ interface AnnotatedChunk {
   chars: number;
   segments: ReturnType<typeof buildAnnotatedSegments>;
 }
-
-type MixedBlock =
-  | { kind: "text"; chunks: AnnotatedChunk[] }
-  | { kind: "image"; path: string; alt: string }
-  | { kind: "video"; path: string; index: number }
-  | { kind: "file"; name: string; path: string; index: number };
 
 const renderAnnotatedChunk = (chunk: AnnotatedChunk, key: number) => (
   <pre
@@ -89,10 +85,6 @@ export function ResourceFileTextBody({
   applyAnnotation,
   clearAnnotationsInRange,
   copySelectedText,
-  onImageZoom,
-  lightboxSrc,
-  onLightboxClose,
-  imageAlt,
 }: {
   content: string;
   /** .md 绝对路径：图片/附件相对引用的解析基准（所在目录）。 */
@@ -108,12 +100,10 @@ export function ResourceFileTextBody({
   applyAnnotation: (kind: AnnotationKind) => void;
   clearAnnotationsInRange: () => void;
   copySelectedText: () => void;
-  onImageZoom: (src: string) => void;
-  lightboxSrc: string | null;
-  onLightboxClose: () => void;
-  imageAlt: string;
 }) {
   const { t } = useTranslation();
+  // 媒体胶囊的完整预览目标（MediaRefLightbox 自管原图解析/播放器/文本窗）。
+  const [mediaPreview, setMediaPreview] = useState<MediaRefPreview | null>(null);
 
   // 引用切段：无引用 → 空数组 → 纯文本渲染路径（零行为变化）。
   const markdownSegments = useMemo(
@@ -141,37 +131,15 @@ export function ResourceFileTextBody({
     return result;
   }, [content, annotations]);
 
-  // 混排路径：text 段按原始偏移再分块（超长段走同一 content-visibility
-  // 粒度），标注偏移以段原始 start 为基换算到块内——划选→全文偏移、
-  // 标注定位/跳转链路与纯文本态完全同构。
-  const mixedBlocks = useMemo<MixedBlock[]>(() => {
-    if (markdownSegments.length === 0) return [];
-    return markdownSegments.map((segment) => {
-      if (segment.kind === "image") {
-        return { kind: "image", path: segment.path, alt: segment.alt };
-      }
-      if (segment.kind === "file") {
-        return { kind: "file", name: segment.name, path: segment.path, index: segment.index };
-      }
-      if (segment.kind === "video") {
-        return { kind: "video", path: segment.path, index: segment.index };
-      }
-      const chunks: AnnotatedChunk[] = [];
-      let offset = segment.start;
-      for (const text of splitTextChunks(segment.text)) {
-        chunks.push({
-          start: offset,
-          chars: text.length,
-          segments: buildAnnotatedSegments(
-            text,
-            annotationsForChunk(annotations, offset, text.length),
-          ),
-        });
-        offset += text.length;
-      }
-      return { kind: "text", chunks };
-    });
-  }, [markdownSegments, annotations]);
+  // 混排路径：切段 → 段落流（token 无换行就同行内联，与粘贴时的排版
+  // 一致）；行内 text run 沿用标注体系（buildAnnotatedSegments 以 run
+  // 全文偏移为基），划选→全文偏移、标注定位/跳转链路与纯文本态完全同构
+  // （useResourceAnnotations 按 data-chunk-start 祖先换算，对内联 span
+  // 同样成立）。
+  const flowLines = useMemo(
+    () => groupResourceMarkdownFlow(markdownSegments),
+    [markdownSegments],
+  );
 
   return (
     <div className="resource-detail-text-body">
@@ -194,40 +162,92 @@ export function ResourceFileTextBody({
       )}
       <div className={`resource-detail-text-chunks${mixed ? " mixed" : ""}`}>
         {mixed
-          ? mixedBlocks.map((block, index) =>
-              block.kind === "text" ? (
-                block.chunks.map((chunk, chunkIndex) => renderAnnotatedChunk(chunk, chunkIndex))
-              ) : block.kind === "image" ? (
-                <figure className="resource-detail-md-figure" key={`img-${index}-${block.path}`}>
-                  <ResourceImageOriginal
-                    path={block.path}
-                    alt={block.alt}
-                    className="resource-detail-md-image"
-                    onZoom={onImageZoom}
-                  />
-                </figure>
-              ) : block.kind === "video" ? (
-                // 视频引用：内嵌播放器（media server 直流），与图片块同节奏。
-                <figure className="resource-detail-md-figure" key={`video-${index}-${block.path}`}>
-                  <ResourceMediaPlayer kind="video" path={block.path} />
-                </figure>
-              ) : (
-                // 附件引用胶囊：图标/缩略 + 引用自带序号（原名收进 tooltip，
-                // 与编辑器标记的编号语义对齐——用户定案不加文件名）。
-                <div
-                  className="resource-detail-md-file"
-                  key={`file-${index}-${block.path}`}
-                  title={`${block.name} · ${block.path}`}
-                >
-                  {fileMediaKindFromPath(block.path) === "image" ? (
-                    <ResourceFileImage path={block.path} alt="" className="resource-detail-md-file-thumb" />
-                  ) : (
-                    <span className="resource-detail-md-file-icon">{Icons.file}</span>
-                  )}
-                  <span>{t("resources.mdAttachment", { index: block.index })}</span>
-                </div>
-              ),
-            )
+          ? (() => {
+              // 胶囊编号按出现顺序分族重计（与新建窗口「先出现者先编号」
+              // 同语义；md 引用自带序号仅作写端依据，不直接采用）。
+              let imageNo = 0;
+              let videoNo = 0;
+              let fileNo = 0;
+              return flowLines.map((line, lineIndex) => {
+                const chars = line.reduce(
+                  (sum, item) => sum + (item.kind === "text" ? item.text.length : 0),
+                  0,
+                );
+                return (
+                  <div
+                    className="resource-detail-md-line"
+                    key={`line-${lineIndex}`}
+                    style={{
+                      containIntrinsicSize: `auto calc(${Math.max(1, Math.ceil(chars / CHUNK_CHARS_PER_LINE))} * 1.9em)`,
+                    }}
+                  >
+                    {line.length === 0
+                      ? // 空行（原文连续换行）以 <br> 保住行高节奏。
+                        <br />
+                      : line.map((item, itemIndex) => {
+                          if (item.kind === "text") {
+                            return (
+                              <span
+                                key={`t-${itemIndex}-${item.start}`}
+                                className="resource-detail-md-run"
+                                data-chunk-start={item.start}
+                              >
+                                {buildAnnotatedSegments(
+                                  item.text,
+                                  annotationsForChunk(annotations, item.start, item.text.length),
+                                ).map((segment, segIndex) =>
+                                  segment.kinds.length ? (
+                                    <span
+                                      key={segIndex}
+                                      className={`ann ${segment.kinds.join(" ")}`}
+                                      data-ann={segment.annId}
+                                    >
+                                      {segment.text}
+                                    </span>
+                                  ) : (
+                                    segment.text
+                                  ),
+                                )}
+                              </span>
+                            );
+                          }
+                          if (item.kind === "image") {
+                            return (
+                              <MediaRefCapsule
+                                key={`img-${itemIndex}-${item.path}`}
+                                kind="image"
+                                index={imageNo++}
+                                path={item.path}
+                                onOpen={() => setMediaPreview({ kind: "image", path: item.path, alt: item.alt })}
+                              />
+                            );
+                          }
+                          if (item.kind === "video") {
+                            return (
+                              <MediaRefCapsule
+                                key={`video-${itemIndex}-${item.path}`}
+                                kind="video"
+                                index={videoNo++}
+                                path={item.path}
+                                onOpen={() => setMediaPreview({ kind: "video", path: item.path })}
+                              />
+                            );
+                          }
+                          return (
+                            <MediaRefCapsule
+                              key={`file-${itemIndex}-${item.path}`}
+                              kind="file"
+                              index={fileNo++}
+                              path={item.path}
+                              name={item.name}
+                              onOpen={() => setMediaPreview({ kind: "file", path: item.path, name: item.name })}
+                            />
+                          );
+                        })}
+                  </div>
+                );
+              });
+            })()
           : plainChunks.map((chunk, index) => renderAnnotatedChunk(chunk, index))}
       </div>
       {annSelection && !contentEditing && (
@@ -296,13 +316,7 @@ export function ResourceFileTextBody({
       {annFeedback && (
         <div className="annotation-toast" role="status">{annFeedback}</div>
       )}
-      {lightboxSrc && (
-        <ImageLightbox
-          src={lightboxSrc}
-          alt={imageAlt}
-          onClose={onLightboxClose}
-        />
-      )}
+      <MediaRefLightbox preview={mediaPreview} onClose={() => setMediaPreview(null)} />
     </div>
   );
 }

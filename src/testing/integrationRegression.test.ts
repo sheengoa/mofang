@@ -509,7 +509,9 @@ describe("integration regressions", () => {
     expect(detailLoaderBlock).toContain('|| kind === "image"');
     expect(detailPageSource).toContain("<ResourceImage");
     expect(detailPageSource).toContain("getResourcePath");
-    const mediaSource = readSource("../pages/ResourcePage/ResourceMedia.tsx");
+    // 播放器实现自 ResourceMedia.tsx 拆至 ResourceMediaPlayer.tsx（媒体胶囊
+    // 灯箱互引断链），契约断言随迁。
+    const mediaSource = readSource("../pages/ResourcePage/ResourceMediaPlayer.tsx");
     expect(mediaSource).toContain('openResourceFile(path)');
     expect(mediaSource).toContain('errorName !== "AbortError"');
     expect(mediaSource).toContain("if (failed || mediaFailed)");
@@ -519,7 +521,8 @@ describe("integration regressions", () => {
     expect(mediaSource).toContain("onError");
     expect(mediaSource).toContain("event.currentTarget !== mediaRef.current");
     expect(mediaSource).toContain("onMediaMetadata");
-    expect(mediaSource).toContain("onMetadata");
+    // 原图尺寸上报（onMetadata）留在 ResourceMedia.tsx 的 ResourceImageOriginal。
+    expect(readSource("../pages/ResourcePage/ResourceMedia.tsx")).toContain("onMetadata");
     // 媒体 URL 解析收口在 hooks/useResourceMediaSrc（内部经 domain/mediaUrl）。
     expect(mediaSource).toContain("useResourceMediaSrc");
     // 媒体 URL 必须携带文件版本（mediaVersion）：地址只由路径决定时，
@@ -966,7 +969,10 @@ describe("integration regressions", () => {
     // 「⋯」按钮实现收口在 CardShell（三卡共用），卡片只经 CardMoreTrigger 消费。
     expect(cardSource).toContain("<CardMoreTrigger");
     expect(readSource("../components/CardShell.tsx")).toContain("resource-card-more-button");
-    expect(previewPanel).toContain("draggable={false}");
+    // 预览面板媒体段已胶囊化（PreviewImage 内联图退役），禁拖语义随胶囊
+    // 缩略位走 MediaRefCapsule。
+    expect(previewPanel).toContain("<MediaRefCapsule");
+    expect(readSource("../components/MediaRefCapsule.tsx")).toContain("draggable={false}");
     expect(radialStyles).toContain("cursor: default");
     expect(radialStyles).toContain("touch-action: none");
     expect(radialStyles).toContain("overscroll-behavior: contain");

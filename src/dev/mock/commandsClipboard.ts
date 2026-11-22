@@ -104,16 +104,29 @@ const mockTextFileBody = (path: string): string => {
 
 // http(s) 静态字节 → base64（mock 库根即 vite 静态目录）。取不到回兜底
 // 资产 mock-image.png 字节——缩略图与编辑回填原图都总有画面可看。
+// 响应必须过图片魔数校验才算命中：vite dev 对未收录路径会以 200 回
+// SPA fallback 的 index.html（曾把 HTML 字节包进 data:image/png 造成
+// 缩略恒破图小图标），非图片字节一律视作未命中转兜底。
+const IMAGE_MAGIC: number[][] = [
+  [0x89, 0x50, 0x4e, 0x47], // PNG
+  [0xff, 0xd8], // JPEG
+  [0x47, 0x49, 0x46], // GIF
+  [0x52, 0x49, 0x46, 0x46], // RIFF（WebP）
+];
+
 function fetchStaticBytesAsBase64(url: string): Promise<string> {
-  const fetchBase64 = (target: string) =>
-    fetch(target)
-      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(String(res.status)))))
-      .then((buffer) => {
-        const bytes = new Uint8Array(buffer);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-        return btoa(binary);
-      });
+  const fetchBase64 = async (target: string) => {
+    const res = await fetch(target);
+    if (!res.ok) throw new Error(String(res.status));
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const isImage = IMAGE_MAGIC.some((magic) =>
+      magic.every((byte, index) => bytes[index] === byte),
+    );
+    if (!isImage) throw new Error("non-image bytes");
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary);
+  };
   return fetchBase64(url).catch(() => fetchBase64(`${libraryRoot}/mock-image.png`));
 }
 // 新建窗口「已有内容」可编辑链路的静态资源文本记录：模块级可变数组，

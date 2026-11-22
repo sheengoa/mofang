@@ -93,6 +93,9 @@ export function CardVisual({ view, search, typeLabel }: CardVisualProps) {
             : {
                 resourcePath: view.textPreviewPath,
                 resourceVersion: view.mediaVersion ?? view.createdAt,
+                // .md 引用切段：卡片预览与详情正文同族渲染（引用胶囊 +
+                // 段落流），原始 markdown 语法不再上卡。
+                markdownPath: view.textPreviewPath,
               })}
           search={search}
         />

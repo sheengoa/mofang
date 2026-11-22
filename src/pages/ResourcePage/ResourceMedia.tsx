@@ -1,4 +1,4 @@
-import { getResourceFileThumbnail, openResourceFile } from "../../domain/mediaAssets";
+import { getResourceFileThumbnail } from "../../domain/mediaAssets";
 import { mediaRatioKey, rememberMediaRatio } from "../../domain/mediaRatios";
 import { useEffect, useRef, useState } from "react";
 import { useInViewOnce } from "../../hooks/useInViewOnce";
@@ -6,18 +6,19 @@ import { useResourceMediaSrc } from "../../hooks/useResourceMediaSrc";
 import { useTranslation } from "react-i18next";
 import type { RadialPreviewSegment } from "../../domain/preview";
 import { Icons } from "../../components/Icons";
+import { MediaRefCapsule } from "../../components/MediaRefCapsule";
+import { MediaRefLightbox, type MediaRefPreview } from "../../components/MediaRefLightbox";
 import { VideoPoster, type VideoPosterProps } from "../../components/VideoPoster";
+import { ResourceMediaPlayer, type ResourceMediaMetadata } from "./ResourceMediaPlayer";
 
 export interface ResourceImageMetadata {
   width: number;
   height: number;
 }
 
-export interface ResourceMediaMetadata {
-  duration?: number;
-  width?: number;
-  height?: number;
-}
+// 播放器已拆至 ResourceMediaPlayer.tsx（媒体胶囊灯箱 ↔ ResourceSegments
+// 同文件互引断链）；转发出口保持既有 import 零改动。
+export { ResourceMediaPlayer, type ResourceMediaMetadata };
 
 // 文件图片缩略图的进程内缓存（LRU），列表卡片滚动时避免重复请求后端。
 const fileThumbCache = new Map<string, string>();
@@ -270,7 +271,12 @@ export function ResourceSegments({
   segments: RadialPreviewSegment[];
   compact?: boolean;
 }) {
-  const { t } = useTranslation();
+  // 媒体段胶囊化（与新建窗口/详情页 .md 同族）：点击开完整预览灯箱；
+  // 编号按出现顺序分族重计。audio 无胶囊先例，维持内联音频条。
+  const [mediaPreview, setMediaPreview] = useState<MediaRefPreview | null>(null);
+  let imageNo = 0;
+  let videoNo = 0;
+  let fileNo = 0;
   return (
     <div className={`resource-segments${compact ? " compact" : ""}`}>
       {segments.map((segment, index) =>
@@ -279,30 +285,42 @@ export function ResourceSegments({
             {segment.content}
           </pre>
         ) : segment.type === "file" ? (
-          <div
-            className="resource-segment-file"
+          <MediaRefCapsule
+            kind="file"
+            index={fileNo++}
+            path={segment.path}
+            name={segment.name}
             key={`file-${index}-${segment.path}`}
-            title={segment.path}
-          >
-            {segment.name}
-          </div>
+            onOpen={() => setMediaPreview({ kind: "file", path: segment.path, name: segment.name })}
+          />
         ) : segment.type === "video" ? (
-          <ResourceMediaPlayer
-            key={`video-${index}-${segment.path}-${segment.version ?? ""}`}
+          <MediaRefCapsule
             kind="video"
+            index={videoNo++}
             path={segment.path}
             version={segment.version}
+            key={`video-${index}-${segment.path}-${segment.version ?? ""}`}
+            onOpen={() => setMediaPreview({ kind: "video", path: segment.path })}
+          />
+        ) : segment.type === "image" ? (
+          <MediaRefCapsule
+            kind="image"
+            index={imageNo++}
+            path={segment.path}
+            version={segment.version}
+            key={`image-${index}-${segment.path}-${segment.version ?? ""}`}
+            onOpen={() => setMediaPreview({ kind: "image", path: segment.path })}
           />
         ) : (
-          <ResourceImage
-            key={`image-${index}-${segment.path}-${segment.version ?? ""}`}
+          <ResourceMediaPlayer
+            key={`media-${index}-${segment.path}-${segment.version ?? ""}`}
+            kind={segment.type}
             path={segment.path}
-            alt={t("resources.imagePreview")}
-            className="resource-segment-image"
             version={segment.version}
           />
         ),
       )}
+      <MediaRefLightbox preview={mediaPreview} onClose={() => setMediaPreview(null)} />
     </div>
   );
 }
@@ -315,178 +333,4 @@ export function ResourceVideoPoster(
   props: Omit<VideoPosterProps, "iconClassName">,
 ) {
   return <VideoPoster iconClassName="resource-card-visual-icon" {...props} />;
-}
-
-
-export function ResourceMediaPlayer({
-  kind,
-  path,
-  compact = false,
-  resolvedSrc,
-  onMediaMetadata,
-  version,
-  autoPlay = true,
-  mediaRefCallback,
-  onTimeUpdate,
-}: {
-  kind: "video" | "audio";
-  path: string;
-  compact?: boolean;
-  resolvedSrc?: string;
-  onMediaMetadata?: (meta: ResourceMediaMetadata) => void;
-  version?: string;
-  /** 画布工具节点预览窗关闭自动播放（用户拖时间轴定向查看）。 */
-  autoPlay?: boolean;
-  /** 媒体元素引用回调：调用方程序化 seek（播放头同步）时需要。 */
-  mediaRefCallback?: (el: HTMLVideoElement | HTMLAudioElement | null) => void;
-  /** 播放时刻回调：原生控件拖动时回写外部状态。 */
-  onTimeUpdate?: (t: number) => void;
-}) {
-  const { t } = useTranslation();
-  const { src, failed } = useResourceMediaSrc(path, version, resolvedSrc);
-  const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const [mediaFailed, setMediaFailed] = useState(false);
-  const [openFailed, setOpenFailed] = useState(false);
-
-  const openInSystemPlayer = async () => {
-    setOpenFailed(false);
-    try {
-      await openResourceFile(path);
-    } catch {
-      setOpenFailed(true);
-    }
-  };
-
-  const handlePlaybackFailure = (error: unknown) => {
-    const errorName = error && typeof error === "object" && "name" in error
-      ? String(error.name)
-      : "";
-    if (errorName === "NotAllowedError") {
-      setAutoplayBlocked(true);
-    } else if (errorName !== "AbortError") {
-      setMediaFailed(true);
-    }
-  };
-
-  const startPlayback = (media: HTMLMediaElement) => {
-    if (!autoPlay) return;
-    const playResult = media.play();
-    if (playResult) {
-      void playResult.catch(handlePlaybackFailure);
-    }
-  };
-
-  const handleRef = (el: HTMLVideoElement | HTMLAudioElement | null) => {
-    mediaRef.current = el;
-    mediaRefCallback?.(el);
-  };
-
-  const handleTimeUpdate = (event: React.SyntheticEvent<HTMLMediaElement>) => {
-    onTimeUpdate?.(event.currentTarget.currentTime);
-  };
-
-  useEffect(() => {
-    setAutoplayBlocked(false);
-    setMediaFailed(false);
-    setOpenFailed(false);
-    const media = mediaRef.current;
-    if (!media || !src) return;
-    return () => {
-      media.pause();
-    };
-  }, [src]);
-
-  if (failed || mediaFailed) {
-    return (
-      <div className="resource-media-fallback resource-media-player-fallback" role="status">
-        {kind === "video" ? Icons.video : Icons.audio}
-        <span>{t("resources.mediaUnavailable")}</span>
-        <button type="button" className="resource-secondary-button resource-media-open-button" onClick={() => void openInSystemPlayer()}>
-          {Icons.play}
-          <span>{t("resources.openInSystemPlayer")}</span>
-        </button>
-        {openFailed && <span className="resource-media-note">{t("resources.openMediaFailed")}</span>}
-      </div>
-    );
-  }
-  if (!src) return <div className="resource-media-loading resource-media-player-loading" aria-hidden="true" />;
-
-  const player = kind === "video" ? (
-    <video
-      ref={handleRef}
-      className="resource-media-video"
-      src={src}
-      key={`video-${src}`}
-      controls
-      autoPlay={autoPlay}
-      playsInline
-      preload="metadata"
-      onTimeUpdate={handleTimeUpdate}
-      onLoadedMetadata={(event) => {
-        setMediaFailed(false);
-        const media = event.currentTarget;
-        if (!onMediaMetadata) return;
-        onMediaMetadata({
-          duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : undefined,
-          width: kind === "video" ? (media as HTMLVideoElement).videoWidth || undefined : undefined,
-          height: kind === "video" ? (media as HTMLVideoElement).videoHeight || undefined : undefined,
-        });
-      }}
-      onCanPlay={(event) => {
-        setMediaFailed(false);
-        startPlayback(event.currentTarget);
-      }}
-      onPlay={() => {
-        setMediaFailed(false);
-        setAutoplayBlocked(false);
-      }}
-      onError={(event) => {
-        if (event.currentTarget !== mediaRef.current) return;
-        setMediaFailed(true);
-      }}
-    />
-  ) : (
-    <audio
-      ref={handleRef}
-      className="resource-media-audio"
-      src={src}
-      key={`audio-${src}`}
-      controls
-      autoPlay={autoPlay}
-      preload="metadata"
-      onTimeUpdate={handleTimeUpdate}
-      onLoadedMetadata={(event) => {
-        setMediaFailed(false);
-        const media = event.currentTarget;
-        if (!onMediaMetadata) return;
-        onMediaMetadata({
-          duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : undefined,
-        });
-      }}
-      onCanPlay={(event) => {
-        setMediaFailed(false);
-        startPlayback(event.currentTarget);
-      }}
-      onPlay={() => {
-        setMediaFailed(false);
-        setAutoplayBlocked(false);
-      }}
-      onError={(event) => {
-        if (event.currentTarget !== mediaRef.current) return;
-        setMediaFailed(true);
-      }}
-    />
-  );
-
-  return (
-    <div className={`resource-media-player${compact ? " compact" : ""}`}>
-      {player}
-      {!mediaFailed && autoplayBlocked && (
-        <span className="resource-media-note" role="status">
-          {t("resources.autoplayBlocked")}
-        </span>
-      )}
-    </div>
-  );
 }

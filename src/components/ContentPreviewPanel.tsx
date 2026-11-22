@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RadialPreviewSegment } from "../domain/preview";
-import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
+import { MediaRefCapsule } from "./MediaRefCapsule";
+import { MediaRefLightbox, type MediaRefPreview } from "./MediaRefLightbox";
 import { ResourceMediaPlayer } from "../pages/ResourcePage/ResourceMedia";
 import { Icons } from "./Icons";
 
@@ -12,30 +14,6 @@ interface ContentPreviewPanelProps {
   onClose?: () => void;
 }
 
-function PreviewImage({ path, version }: { path: string; version?: string }) {
-  const { t } = useTranslation();
-  // 解析/加载失败统一收口在 useResourceMediaSrc（含 <img> onError 上报）。
-  const { src, failed, reportFailed } = useResourceMediaSrc(path, version);
-
-  if (failed) {
-    return (
-      <span className="content-preview-image-error">
-        {t("radialMenu.imageUnavailable")}
-      </span>
-    );
-  }
-  if (!src) return <span className="content-preview-image-loading" aria-hidden="true" />;
-  return (
-    <img
-      className="content-preview-image"
-      src={src}
-      alt={t("radialMenu.previewImage")}
-      draggable={false}
-      onError={reportFailed}
-    />
-  );
-}
-
 export function ContentPreviewPanel({
   segments,
   className,
@@ -44,6 +22,13 @@ export function ContentPreviewPanel({
   onClose,
 }: ContentPreviewPanelProps) {
   const { t } = useTranslation();
+  // 媒体段胶囊化（与新建窗口/详情页同族）：点击开完整预览灯箱（灯箱
+  // 覆盖层铺满径向窗口，Esc 为元素级拦截不会连带关整窗）。编号按出现
+  // 顺序分族重计；audio 无胶囊先例，维持内联音频条。
+  const [mediaPreview, setMediaPreview] = useState<MediaRefPreview | null>(null);
+  let imageNo = 0;
+  let videoNo = 0;
+  let fileNo = 0;
 
   return (
     <section
@@ -79,19 +64,35 @@ export function ContentPreviewPanel({
             <div className="content-preview-text" key={`text-${index}`}>
               {segment.content}
             </div>
-          ) : segment.type === "image" ? (
-            <PreviewImage
-              path={segment.path}
-              version={segment.version}
-              key={`image-${index}-${segment.path}-${segment.version ?? ""}`}
-            />
           ) : segment.type === "file" ? (
-            <div
-              className="content-preview-file"
-              key={`file-${index}-${segment.path}`}
-              title={segment.path}
-            >
-              {segment.name}
+            <div className="content-preview-ref" key={`file-${index}-${segment.path}`}>
+              <MediaRefCapsule
+                kind="file"
+                index={fileNo++}
+                path={segment.path}
+                name={segment.name}
+                onOpen={() => setMediaPreview({ kind: "file", path: segment.path, name: segment.name })}
+              />
+            </div>
+          ) : segment.type === "video" ? (
+            <div className="content-preview-ref" key={`video-${index}-${segment.path}-${segment.version ?? ""}`}>
+              <MediaRefCapsule
+                kind="video"
+                index={videoNo++}
+                path={segment.path}
+                version={segment.version}
+                onOpen={() => setMediaPreview({ kind: "video", path: segment.path })}
+              />
+            </div>
+          ) : segment.type === "image" ? (
+            <div className="content-preview-ref" key={`image-${index}-${segment.path}-${segment.version ?? ""}`}>
+              <MediaRefCapsule
+                kind="image"
+                index={imageNo++}
+                path={segment.path}
+                version={segment.version}
+                onOpen={() => setMediaPreview({ kind: "image", path: segment.path })}
+              />
             </div>
           ) : (
             <ResourceMediaPlayer
@@ -103,6 +104,7 @@ export function ContentPreviewPanel({
           ))
         )}
       </div>
+      <MediaRefLightbox preview={mediaPreview} onClose={() => setMediaPreview(null)} />
     </section>
   );
 }

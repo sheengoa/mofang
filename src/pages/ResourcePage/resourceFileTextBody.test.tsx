@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-// ResourceFileTextBody 回归：文件承载 .md 的图片/附件引用渲染为图文混排
-// （历史缺陷：markdown 引用当纯文本原样显示，图片不可见）；纯文本路径
-// 零回归；混排态标注分段以段原始偏移换算；图片点击走详情页灯箱回调。
+// ResourceFileTextBody 回归：文件承载 .md 的图片/视频/附件引用渲染为
+// 与新建窗口同族的引用胶囊（编号按出现顺序分族重计），段落流内联跟随
+// 文本（token 无换行不拆行），点击开完整预览灯箱；纯文本路径零回归；
+// 混排态标注分段以段原始偏移换算。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "../../i18n";
@@ -17,6 +18,13 @@ const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => 
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: Record<string, unknown>) => invokeMock(cmd, args),
+}));
+
+// 视频抽帧在 jsdom 无解码器（事件永不回调），打桩立即返回 null——胶囊
+// 退 mask 图标占位，测试聚焦胶囊/灯箱结构本身。
+vi.mock("../../domain/videoPoster", () => ({
+  loadSavedVideoPosterDataUrl: vi.fn(async () => null),
+  captureVideoPosterFrame: vi.fn(async () => null),
 }));
 
 import { ResourceFileTextBody } from "./ResourceFileTextBody";
@@ -49,10 +57,6 @@ const baseProps = {
   applyAnnotation: () => {},
   clearAnnotationsInRange: () => {},
   copySelectedText: () => {},
-  onImageZoom: () => {},
-  lightboxSrc: null,
-  onLightboxClose: () => {},
-  imageAlt: "测试资源",
 };
 
 const MARKDOWN_PATH = "C:/库/两条.md";
@@ -66,43 +70,64 @@ describe("ResourceFileTextBody", () => {
 
   afterEach(cleanup);
 
-  it("纯文本（无引用）走原分块渲染：无图片、无混排容器标记", () => {
+  it("纯文本（无引用）走原分块渲染：无胶囊、无混排容器标记", () => {
     const { container } = render(
       <ResourceFileTextBody content={"第一行\n第二行"} markdownPath={MARKDOWN_PATH} {...baseProps} />,
     );
     expect(container.querySelector(".resource-detail-text-chunks.mixed")).toBeNull();
-    expect(container.querySelector(".resource-detail-md-image")).toBeNull();
+    expect(container.querySelector(".media-ref-capsule")).toBeNull();
     const chunk = container.querySelector(".resource-detail-text-chunk")!;
     expect(chunk.getAttribute("data-chunk-start")).toBe("0");
     expect(chunk.textContent).toContain("第一行\n第二行");
   });
 
-  it("混排：图片引用渲染为可点击图片（media URL 指向解析后的绝对路径）", async () => {
-    const onImageZoom = vi.fn();
+  it("图片引用渲染为胶囊，点击开完整预览灯箱（原图 media URL 指向解析后的绝对路径）", async () => {
     const { container } = render(
       <ResourceFileTextBody
         content={"开场![截图 1](.copy-creator/attachments/tx/image-1.png)结尾"}
         markdownPath={MARKDOWN_PATH}
         {...baseProps}
-        onImageZoom={onImageZoom}
       />,
     );
     expect(container.querySelector(".resource-detail-text-chunks.mixed")).toBeTruthy();
+    const capsule = container.querySelector<HTMLElement>(".media-ref-capsule.is-image")!;
+    expect(capsule).toBeTruthy();
+    expect(capsule.querySelector(".media-ref-capsule-label")?.textContent).toBe("[Image #1]");
+    const runs = container.querySelectorAll<HTMLElement>(".resource-detail-md-run");
+    expect(runs[0].textContent).toBe("开场");
+    expect(runs[0].getAttribute("data-chunk-start")).toBe("0");
+    expect(runs[1].textContent).toBe("结尾");
+    fireEvent.click(capsule);
+    const dialog = await screen.findByRole("dialog");
     const image = await waitFor(() => {
-      const node = container.querySelector<HTMLImageElement>(".resource-detail-md-image");
+      const node = dialog.querySelector<HTMLImageElement>(".media-ref-preview-img");
       expect(node?.tagName).toBe("IMG");
       return node!;
     });
     expect(image.src).toContain(encodeURIComponent("C:/库/.copy-creator/attachments/tx/image-1.png"));
-    fireEvent.click(image);
-    expect(onImageZoom).toHaveBeenCalledWith(image.src);
-    const chunks = container.querySelectorAll<HTMLElement>(".resource-detail-text-chunk");
-    expect(chunks[0].textContent).toBe("开场");
-    expect(chunks[0].getAttribute("data-chunk-start")).toBe("0");
-    expect(chunks[1].textContent).toBe("结尾");
+    fireEvent.click(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("附件引用渲染编号胶囊（原名进 tooltip），双引用间文本偏移正确", () => {
+  it("视频引用渲染为视频胶囊，点击开播放器灯箱（文件名条 + video 元素）", async () => {
+    const { container } = render(
+      <ResourceFileTextBody
+        content={"前[视频 1](.copy-creator/attachments/tx/demo.mp4)后"}
+        markdownPath={MARKDOWN_PATH}
+        {...baseProps}
+      />,
+    );
+    const capsule = container.querySelector<HTMLElement>(".media-ref-capsule.is-video")!;
+    expect(capsule.querySelector(".media-ref-capsule-label")?.textContent).toBe("[Video #1]");
+    fireEvent.click(capsule);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector(".media-ref-preview-video-name")?.textContent).toBe("demo.mp4");
+    await waitFor(() => {
+      expect(dialog.querySelector("video")).toBeTruthy();
+    });
+  });
+
+  it("附件引用渲染为文件胶囊（原名进 tooltip），双引用间文本偏移正确", () => {
     const { container } = render(
       <ResourceFileTextBody
         content={"前![截图 1](.a.png)中[附件 1](.copy-creator/attachments/tx/材料.zip)后"}
@@ -110,13 +135,26 @@ describe("ResourceFileTextBody", () => {
         {...baseProps}
       />,
     );
-    const file = container.querySelector<HTMLElement>(".resource-detail-md-file")!;
-    expect(file.textContent).toBe("附件 1");
+    const file = container.querySelector<HTMLElement>(".media-ref-capsule.is-file")!;
+    expect(file.querySelector(".media-ref-capsule-label")?.textContent).toBe("[File #1]");
     expect(file.getAttribute("title")).toContain("材料.zip");
     expect(file.getAttribute("title")).toContain("C:/库/.copy-creator/attachments/tx/材料.zip");
-    expect(file.querySelector(".resource-detail-md-file-icon")).toBeTruthy();
-    const chunks = Array.from(container.querySelectorAll<HTMLElement>(".resource-detail-text-chunk"));
-    expect(chunks.map((chunk) => chunk.textContent)).toEqual(["前", "中", "后"]);
+    const runs = Array.from(container.querySelectorAll<HTMLElement>(".resource-detail-md-run"));
+    expect(runs.map((run) => run.textContent)).toEqual(["前", "中", "后"]);
+  });
+
+  it("多引用按出现顺序分族重编号（编号不取 md 自带序号）", () => {
+    const { container } = render(
+      <ResourceFileTextBody
+        content={"[视频 2](.b.mp4)中[附件 3](.c.zip)尾[视频 5](.d.mp4)"}
+        markdownPath={MARKDOWN_PATH}
+        {...baseProps}
+      />,
+    );
+    const labels = Array.from(
+      container.querySelectorAll<HTMLElement>(".media-ref-capsule .media-ref-capsule-label"),
+    ).map((label) => label.textContent);
+    expect(labels).toEqual(["[Video #1]", "[File #1]", "[Video #2]"]);
   });
 
   it("混排态标注分段以段原始偏移换算（图片占用不挤偏移）", () => {
@@ -139,26 +177,19 @@ describe("ResourceFileTextBody", () => {
     );
     const marked = container.querySelector<HTMLElement>(".ann.hl-y")!;
     expect(marked.textContent).toBe("目标");
-    const chunk = marked.closest(".resource-detail-text-chunk")!;
-    expect(Number(chunk.getAttribute("data-chunk-start"))).toBe(1 + REFX_LEN);
+    const run = marked.closest("[data-chunk-start]")!;
+    expect(Number(run.getAttribute("data-chunk-start"))).toBe(1 + REFX_LEN);
   });
 
-  it("截断提示与灯箱按 props 渲染", () => {
-    const onLightboxClose = vi.fn();
+  it("截断提示按 props 渲染", () => {
     render(
       <ResourceFileTextBody
         content={"纯文本"}
         markdownPath={MARKDOWN_PATH}
         {...baseProps}
         truncated
-        lightboxSrc="http://127.0.0.1:9/media?token=test-token&path=x"
-        onLightboxClose={onLightboxClose}
       />,
     );
     expect(screen.getByRole("note")).toBeTruthy();
-    const lightbox = screen.getByRole("dialog");
-    expect(lightbox).toBeTruthy();
-    fireEvent.click(lightbox);
-    expect(onLightboxClose).toHaveBeenCalled();
   });
 });

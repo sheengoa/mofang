@@ -6,6 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import "../../i18n";
 
+// 视频抽帧在 jsdom 无解码器（事件永不回调），打桩立即返回 null——标记
+// 缩略保持 mask 图标占位，测试聚焦标记/序列化契约本身。
+vi.mock("..domain/videoPoster", () => ({
+  loadSavedVideoPosterDataUrl: vi.fn(async () => null),
+  captureVideoPosterFrame: vi.fn(async () => null),
+}));
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => ""),
 }));

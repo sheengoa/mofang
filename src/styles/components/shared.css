@@ -386,19 +386,6 @@
   object-fit: contain;
 }
 
-/* 文件附件段：文件名条（tooltip 带完整路径），非媒体无内嵌预览。 */
-.resource-segment-file {
-  padding: 9px 11px;
-  border: 1px dashed var(--separator);
-  border-radius: 7px;
-  background: var(--input-bg);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-  user-select: text;
-  white-space: pre-wrap;
-}
-
 .resource-media-loading {
   width: 100%;
   min-height: 120px;
@@ -473,4 +460,205 @@
   font-size: var(--text-xs);
   line-height: 1.45;
   text-align: center;
+}
+
+/* ── 媒体引用胶囊（详情页图文混排/兜底段/径向预览与新建窗口标记同族）──
+   与 clipboard-create 标记逐行同构：thumb 缩略位 + 编号标签，空缩略位由
+   mask 图标占位（图标只活在样式层，跟随字色）；视频缩略位命中封面帧
+   （useVideoPosterData，与卡片海报共享抽帧缓存）后换真实画面。 */
+.media-ref-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 2px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--accent-border-soft);
+  border-radius: 7px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  line-height: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+  user-select: none;
+}
+
+.media-ref-capsule:hover,
+.media-ref-capsule:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.media-ref-capsule-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 15px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--chip-bg);
+}
+
+.media-ref-capsule-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.media-ref-capsule.is-image .media-ref-capsule-thumb:empty {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 12px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 12px no-repeat;
+}
+
+.media-ref-capsule.is-file .media-ref-capsule-thumb:empty {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 12px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 12px no-repeat;
+}
+
+/* 视频缩略位图标：胶片+播放角标（与文件图标区分——视频独立成类）。 */
+.media-ref-capsule.is-video .media-ref-capsule-thumb:empty {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
+}
+
+/* ── 媒体引用灯箱内容壳（容器/关闭钮复用 chrome.css .image-lightbox）──
+   与新建窗口预览三件套逐行同构：图片原图（原生尺寸封顶）、视频（文件名
+   条 + 播放器）、文件（文本类 1 MB 截断窗 / 非文本元信息卡 + 系统打开）。 */
+.media-ref-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+.media-ref-preview-video {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(860px, 92vw);
+  max-width: 92vw;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--panel-bg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2);
+  cursor: default;
+}
+
+.media-ref-preview-video-name {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-ref-preview-file {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(720px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+.media-ref-preview-file-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.media-ref-preview-file-name {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  word-break: break-all;
+}
+
+.media-ref-preview-file-truncated {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.media-ref-preview-file-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.media-ref-preview-file-loading,
+.media-ref-preview-file-error,
+.media-ref-preview-error {
+  padding: 24px 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.media-ref-preview-file-error {
+  color: var(--danger);
+}
+
+/* 非文本文件的元信息卡：图标 + 文件名 + 路径 + 系统应用打开，纵向居中。 */
+.media-ref-preview-file.is-meta {
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  min-width: 300px;
+  max-width: min(560px, 100%);
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.media-ref-preview-file-icon {
+  display: flex;
+  color: var(--text-tertiary);
+}
+
+.media-ref-preview-file-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+.media-ref-preview-file-path {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-ref-preview-file-open-failed {
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+
+/* 兜底段（ResourceSegments）里的胶囊：段容器 flex 列直排，无需包裹层。 */
+.resource-segments .media-ref-capsule {
+  margin: 0;
+  align-self: flex-start;
 }

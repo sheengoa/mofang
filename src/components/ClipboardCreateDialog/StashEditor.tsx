@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { authorizeExternalMedia, getResourceFileThumbnail, openResourceFile, readStashTextPreview, type ResourceTextPreview } from "../../domain/mediaAssets";
 import { getResourceFileName } from "../../domain/fileName";
 import { isTextPreviewableFile } from "../../domain/mediaKind";
+import { resolveResourceMediaUrl } from "../../domain/mediaUrl";
+import { captureVideoPosterFrame, loadSavedVideoPosterDataUrl } from "../../domain/videoPoster";
 import { findMatchPositions } from "../../utils/findReplace";
 import { Icons } from "../Icons";
 import { ResourceMediaPlayer } from "../../pages/ResourcePage/ResourceMedia";
@@ -157,7 +159,7 @@ const createFileMarker = (file: StashFile, index: number) => {
   return marker;
 };
 
-const createVideoMarker = (video: StashVideo, index: number) => {
+const createVideoMarker = (video: StashVideo, index: number, thumbDataUrl?: string) => {
   const marker = document.createElement("button");
   marker.type = "button";
   marker.className = "clipboard-create-video-marker";
@@ -166,6 +168,9 @@ const createVideoMarker = (video: StashVideo, index: number) => {
   marker.title = video.name;
   const thumb = document.createElement("span");
   thumb.className = "clipboard-create-marker-thumb";
+  // 画面帧缩略（与图片标记同族）：抽帧命中后传入 dataUrl，未命中保持
+  // CSS mask 胶片图标（syncEditor 重建标记时由调用方从缩略账本回填）。
+  if (thumbDataUrl) thumb.append(createMarkerThumbImg(thumbDataUrl));
   const label = document.createElement("span");
   label.className = "clipboard-create-marker-label";
   label.textContent = `[Video #${index + 1}]`;
@@ -603,6 +608,50 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
   const [filePreviewText, setFilePreviewText] = useState<ResourceTextPreview | null>(null);
   const [filePreviewFailed, setFilePreviewFailed] = useState(false);
 
+  // 视频标记缩略账本：videoId → 画面帧 dataURL（抽帧实现在 domain/videoPoster，
+  // 与卡片海报共享落盘缓存）。同源文件并发抽帧按路径合并；dataURL 按标记
+  // id 记账，syncEditor/undo 重建标记时回填。抽帧失败保持 mask 图标占位。
+  const videoThumbsRef = useRef(new Map<string, string>());
+  const videoThumbInflightRef = useRef(new Map<string, Promise<string | null>>());
+
+  const applyVideoThumb = useCallback((videoId: string, dataUrl: string) => {
+    editorRef.current
+      ?.querySelector<HTMLElement>(`[data-video-id="${CSS.escape(videoId)}"] .clipboard-create-marker-thumb`)
+      ?.replaceChildren(createMarkerThumbImg(dataUrl));
+  }, []);
+
+  const ensureVideoThumb = useCallback((video: StashVideo) => {
+    const cached = videoThumbsRef.current.get(video.id);
+    if (cached) {
+      applyVideoThumb(video.id, cached);
+      return;
+    }
+    let inflight = videoThumbInflightRef.current.get(video.sourcePath);
+    if (!inflight) {
+      inflight = (async () => {
+        const saved = await loadSavedVideoPosterDataUrl(video.sourcePath);
+        if (saved) return saved;
+        // 未保存的原路径已在 insertVideoPaths 登记媒体服务授权（画布拖入
+        // 同管道），抽帧取流与灯箱播放同门槛。
+        const src = await resolveResourceMediaUrl(video.sourcePath);
+        return captureVideoPosterFrame(video.sourcePath, src);
+      })();
+      videoThumbInflightRef.current.set(video.sourcePath, inflight);
+      // 落定即出 map：失败的抽帧（解码不了/jsdom 等无解码器环境）允许
+      // 下次重试，不在途表里永久占位。
+      void inflight.catch(() => {}).finally(() => {
+        if (videoThumbInflightRef.current.get(video.sourcePath) === inflight) {
+          videoThumbInflightRef.current.delete(video.sourcePath);
+        }
+      });
+    }
+    void inflight.then((dataUrl) => {
+      if (!dataUrl) return;
+      videoThumbsRef.current.set(video.id, dataUrl);
+      applyVideoThumb(video.id, dataUrl);
+    }).catch(() => {});
+  }, [applyVideoThumb]);
+
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
@@ -665,7 +714,11 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       } else if (takeVideo) {
         editor.append(document.createTextNode(remaining.slice(0, videoAt)));
         editor.append(createCaretAnchor());
-        editor.append(createVideoMarker(videosRef.current[videoIndex], videoIndex));
+        editor.append(createVideoMarker(
+          videosRef.current[videoIndex],
+          videoIndex,
+          videoThumbsRef.current.get(videosRef.current[videoIndex].id) ?? undefined,
+        ));
         editor.append(createCaretAnchor());
         remaining = remaining.slice(videoAt + videoToken(videoIndex).length);
         videoIndex += 1;
@@ -689,10 +742,12 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     videosRef.current.forEach((video, index) => {
       if (index >= videoIndex) {
         editor.append(createCaretAnchor());
-        editor.append(createVideoMarker(video, index));
+        editor.append(createVideoMarker(video, index, videoThumbsRef.current.get(video.id) ?? undefined));
         editor.append(createCaretAnchor());
       }
     });
+    // 编辑回填：已有视频标记逐个补画面帧缩略（账本命中即贴，未命中抽帧）。
+    videosRef.current.forEach((video) => ensureVideoThumb(video));
     filesRef.current.forEach((file, index) => {
       if (index >= fileIndex) {
         editor.append(createCaretAnchor());
@@ -700,7 +755,7 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
         editor.append(createCaretAnchor());
       }
     });
-  }, []);
+  }, [ensureVideoThumb]);
 
   const restoreSnapshot = useCallback((snapshot: EditorSnapshot) => {
     const editor = editorRef.current;
@@ -709,9 +764,12 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     videosRef.current = cloneVideos(snapshot.videos);
     filesRef.current = cloneFiles(snapshot.files);
     editor.innerHTML = snapshot.html;
+    // 快照 html 是拍快照时刻的 DOM 克隆——早于缩略到位的历史快照缺缩略，
+    // 账本命中即回填（未抽到的继续抽）。
+    videosRef.current.forEach((video) => ensureVideoThumb(video));
     editor.focus();
     if (!restoreEditorSelection(editor, snapshot.selection)) placeCaretAtEnd(editor);
-  }, []);
+  }, [ensureVideoThumb]);
 
   const pushHistorySnapshot = useCallback((
     content: string,
@@ -1057,7 +1115,9 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
       createCaretAnchor(),
     ]);
     insertNodes(nodes, savedRange);
-  }, [insertNodes]);
+    // 画面帧缩略异步补齐（先查海报缓存再现场抽帧，落盘后全应用共享）。
+    added.forEach((video) => ensureVideoThumb(video));
+  }, [ensureVideoThumb, insertNodes]);
 
   // 外部文件路径入编辑器：即插 [File #N] 标记（路径即刻可得，无 pending
   // 解析）；tooltip 用文件名，保存按 sourcePath 引用。
