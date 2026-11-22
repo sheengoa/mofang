@@ -13,9 +13,8 @@ import { revealResourceFile } from "../../domain/mediaAssets";
 import { UsageCountBadge } from "../../components/UsageCountBadge";
 import { CardMoreTrigger, CardSelectionCheckbox } from "../../components/CardShell";
 import { cardActionMenuAnchor } from "../../utils/cardShell";
-import { NON_MEDIA_PREVIEW_RATIOS } from "../../utils/cardGrid";
+import { resourcePreviewRatio } from "../../utils/cardGrid";
 import {
-  clampPreviewRatio,
   mediaRatioKey,
   PREVIEW_RATIO_MIN,
 } from "../../domain/mediaRatios";
@@ -70,23 +69,16 @@ function ResourceCardInner({
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // 原生比例预览：媒体卡消费实测比例（缩略图/海报帧/video 元数据上报，
-  // 未测量时回退 CSS 统一 16:10），非媒体卡按固定档位；超高素材钳制后
-  // 图内 contain + 「点开看全图」提示。
+  // 未测量回退 1.6 = CSS 16:10 同值），非媒体卡按固定档位；超高素材钳制
+  // 后图内 contain + 「点开看全图」提示。口径收口在 cardGrid 的
+  // resourcePreviewRatio（列表打包估算与渲染共用一份，见 cardGrid 注释）。
   const isMediaKind = kind === "image" || kind === "video";
   const mediaRatio = useMediaRatio(
     nativeRatio && isMediaKind
       ? mediaRatioKey(view.resourcePath ?? view.content, view.mediaVersion)
       : null,
   );
-  const previewRatio = !nativeRatio
-    ? null
-    : isMediaKind
-      ? mediaRatio !== null
-        ? clampPreviewRatio(mediaRatio)
-        : null
-      : kind === "text" || kind === "audio" || kind === "file"
-        ? NON_MEDIA_PREVIEW_RATIOS[kind]
-        : null;
+  const previewRatio = resourcePreviewRatio(nativeRatio === true, kind, mediaRatio);
   const isTallClamped =
     isMediaKind && mediaRatio !== null && mediaRatio < PREVIEW_RATIO_MIN;
 

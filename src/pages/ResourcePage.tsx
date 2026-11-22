@@ -36,8 +36,8 @@ import { type ResourceTypeFilter } from "../domain/mediaKind";
 import {
   RESOURCE_COLUMN_MAX_EXPANDED,
   resourceCardScale,
-  splitResourceColumns,
 } from "../utils/cardGrid";
+import { packResourceColumnsForViews } from "./ResourcePage/resourceColumnPacking";
 import { findResourceFolder, getResourceFolderRoot } from "../domain/groups";
 import { matchesResourceType } from "../domain/mediaKind";
 import ProjectView from "./ResourcePage/ProjectView";
@@ -390,9 +390,13 @@ export default function ResourcePage() {
   // 列数随列表宽度动态变化（最少两列）；卡片大小设置改变最小列宽槽位，
   // 紧凑档同宽容纳更多列。三页共用 hook，观察与钳制集中在其中。
   const columnCount = useCardColumns(listElement, cardSize, RESOURCE_COLUMN_MAX_EXPANDED);
+  // 高度感知分列（最短列优先，适配层 resourceColumnPacking）：原生比例下
+  // 卡片高度差异大（竖版视频可达文本卡的 2 倍以上），等数量轮流分配会让
+  // 矮列提前收尾、列表尾部出现「两根长列孤零零在左、其余列大段空腔」的
+  // 排布（2026-11-22 用户实测）。
   const columns = useMemo(
-    () => splitResourceColumns(filteredRecords, columnCount),
-    [filteredRecords, columnCount],
+    () => packResourceColumnsForViews(filteredRecords, columnCount, resourceViews),
+    [filteredRecords, columnCount, resourceViews],
   );
 
   // 统一的「回到顶部」：批量选择模式下隐藏。

@@ -1,7 +1,13 @@
 // 卡片网格几何：资源库 / 剪切板 / 快捷输入三页共用的多列卡片布局纯函数。
 // 列数是 JS 计算（非 CSS auto-fit）：最少两列、随容器宽度增长、上限钳制，
 // 搭配 hooks/useCardColumns 的 ResizeObserver 实时跟随。
+// 分列策略两口径：剪切板/快捷输入用等数量交错（splitResourceColumns，配
+// dnd 还原 restoreInterleavedOrder）；资源页原生比例用高度感知最短列优先
+// （packResourceColumnsByHeight，竖版视频 vs 横图列高差异大，轮流分配会让
+// 矮列提前收尾、列表尾部出现大段空腔——2026-11-22 用户实测截图定案）。
 // 命名沿用历史 Resource 前缀（同 quick_input / phrases 惯例）。
+
+import { clampPreviewRatio } from "../domain/mediaRatios";
 
 // 「标准」档位的最小列宽，卡片大小滑块的缩放基准值——320（2026-11-21
 // 用户定案，原 460 历史默认观感偏大）。默认档 = resourceCardScale 1.0，
@@ -42,6 +48,60 @@ export const NON_MEDIA_PREVIEW_RATIOS: Record<"text" | "audio" | "file", number>
 export function resourceCardScale(cardSize: number): number {
   if (!Number.isFinite(cardSize) || cardSize <= 0) return 1;
   return Math.min(CARD_SCALE_MAX, Math.max(CARD_SCALE_MIN, cardSize / RESOURCE_COLUMN_MIN_WIDTH));
+}
+
+/** 原生比例排布的媒体卡「未测量」回退比例（宽/高）：与卡片 CSS 基础回退
+ *  16:10 同值——列表打包估算与卡片首帧渲染一致，测量命中后原地贴合。 */
+export const PREVIEW_RATIO_UNMEASURED = 1.6;
+
+/** 预览框比例决策（ResourceCard 渲染与列表打包共用一份口径）：
+ *  非原生比例排布返回 null（调用方走各自 CSS 统一 16:10）；媒体卡实测
+ *  命中按实测钳制（超高/超宽两端钳制在 domain/mediaRatios），未测到回退
+ *  1.6；文本/音频/文件按内容价值定档（NON_MEDIA_PREVIEW_RATIOS）。 */
+export function resourcePreviewRatio(
+  nativeRatio: boolean,
+  kind: string,
+  measuredRatio: number | null,
+): number | null {
+  if (!nativeRatio) return null;
+  if (kind === "image" || kind === "video") {
+    return measuredRatio !== null ? clampPreviewRatio(measuredRatio) : PREVIEW_RATIO_UNMEASURED;
+  }
+  if (kind === "text" || kind === "audio" || kind === "file") {
+    return NON_MEDIA_PREVIEW_RATIOS[kind];
+  }
+  return null;
+}
+
+/** 高度估算的信息区常量（标题两行 + 元信息行）：打包只关心列间相对平衡，
+ *  常量项每卡相同不改变平衡结果，但让「预览占比高的卡」和「矮卡」在
+ *  高度账上都按完整卡片计重，避免把整列压成纯预览的错觉。 */
+export const CARD_HEIGHT_FOOTER_ESTIMATE = 72;
+
+/** 高度感知分列（资源页原生比例专属）：逐卡放入当前估算最矮的列，矮列
+ *  先喂高卡、高列先喂矮卡，各列收尾高度接近——列表尾部不再出现「矮列
+ *  已排完、长列孤零零在左」的大段空腔。列内保持时间序；估算高度相同的
+ *  均匀卡片序列行为与等数量交错一致（每步并列取最左列）。资源页拖拽
+ *  排序已移除，无 dnd 槽位映射依赖；剪切板/快捷输入继续用交错分配。 */
+export function packResourceColumnsByHeight<T>(
+  items: T[],
+  columnCount: number,
+  estimateHeight: (item: T) => number,
+): T[][] {
+  const count = Math.max(1, Math.floor(columnCount));
+  const columns = Array.from({ length: count }, () => [] as T[]);
+  const heights = new Array<number>(count).fill(0);
+  items.forEach((item) => {
+    const raw = estimateHeight(item);
+    const height = Number.isFinite(raw) && raw > 0 ? raw : 300;
+    let target = 0;
+    for (let i = 1; i < count; i++) {
+      if (heights[i] < heights[target]) target = i;
+    }
+    columns[target].push(item);
+    heights[target] += height;
+  });
+  return columns;
 }
 
 export function computeResourceColumnCount(

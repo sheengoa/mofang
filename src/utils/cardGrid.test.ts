@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  CARD_HEIGHT_FOOTER_ESTIMATE,
   computeResourceColumnCount,
+  packResourceColumnsByHeight,
+  resourcePreviewRatio,
   restoreInterleavedOrder,
   splitResourceColumns,
 } from "./cardGrid";
@@ -88,5 +91,76 @@ describe("computeResourceColumnCount", () => {
     expect(computeResourceColumnCount(5000, 300)).toBe(5);
     expect(computeResourceColumnCount(0, 300)).toBe(2);
     expect(computeResourceColumnCount(Number.NaN, 300)).toBe(2);
+  });
+});
+
+describe("packResourceColumnsByHeight", () => {
+  const heightOf = (h: number) => () => h;
+
+  it("最短列优先：高卡摊到两列、矮卡垫给矮列，列收尾高差远小于轮流分配", () => {
+    // 三张竖版视频(600) + 三张横图(180)：轮流分配 = [600+600+180, 600+180+180]
+    // → 高差 420；最短列优先 = [600+600, 600+180×3] → 高差 60。
+    const items = ["v1", "v2", "v3", "p1", "p2", "p3"];
+    const columns = packResourceColumnsByHeight(items, 2, (item) =>
+      item.startsWith("v") ? 600 : 180,
+    );
+    expect(columns[0]).toEqual(["v1", "v3"]);
+    expect(columns[1]).toEqual(["v2", "p1", "p2", "p3"]);
+    const heights = columns.map((column) => column.reduce((sum, item) => sum + (item.startsWith("v") ? 600 : 180), 0));
+    expect(heights[0] - heights[1]).toBe(60);
+  });
+
+  it("均匀高度序列退化为等数量交错（并列取最左列，与 splitResourceColumns 同构）", () => {
+    const items = ["a", "b", "c", "d", "e"];
+    expect(packResourceColumnsByHeight(items, 2, heightOf(300)).flat()).toEqual(
+      splitResourceColumns(items, 2).flat(),
+    );
+  });
+
+  it("列内保持时间序（单列顺序不变）；列数钳到 ≥1", () => {
+    const items = ["a", "b", "c"];
+    const single = packResourceColumnsByHeight(items, 1, heightOf(500));
+    expect(single).toEqual([["a", "b", "c"]]);
+    expect(packResourceColumnsByHeight(items, 0, heightOf(500))).toEqual([["a", "b", "c"]]);
+    expect(packResourceColumnsByHeight(items, 2.9, heightOf(500))).toEqual([["a", "c"], ["b"]]);
+  });
+
+  it("估算非法（NaN/负数/零）按 300 兜底计重", () => {
+    const columns = packResourceColumnsByHeight(["x", "y", "z", "w"], 2, (item) =>
+      item === "x" ? Number.NaN : item === "y" ? -5 : item === "z" ? 0 : 300,
+    );
+    // x/y/z 都按 300 计重 → [x(300)+z(300)] / [y(300)+w(300)] 高差 0
+    expect(columns[0]).toEqual(["x", "z"]);
+    expect(columns[1]).toEqual(["y", "w"]);
+  });
+
+  it("估算含信息区常量：纯预览高度差被整体计重，不把列压成纯预览", () => {
+    // 320/1.6=200 预览 + 72 信息区 = 272/卡；4 卡 2 列 → 每列 544
+    const columns = packResourceColumnsByHeight(["a", "b", "c", "d"], 2, () => 320 / 1.6 + CARD_HEIGHT_FOOTER_ESTIMATE);
+    expect(columns[0]).toEqual(["a", "c"]);
+    expect(columns[1]).toEqual(["b", "d"]);
+  });
+});
+
+describe("resourcePreviewRatio", () => {
+  it("非原生比例排布返回 null（走各自 CSS 统一 16:10）", () => {
+    expect(resourcePreviewRatio(false, "image", 1.5)).toBeNull();
+    expect(resourcePreviewRatio(false, "text", null)).toBeNull();
+  });
+
+  it("媒体卡：实测命中按钳制值，未测回退 1.6（与 CSS 16:10 同值）", () => {
+    expect(resourcePreviewRatio(true, "image", null)).toBe(1.6);
+    expect(resourcePreviewRatio(true, "video", null)).toBe(1.6);
+    expect(resourcePreviewRatio(true, "image", 9 / 16)).toBe(9 / 16);
+    // 超高钳下限 1/2.1、超宽钳上限 3
+    expect(resourcePreviewRatio(true, "image", 1 / 5)).toBe(1 / 2.1);
+    expect(resourcePreviewRatio(true, "video", 6)).toBe(3);
+  });
+
+  it("非媒体卡按内容价值定档；未知类型回退 null", () => {
+    expect(resourcePreviewRatio(true, "text", null)).toBe(0.8);
+    expect(resourcePreviewRatio(true, "audio", null)).toBe(1);
+    expect(resourcePreviewRatio(true, "file", null)).toBe(1.3);
+    expect(resourcePreviewRatio(true, "unknown", null)).toBeNull();
   });
 });
