@@ -1,6 +1,6 @@
 [package]
 name = "mofang"
-version = "0.1.5"
+version = "0.1.6"
 description = "MoFang (墨坊) - PC creation workbench: clipboard, quick input, resource library, and AI storyboard canvas"
 authors = ["MoFang (墨坊) Contributors"]
 license = "MIT"
