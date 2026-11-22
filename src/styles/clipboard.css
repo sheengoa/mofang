@@ -673,26 +673,29 @@
 /* 标记胶囊（图片/文件同族）：小缩略位 + 编号标签。「云絮玻璃」皮肤
    （2026-11-22 原型定稿，与 shared.css 的 .media-ref-capsule 逐行同构）：
    全圆胶囊 + 玻璃质感高光 + 悬浮轻抬，视频标记独立紫罗兰，缩略位方形
-   （19×19 · 6px 圆角）带白色细环。缩略位有真实 dataUrl 时渲染 <img>
-   cover 填充，空置时由 mask 图标占位（图标只活在样式层——标记在原生
-   DOM 中创建，Icons 是 JSX 不可直接用；序列化仍是纯编号文本，
-   getEditorContent 克隆重写，胶囊内嵌元素不进正文）。 */
+   （13×13 · 4px 圆角）带白色细环。2026-11-22 用户反馈胶囊偏大，与
+   .media-ref-capsule 同步整体缩约 1/3（0.9em/行高 1.2/缩略 13/内边距
+   收缩）。缩略位有真实 dataUrl 时渲染 <img> cover 填充，空置时由 mask
+   图标占位（图标只活在样式层——标记在原生 DOM 中创建，Icons 是 JSX
+   不可直接用；序列化仍是纯编号文本，getEditorContent 克隆重写，胶囊
+   内嵌元素不进正文）。 */
 .clipboard-create-image-marker,
 .clipboard-create-video-marker,
 .clipboard-create-file-marker {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 3px;
-  padding: 3px 13px 3px 4px;
+  gap: 4px;
+  margin: 0 2px;
+  padding: 2px 9px 2px 3px;
   border: 1px solid rgba(0, 122, 255, 0.3);
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(0, 122, 255, 0.14), rgba(0, 122, 255, 0.07));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(0, 122, 255, 0.14);
   color: var(--accent);
   font: inherit;
+  font-size: 0.9em;
   font-weight: var(--weight-medium);
-  line-height: inherit;
+  line-height: 1.2;
   vertical-align: baseline;
   cursor: pointer;
   user-select: none;
@@ -716,9 +719,9 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 19px;
-  height: 19px;
-  border-radius: 6px;
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
   overflow: hidden;
   background: var(--chip-bg);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
@@ -734,21 +737,21 @@
 /* 空缩略位图标（图片 pending / 文件类）：mask + currentColor 跟随字色。 */
 .clipboard-create-image-marker .clipboard-create-marker-thumb:empty {
   background: currentColor;
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 12px no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 12px no-repeat;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 9px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><polyline points='21 15 16 10 5 21'/></svg>") center / 9px no-repeat;
 }
 
 .clipboard-create-file-marker .clipboard-create-marker-thumb {
   background: currentColor;
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 12px no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 12px no-repeat;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 9px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/></svg>") center / 9px no-repeat;
 }
 
 /* 视频标记缩略位：胶片+播放角标图标（与文件图标区分——视频独立成类）。 */
 .clipboard-create-video-marker .clipboard-create-marker-thumb {
   background: currentColor;
-  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
-  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 14px no-repeat;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 10px no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='M2 8h4M2 13h4M18 8h4M18 13h4'/><polygon points='10 9 15 12 10 15' fill='black' stroke='none'/></svg>") center / 10px no-repeat;
 }
 
 /* 视频预览灯箱内容壳：播放器（ResourceMediaPlayer 自带 .media-playback*

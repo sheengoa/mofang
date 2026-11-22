@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import {
   groupResourceMarkdownFlow,
   parseResourceMarkdownSegments,
+  singleMediaSegment,
   splitTextChunks,
 } from "../../domain/preview";
 import {
@@ -26,6 +27,8 @@ import {
 } from "../../domain/annotations";
 import { MediaRefCapsule } from "../../components/MediaRefCapsule";
 import { MediaRefLightbox, type MediaRefPreview } from "../../components/MediaRefLightbox";
+import { useResourceMediaSrc } from "../../hooks/useResourceMediaSrc";
+import { ResourceMediaPlayer } from "./ResourceMedia";
 import { ANN_ICONS } from "./annotationIcons";
 
 // content-visibility 跳渲染时的高度估算：每行约 72 个全半角混合字符，
@@ -44,6 +47,34 @@ interface AnnotatedChunk {
   start: number;
   chars: number;
   segments: ReturnType<typeof buildAnnotatedSegments>;
+}
+
+// 单媒体文档的图片直出（2026-11-22 用户定案「单张图片正常预览即可」）：
+// 原图 inline 展示（原生尺寸封顶可视区），点击开灯箱；原图加载失败回退
+// 为引用胶囊（与混排路径同族，不放开裂图）。
+function SingleMediaImage({
+  path,
+  alt,
+  onClick,
+  fallback,
+}: {
+  path: string;
+  alt?: string;
+  onClick: () => void;
+  fallback: React.ReactNode;
+}) {
+  const { src, failed } = useResourceMediaSrc(path);
+  if (failed) return <>{fallback}</>;
+  if (!src) return null;
+  return (
+    <img
+      className="resource-detail-md-single-image"
+      src={src}
+      alt={alt ?? ""}
+      draggable={false}
+      onClick={onClick}
+    />
+  );
 }
 
 const renderAnnotatedChunk = (chunk: AnnotatedChunk, key: number) => (
@@ -141,6 +172,18 @@ export function ResourceFileTextBody({
     [markdownSegments],
   );
 
+  // 单媒体文档（一张图/一段视频 + 无实质文本）：媒体本体直接预览，
+  // 不渲染成一颗胶囊（2026-11-22 用户定案）。
+  const singleMedia = useMemo(
+    () =>
+      singleMediaSegment(
+        markdownSegments,
+        (segment) => segment.kind,
+        (segment) => (segment.kind === "text" ? segment.text : null),
+      ),
+    [markdownSegments],
+  );
+
   return (
     <div className="resource-detail-text-body">
       {truncated && (
@@ -163,6 +206,36 @@ export function ResourceFileTextBody({
       <div className={`resource-detail-text-chunks${mixed ? " mixed" : ""}`}>
         {mixed
           ? (() => {
+              // 单媒体直出：图片本体（失败回退胶囊）/视频播放器；文件与
+              // 多段混排仍走段落流胶囊。
+              if (singleMedia?.kind === "image") {
+                return (
+                  <SingleMediaImage
+                    path={singleMedia.path}
+                    alt={singleMedia.alt}
+                    onClick={() =>
+                      setMediaPreview({ kind: "image", path: singleMedia.path, alt: singleMedia.alt })
+                    }
+                    fallback={
+                      <MediaRefCapsule
+                        kind="image"
+                        index={0}
+                        path={singleMedia.path}
+                        onOpen={() =>
+                          setMediaPreview({ kind: "image", path: singleMedia.path, alt: singleMedia.alt })
+                        }
+                      />
+                    }
+                  />
+                );
+              }
+              if (singleMedia?.kind === "video") {
+                return (
+                  <div className="resource-detail-md-single-media">
+                    <ResourceMediaPlayer kind="video" path={singleMedia.path} />
+                  </div>
+                );
+              }
               // 胶囊编号按出现顺序分族重计（与新建窗口「先出现者先编号」
               // 同语义；md 引用自带序号仅作写端依据，不直接采用）。
               let imageNo = 0;

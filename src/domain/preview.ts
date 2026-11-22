@@ -21,6 +21,51 @@ export type RadialPreviewSegment =
 
 export const STASH_IMAGE_PLACEHOLDER = "\uFFFC";
 
+/** 单媒体文档判定（两族切段通用）：切段恰好含一个媒体段、其余文本均为
+ *  空白——「一张图/一段视频 + 无正文」的文档按媒体本体直接预览，而不是
+ *  一颗胶囊（2026-11-22 用户定案「单张图片正常预览即可」）。返回那个
+ *  媒体段；多段混排或含实质文本返回 null（走段落流胶囊）。 */
+export function singleMediaSegment<T>(
+  segments: T[],
+  kindOf: (segment: T) => string,
+  textOf: (segment: T) => string | null,
+): T | null {
+  let media: T | null = null;
+  let count = 0;
+  for (const segment of segments) {
+    const kind = kindOf(segment);
+    if (kind === "text") {
+      const text = textOf(segment);
+      if (text !== null && text.trim().length > 0) return null;
+      continue;
+    }
+    count += 1;
+    media = segment;
+  }
+  return count === 1 ? media : null;
+}
+
+/** 预览切段 → 段落流（径向/完整内容面板）：text 段按换行拆行、媒体段
+ *  内联到当前行——与详情页 groupResourceMarkdownFlow 同语义，胶囊回到
+ *  粘贴时的行内位置而不是逐个独占一行（2026-11-22 用户实测反馈）。
+ *  空行产出空数组（渲染方以 <br> 兜行高）。 */
+export function groupRadialPreviewFlowLines(
+  segments: RadialPreviewSegment[],
+): RadialPreviewSegment[][] {
+  const lines: RadialPreviewSegment[][] = [[]];
+  for (const segment of segments) {
+    if (segment.type === "text") {
+      segment.content.split("\n").forEach((part, index) => {
+        if (index > 0) lines.push([]);
+        if (part.length > 0) lines[lines.length - 1]!.push({ type: "text", content: part });
+      });
+      continue;
+    }
+    lines[lines.length - 1]!.push(segment);
+  }
+  return lines;
+}
+
 // 详情页大文本的分块渲染粒度：正文切成固定字符数的块，块级挂 CSS
 // content-visibility: auto，浏览器只排版视口内的块——全文完整展示而
 // 不拖垮排版的唯一途径（数据全在内存，DOM 只画可视区）。

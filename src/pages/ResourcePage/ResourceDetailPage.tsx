@@ -20,6 +20,7 @@ import { useResourceVersionHistory } from "./useResourceVersionHistory";
 import { useResourceDetailNoteRename } from "./useResourceDetailNoteRename";
 import { DetailInfoPanel } from "./DetailInfoPanel";
 import { ResourceFileTextBody } from "./ResourceFileTextBody";
+import { ResourceMarkdownEditor } from "./ResourceMarkdownEditor";
 import { useResourceDetailContentEdit } from "./useResourceDetailContentEdit";
 import { type ResourceMediaKind } from "../../domain/mediaKind";
 import { getResourceFileName, isResourceTitleRenameable, splitResourceFileName } from "../../domain/fileName";
@@ -757,16 +758,19 @@ export default function ResourceDetailPage({
                 </div>
               </div>
             ) : contentEditing && contentEditable ? (
-              <textarea
-                ref={contentEditorRef}
-                className="resource-detail-text-editor"
-                autoFocus
-                value={contentDraft}
-                maxLength={1_000_000}
+              // 编辑态为胶囊化 contentEditable 编辑器（ResourceMarkdownEditor）：
+              // 媒体引用 token 渲染成与阅读态同族胶囊，文字照常编辑，onInput
+              // 序列化回写 contentDraft——保存链路以草稿字符串为唯一事实来源，
+              // 与旧 textarea 逐字节一致。
+              <ResourceMarkdownEditor
+                draft={contentDraft}
+                markdownPath={externalTextPath ?? undefined}
+                mediaVersion={mediaVersion}
                 disabled={contentSaving}
-                aria-label={t("resources.editContent")}
-                onChange={(event) => {
-                  setContentDraft(event.target.value);
+                editorRef={contentEditorRef}
+                ariaLabel={t("resources.editContent")}
+                onDraftChange={(next) => {
+                  setContentDraft(next);
                   setContentSaveError(null);
                 }}
                 onKeyDown={(event) => {

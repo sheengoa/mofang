@@ -868,3 +868,20 @@
   pointer-events: none;
   animation: ann-toolbar-in 0.2s ease;
 }
+
+/* 单媒体文档直出（singleMediaSegment：一张图/一段视频 + 无实质文本）：
+   原图/播放器按本体预览，不再渲染成一颗胶囊；点击图开灯箱。 */
+.resource-detail-md-single-image {
+  display: block;
+  max-width: min(100%, 560px);
+  max-height: 60vh;
+  object-fit: contain;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--chip-bg);
+  cursor: zoom-in;
+}
+
+.resource-detail-md-single-media {
+  margin: 8px 0;
+}

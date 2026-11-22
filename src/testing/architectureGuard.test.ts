@@ -530,16 +530,15 @@ describe("架构守卫：领域规则必须全局共享", () => {
       resourcePage.includes("data-resource-item-id={record.id}"),
       "资源列表条目必须挂 data-resource-item-id（详情返回条目级对位的捕获标记）",
     ).toBe(true);
-    // 正文编辑器高度自伸缩（height=auto → 读 scrollHeight）的强制布局会
-    // 塌缩正文并钳走滚动容器的 scrollTop，每次输入视口被拽走（用户感知
-    // 为「一打字位置就跳、无法编辑」）。测量前后必须保存并回滚整条实际
-    // 滚动中的祖先链——只找最近 overflow:auto 会被从不滚动的包装层
-    // （.resource-detail-stage）骗过，回滚写空等于没修。
+    // 正文编辑器已换 contentEditable 胶囊编辑器（ResourceMarkdownEditor）：
+    // div 高度随内容自然增长，textarea 时代的 auto-height 强制布局测量
+    // （height=auto 后读 scrollHeight）会塌缩正文并钳走滚动容器 scrollTop
+    // ——那一整类补丁禁止回潮（用户感知为「一打字位置就跳、无法编辑」）。
     const contentEdit = readSource("pages/ResourcePage/useResourceDetailContentEdit.ts");
     expect(
-      contentEdit.includes("scrollAncestorsOf")
-        && contentEdit.includes("node.scrollTop !== prevTops[index]"),
-      "编辑器高度自伸缩必须保存并回滚整条实际滚动祖先链的 scrollTop，防输入视口跳动回归",
+      contentEdit.includes("contentEditable 胶囊编辑器")
+        && !contentEdit.includes("el.style.height"),
+      "编辑器为 contentEditable 自然增高，不得回潮 textarea 的 auto-height 强制测量（会拽走视口）",
     ).toBe(true);
   });
 

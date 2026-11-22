@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildRadialPreviewSegments,
   isContentPreviewAvailable,
+  singleMediaSegment,
   splitStashAttachments,
   splitTextChunks,
   STASH_IMAGE_PLACEHOLDER,
@@ -361,5 +362,38 @@ describe("groupResourceMarkdownFlow", () => {
       [{ kind: "image", path: "C:/库/.a.png", alt: "截图 1" }],
       [{ kind: "text", text: "尾行", start: 21 }],
     ]);
+  });
+});
+
+describe("singleMediaSegment", () => {
+  const kindOf = (segment: { type: string }) => segment.type;
+  const textOf = (segment: { type: string; content?: string }) =>
+    segment.type === "text" ? (segment.content ?? null) : null;
+
+  it("单媒体文档（空白文本 + 一个媒体段）返回该媒体段", () => {
+    const segments = [
+      { type: "text", content: "  \n" },
+      { type: "image", path: "a.png" },
+    ];
+    expect(singleMediaSegment(segments, kindOf, textOf)).toEqual(segments[1]);
+  });
+
+  it("含实质文本或多段媒体返回 null（走段落流胶囊）", () => {
+    expect(singleMediaSegment(
+      [{ type: "text", content: "有正文" }, { type: "image", path: "a.png" }],
+      kindOf,
+      textOf,
+    )).toBeNull();
+    expect(singleMediaSegment(
+      [{ type: "image", path: "a.png" }, { type: "image", path: "b.png" }],
+      kindOf,
+      textOf,
+    )).toBeNull();
+    expect(singleMediaSegment([], kindOf, textOf)).toBeNull();
+  });
+
+  it("audio 也按媒体计（单音频文档返回该段，渲染方自行内联）", () => {
+    const segments = [{ type: "audio", path: "a.mp3" }];
+    expect(singleMediaSegment(segments, kindOf, textOf)).toEqual(segments[0]);
   });
 });

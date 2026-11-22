@@ -175,10 +175,13 @@ describe("ResourceDetailPage 主窗口复用形态", () => {
     expect(screen.queryByText("所属分组")).toBeNull();
     expect(screen.queryByText("改动记录")).toBeNull();
     // 编辑 = 资源库同交互：正文全文到达后顶栏「编辑内容」进页内编辑态
-    // （无弹窗），保存走注入通道并回调 onRecordUpdated。
+    // （无弹窗，胶囊化 contentEditable 编辑器），保存走注入通道并回调
+    // onRecordUpdated。
     fireEvent.click(await screen.findByText("编辑内容"));
-    const editor = await screen.findByDisplayValue(/第一条剪切板记录的正文内容/);
-    fireEvent.change(editor, { target: { value: "改后的正文" } });
+    const editor = await screen.findByRole("textbox", { name: "编辑内容" });
+    // 模拟键入：改 DOM 后触发 input（编辑器从 DOM 序列化回写草稿）。
+    editor.textContent = "改后的正文";
+    fireEvent.input(editor);
     fireEvent.click(screen.getByText("保存修改"));
     expect(await screen.findByText("内容已保存")).not.toBeNull();
     expect(onSaveContent).toHaveBeenCalledWith(record, "改后的正文");

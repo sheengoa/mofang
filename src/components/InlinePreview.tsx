@@ -1,15 +1,17 @@
-import { readClipboardTextPreviewById, readQuickInputTextPreview, readResourceTextPreview, type ResourceTextPreview } from "../domain/mediaAssets";
+import { getResourceFileThumbnail, readClipboardTextPreviewById, readQuickInputTextPreview, readResourceTextPreview, type ResourceTextPreview } from "../domain/mediaAssets";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   groupResourceMarkdownFlow,
   parseResourceMarkdownSegments,
+  singleMediaSegment,
   type ResourceMarkdownFlowItem,
 } from "../domain/preview";
 import { HighlightText } from "./HighlightText";
 import { Icons } from "./Icons";
 import { MediaRefCapsule } from "./MediaRefCapsule";
 import { MediaRefLightbox, type MediaRefPreview } from "./MediaRefLightbox";
+import { useInViewOnce } from "../hooks/useInViewOnce";
 import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
 
 interface InlineImagePreviewProps {
@@ -129,6 +131,16 @@ export function InlineTextFilePreview({
   );
   const flowLines = useMemo(() => groupResourceMarkdownFlow(mdSegments), [mdSegments]);
   const hasRefs = mdSegments.some((segment) => segment.kind !== "text");
+  // 单图 md 卡片：缩略直出（与图片卡同源缓存），不再渲染成一颗胶囊。
+  const singleMedia = useMemo(
+    () =>
+      singleMediaSegment(
+        mdSegments,
+        (segment) => segment.kind,
+        (segment) => (segment.kind === "text" ? segment.text : null),
+      ),
+    [mdSegments],
+  );
 
   if (failed) {
     return (
@@ -141,12 +153,60 @@ export function InlineTextFilePreview({
     return <div className="inline-preview-loading" aria-label={t("common.loading")} />;
   }
   if (hasRefs) {
+    if (singleMedia?.kind === "image") {
+      return (
+        <CardSingleImageThumb
+          path={singleMedia.path}
+          fallback={<InlineMarkdownFlow lines={flowLines} search={search} />}
+        />
+      );
+    }
     return <InlineMarkdownFlow lines={flowLines} search={search} />;
   }
   return (
     <pre className="inline-text-file-preview">
       <HighlightText text={content} search={search} />
     </pre>
+  );
+}
+
+// 单图 md 卡片的缩略直出（2026-11-22 用户定案「单张图片正常预览即可」）：
+// 256 缩略图铺满卡片预览位（与图片卡同源缓存），取不到（解不了/加载
+// 失败）回退段落流胶囊，不放裂图。取数经 useInViewOnce 门控——与图片卡
+// 同款懒加载约定（content-visibility 只省绘制拦不住请求，整库列表不能
+// 一进页就打一串缩略命令）。视频单媒体保持胶囊（封面帧已在胶囊缩略位）。
+function CardSingleImageThumb({
+  path,
+  fallback,
+}: {
+  path: string;
+  fallback: React.ReactNode;
+}) {
+  const [viewportRef, inView] = useInViewOnce<HTMLDivElement>();
+  const [thumb, setThumb] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!inView) return;
+    let cancelled = false;
+    setFailed(false);
+    getResourceFileThumbnail(path, 256)
+      .then((base64) => {
+        if (cancelled) return;
+        if (base64) setThumb(`data:image/png;base64,${base64}`);
+        else setFailed(true);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inView, path]);
+  if (failed) return <>{fallback}</>;
+  return (
+    <div className="inline-md-single-thumb-box" ref={viewportRef}>
+      {thumb ? <img className="inline-md-single-thumb" src={thumb} alt="" draggable={false} /> : null}
+    </div>
   );
 }
 

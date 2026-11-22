@@ -1041,7 +1041,10 @@ html {
   background: rgba(255, 255, 255, 0.15);
 }
 
-.content-preview-text {
+/* 段落流行（groupRadialPreviewFlowLines）：text 拆行 + 媒体胶囊内联
+   原行位置——与详情页图文混排同排布（2026-11-22 用户实测：逐段独立
+   块让胶囊一行一个，不像粘贴时的排版）。 */
+.content-preview-line {
   color: var(--text-primary);
   font-size: var(--text-sm);
   line-height: 1.55;
@@ -1049,14 +1052,26 @@ html {
   white-space: pre-wrap;
 }
 
-/* 媒体引用胶囊（MediaRefCapsule）的包裹行：与文本/播放器段同节奏的
-   纵向间距，胶囊左对齐不随面板拉伸。 */
+.content-preview-text-run {
+  white-space: pre-wrap;
+}
+
+/* 行内胶囊包裹位：基线对齐随文字流，不再纵向独占。 */
 .content-preview-ref {
-  margin: 10px 0;
+  display: inline-flex;
+  margin: 0 2px;
+  vertical-align: baseline;
 }
 
 .content-preview-ref .media-ref-capsule {
   margin: 0;
+}
+
+/* 音频段块级包裹：播放器（.media-playback）要 width:100%——inline 壳会
+   收缩掉进度条（2026-11-22 用户实测「有声无进度条」）；纵向间距交给
+   .content-preview-body .resource-media-player 既有规则。 */
+.content-preview-audio {
+  display: block;
 }
 
 .content-preview-loading {
@@ -1254,4 +1269,19 @@ html {
   border-color: rgba(255, 255, 255, 0.14);
   background: #2c2c2e;
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+}
+
+/* 单媒体文档直出（singleMediaSegment）：单图按本体预览（点击开灯箱），
+   单视频内联播放器；加载失败回退引用胶囊。 */
+.content-preview-media-img {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 4px auto;
+  cursor: zoom-in;
+  background: var(--chip-bg);
+}
+
+.content-preview-media {
+  margin: 4px 0;
 }

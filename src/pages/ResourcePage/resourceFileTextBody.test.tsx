@@ -181,6 +181,40 @@ describe("ResourceFileTextBody", () => {
     expect(Number(run.getAttribute("data-chunk-start"))).toBe(1 + REFX_LEN);
   });
 
+  it("单图 md 文档直出原图（不渲染胶囊），点击开灯箱", async () => {
+    const { container } = render(
+      <ResourceFileTextBody
+        content={"![截图 1](mock-image.png)"}
+        markdownPath={MARKDOWN_PATH}
+        {...baseProps}
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector("img.resource-detail-md-single-image")).toBeTruthy();
+    });
+    expect(container.querySelector(".media-ref-capsule")).toBeNull();
+    // 点击原图 → 灯箱（与混排胶囊同一预览目标）。
+    fireEvent.click(container.querySelector("img.resource-detail-md-single-image")!);
+    await waitFor(() => {
+      expect(document.querySelector(".image-lightbox")).toBeTruthy();
+    });
+  });
+
+  it("单视频 md 文档直出内联播放器（不渲染胶囊）", async () => {
+    const { container } = render(
+      <ResourceFileTextBody
+        content={"[视频 1](mock-clip.mp4)"}
+        markdownPath={MARKDOWN_PATH}
+        {...baseProps}
+      />,
+    );
+    // 播放器元素随媒体地址解析异步挂载。
+    await waitFor(() => {
+      expect(container.querySelector(".resource-detail-md-single-media video")).toBeTruthy();
+    });
+    expect(container.querySelector(".media-ref-capsule")).toBeNull();
+  });
+
   it("截断提示按 props 渲染", () => {
     render(
       <ResourceFileTextBody

@@ -172,10 +172,10 @@ describe("详情页编辑门槛（has_images 分形态）", () => {
     });
     // 编辑入口按钮出现
     expect(findButton(container, "编辑内容")).toBeTruthy();
-    // 双击正文块进入编辑态（textarea 替换只读正文）
+    // 双击正文块进入编辑态（胶囊化 contentEditable 编辑器替换只读正文）
     fireEvent.doubleClick(container.querySelector("[data-chunk-start]") as HTMLElement);
     await waitFor(() => {
-      expect(container.querySelector("textarea")).toBeTruthy();
+      expect(container.querySelector("div.resource-detail-text-editor")).toBeTruthy();
     });
   });
 
@@ -198,8 +198,8 @@ describe("详情页编辑门槛（has_images 分形态）", () => {
     expect(findButton(document.body, "编辑内容")).toBeFalsy();
     fireEvent.doubleClick(document.querySelector("[data-chunk-start]") as HTMLElement);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // 只读：无编辑态 textarea
-    expect(document.querySelector("textarea")).toBeNull();
+    // 只读：无编辑态胶囊编辑器
+    expect(document.querySelector("div.resource-detail-text-editor")).toBeNull();
   });
 });
 

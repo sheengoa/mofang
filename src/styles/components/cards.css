@@ -594,3 +594,18 @@
     transition: none;
   }
 }
+
+/* 单图 md 卡片的缩略直出（CardSingleImageThumb）：缩略铺满预览位。 */
+.inline-md-single-thumb-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.inline-md-single-thumb {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}

@@ -278,11 +278,14 @@ describe("资源文本改动记录", () => {
     expect(editButton).toBeTruthy();
     editButton!.click();
     const editor = await waitFor(() => {
-      const el = container.querySelector<HTMLTextAreaElement>("textarea.resource-detail-text-editor");
+      const el = container.querySelector<HTMLElement>("div.resource-detail-text-editor");
       if (!el) throw new Error("编辑器未渲染");
       return el;
     });
-    fireEvent.change(editor, { target: { value: `${TEXT}外部资源新增的一行。\n` } });
+    // 胶囊化 contentEditable：模拟在正文末尾输入一行（直接改 DOM 后触发
+    // input——编辑器 onInput 从 DOM 序列化回写草稿，等价真实键入）。
+    editor.append("外部资源新增的一行。\n");
+    fireEvent.input(editor);
     const saveButton = Array.from(container.querySelectorAll("button")).find((button) =>
       button.textContent?.includes("保存修改"),
     );

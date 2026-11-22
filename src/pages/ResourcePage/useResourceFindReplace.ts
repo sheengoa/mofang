@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RefObject } from "react";
 import { findMatchPositions } from "../../utils/findReplace";
+import { selectDraftRange } from "./resourceMarkdownEditorOps";
 
 export function useResourceFindReplace({
   contentEditing,
@@ -23,7 +24,7 @@ export function useResourceFindReplace({
   setContentDraft: (draft: string) => void;
   setContentSaveError: (error: string | null) => void;
   stageRef: RefObject<HTMLElement | null>;
-  contentEditorRef: RefObject<HTMLTextAreaElement | null>;
+  contentEditorRef: RefObject<HTMLElement | null>;
   findPageScroller: () => HTMLElement | null;
 }) {
   const [findOpen, setFindOpen] = useState(false);
@@ -63,24 +64,20 @@ export function useResourceFindReplace({
     };
   }, [findOpen, contentEditing, findPageScroller, stageRef]);
 
-  // 选中指定匹配并滚到可视区：textarea 自动增高、无内部滚动，页面级
-  // 滚动容器按匹配所在行手工定位——浏览器对 focus 的默认呈现不保证
-  // 滚到选区（用户实测「下一个匹配」不跳转）。
+  // 选中指定匹配并滚到可视区：编辑器为 contentEditable 胶囊编辑器——
+  // 草稿偏移经 selectDraftRange 映射到文本节点选区（胶囊 token 区间向前
+  // 吸附），滚到选区居中；textarea 时代的按行手工定位退役。
   const focusFindMatch = useCallback((start: number, end: number) => {
-    const textarea = contentEditorRef.current;
-    if (!textarea) return;
-    textarea.setSelectionRange(start, end);
-    textarea.focus();
+    const editor = contentEditorRef.current;
+    if (!editor) return;
+    selectDraftRange(editor, contentDraft, start, end);
+    editor.focus();
     const scroller = findPageScroller();
     if (!scroller) return;
-    const style = window.getComputedStyle(textarea);
-    const lineHeight =
-      Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5 || 20;
-    const line = (contentDraft.slice(0, start).match(/\n/g) ?? []).length;
-    const textareaRect = textarea.getBoundingClientRect();
+    const editorRect = editor.getBoundingClientRect();
     const scrollerRect = scroller.getBoundingClientRect();
     const target =
-      textareaRect.top - scrollerRect.top + scroller.scrollTop + line * lineHeight + 8;
+      editorRect.top - scrollerRect.top + scroller.scrollTop + scroller.clientHeight / 3;
     scroller.scrollTop = Math.max(0, target - scroller.clientHeight / 3);
   }, [contentDraft, findPageScroller, contentEditorRef]);
 
