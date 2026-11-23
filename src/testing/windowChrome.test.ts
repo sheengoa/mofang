@@ -229,13 +229,24 @@ describe("standalone window chrome", () => {
     expect(persistHookSource).toContain("onResized");
     expect(persistHookSource).toContain("set_settings_batch");
 
-    // Backend restores the saved size on startup, clamped to the configured minimum.
+    // Backend restores the saved size on startup, clamped to the configured
+    // minimum and to the target monitor's work area（工作区上限防「尺寸高过
+    // 屏幕 → 居中出负 y / 底边压任务栏」——900 逻辑高 @125% DPI = 1125
+    // 物理高于 1080p 工作区）。
     expect(libSource).toContain('"main_window_width"');
     expect(libSource).toContain('"main_window_height"');
     expect(libSource).toContain("restore main window size failed");
-    expect(libSource).toContain("width.max(440.0 + 2.0 * WINDOW_SHADOW_MARGIN)");
-    expect(libSource).toContain("height.max(420.0 + 2.0 * WINDOW_SHADOW_MARGIN)");
+    expect(libSource).toContain("width.clamp(min_width, max_width.max(min_width))");
+    expect(libSource).toContain("height.clamp(min_height, max_height.max(min_height))");
     expect(libSource).toContain("tauri::LogicalSize::new(width, height)");
+
+    // 每次呼出做位置/尺寸自愈：把可见面板矩形（内缩阴影边距）钳回工作区，
+    // Windows 保留的越界位置不再跨 hide/show 恒定复现顶部裁切。
+    const geomSource = readSource("../../src-tauri/src/window_geom.rs");
+    expect(geomSource).toContain("pub(crate) fn fit_window_into_work_area");
+    expect(libSource).toContain("window_geom::fit_window_into_work_area(");
+    expect(libSource).toContain("!window.is_maximized().unwrap_or(false)");
+    expect(libSource).toContain("main_window_work_area(&window)");
   });
 
   it("does not auto-hide standalone clipboard create dialog on blur", () => {

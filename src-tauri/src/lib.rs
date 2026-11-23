@@ -20,6 +20,7 @@ mod resource_watch;
 mod scheduler;
 mod shortcut;
 mod tray;
+mod window_geom;
 #[cfg(target_os = "windows")]
 mod win_hook;
 
@@ -56,6 +57,25 @@ fn main_window_heartbeat() {
   LAST_HEARTBEAT_MS.store(clock::now_ms(), Ordering::Release);
 }
 
+/// 主窗口所在显示器的工作区与缩放比：优先窗口当前所在显示器，取不到
+/// 回退主显示器，再取不到返回 None（调用方跳过钳制）。物理像素口径，
+/// 同 clipboard_create_window / radial_window 的取屏方式。
+fn main_window_work_area(window: &tauri::WebviewWindow) -> Option<(f64, i32, i32, u32, u32)> {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let area = monitor.work_area();
+    Some((
+        monitor.scale_factor(),
+        area.position.x,
+        area.position.y,
+        area.size.width,
+        area.size.height,
+    ))
+}
+
 pub(crate) fn show_main_window(app: &tauri::AppHandle, reason: &str, center: bool) {
     let Some(window) = app.get_webview_window("main") else {
         log::error!("[show_main_window] main window not found ({reason})");
@@ -83,6 +103,47 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle, reason: &str, center: boo
     }
     if let Err(e) = window.show() {
         log::warn!("[show_main_window] show failed: {e}");
+    }
+    // 位置/尺寸自愈：呼出路径（center=false）不重算位置，Windows 保留的
+    // 上次位置若已越出工作区——四周 20px 透明阴影边距让拖拽可以把可见
+    // 面板顶边无感推出屏幕，多屏拓扑变化、DPI 缩放同理——此后每次呼出
+    // 恒定复现裁切，永不自愈。显示时以「可见面板矩形」口径钳回工作区
+    // （window_geom::fit_window_into_work_area，贴顶停靠 y=-20 属正常形态
+    // 不会被误动）；最大化交给系统几何，跳过；找显示器失败也不阻断显示。
+    if !window.is_maximized().unwrap_or(false) {
+        if let Some((scale, wx, wy, ww, wh)) = main_window_work_area(&window) {
+            if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+                let (new_pos, new_size) = window_geom::fit_window_into_work_area(
+                    (pos.x, pos.y),
+                    (size.width, size.height),
+                    scale,
+                    (wx, wy, ww, wh),
+                    WINDOW_SHADOW_MARGIN,
+                );
+                if (new_size.0, new_size.1) != (size.width, size.height) {
+                    if let Err(e) =
+                        window.set_size(tauri::PhysicalSize::new(new_size.0, new_size.1))
+                    {
+                        log::warn!("[show_main_window] clamp size failed: {e}");
+                    }
+                }
+                if (new_pos.0, new_pos.1) != (pos.x, pos.y) {
+                    if let Err(e) =
+                        window.set_position(tauri::PhysicalPosition::new(new_pos.0, new_pos.1))
+                    {
+                        log::warn!("[show_main_window] clamp position failed: {e}");
+                    } else {
+                        log::info!(
+                            "[show_main_window] clamped position ({},{}) -> ({},{})",
+                            pos.x,
+                            pos.y,
+                            new_pos.0,
+                            new_pos.1
+                        );
+                    }
+                }
+            }
+        }
     }
     // 广播主窗口重新可见：WebKitGTK 在 hide/show 时不触发
     // document.visibilitychange（探针实测 0 次），前端的「恢复显示重载」
@@ -248,7 +309,10 @@ pub fn run() {
             log::info!("Starting with theme: {}", current_theme);
 
             // Restore persisted main window size. Values are logical pixels
-            // saved by the frontend; clamp to tauri.conf.json's min size.
+            // saved by the frontend; clamp to tauri.conf.json's min size, and
+            // to the target monitor's work area（可见面板必须放得进工作区——
+            // 900 逻辑高 @125% DPI = 1125 物理高于 1080p 工作区，不钳会在
+            // 首次居中时算出负 y、底边压进任务栏）。
             if let Some(window) = app.get_webview_window("main") {
                 let saved_width = db::get_setting_sync(app.handle(), "main_window_width")
                     .and_then(|raw| raw.parse::<f64>().ok())
@@ -258,8 +322,22 @@ pub fn run() {
                     .filter(|value| value.is_finite());
                 if let (Some(width), Some(height)) = (saved_width, saved_height) {
                     // 最小值与 tauri.conf.json 的 min 尺寸一致，均含阴影边距。
-                    let width = width.max(440.0 + 2.0 * WINDOW_SHADOW_MARGIN);
-                    let height = height.max(420.0 + 2.0 * WINDOW_SHADOW_MARGIN);
+                    let min_width = 440.0 + 2.0 * WINDOW_SHADOW_MARGIN;
+                    let min_height = 420.0 + 2.0 * WINDOW_SHADOW_MARGIN;
+                    // 上限 = 工作区逻辑尺寸 + 两侧阴影边距（可见面板恰好放
+                    // 入工作区）。工作区比配置最小值还小（极端缩放组合）时
+                    // min 赢；找不到显示器退化为只钳 min，同既有行为。
+                    let (width, height) = match main_window_work_area(&window) {
+                        Some((scale, _, _, work_w, work_h)) => {
+                            let max_width = work_w as f64 / scale + 2.0 * WINDOW_SHADOW_MARGIN;
+                            let max_height = work_h as f64 / scale + 2.0 * WINDOW_SHADOW_MARGIN;
+                            (
+                                width.clamp(min_width, max_width.max(min_width)),
+                                height.clamp(min_height, max_height.max(min_height)),
+                            )
+                        }
+                        None => (width.max(min_width), height.max(min_height)),
+                    };
                     if let Err(e) = window.set_size(tauri::LogicalSize::new(width, height)) {
                         log::warn!("restore main window size failed: {e}");
                     }
