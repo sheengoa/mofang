@@ -2,6 +2,7 @@
 import { useTranslation } from "react-i18next";
 import { useClipboardStore } from "../../stores/clipboardStore";
 import { Icons } from "../Icons";
+import { HighlightText } from "../HighlightText";
 import { FileMediaVisual } from "../FileMediaPreview";
 import { InlineTextFilePreview } from "../InlinePreview";
 import { type ResourceMediaKind } from "../../domain/mediaKind";
@@ -20,9 +21,12 @@ export interface ResourceItemVisualProps {
     resourceSummary?: string;
     createdAt?: string;
   };
+  /** 搜索词：正文预览与摘要的高亮（命中可能来自文件正文，标题外的
+   *  视觉锚点也要能看到命中位置）。 */
+  search?: string;
 }
 
-export function ResourceItemVisual({ item }: ResourceItemVisualProps) {
+export function ResourceItemVisual({ item, search }: ResourceItemVisualProps) {
   const { t } = useTranslation();
   const kind = item.resourceKind;
 
@@ -52,6 +56,7 @@ export function ResourceItemVisual({ item }: ResourceItemVisualProps) {
           // .md 引用切段：条目本体与展开预览/详情页/卡片同族胶囊渲染，
           // 原始 markdown 语法不再上条目（用户定案「始终如一」）。
           markdownPath={item.textPreviewPath}
+          search={search}
         />
       </div>
     );
@@ -60,7 +65,7 @@ export function ResourceItemVisual({ item }: ResourceItemVisualProps) {
   if (kind === "text") {
     return (
       <div className="radial-menu-resource-text">
-        {item.resourceSummary || t("resources.empty")}
+        <HighlightText text={item.resourceSummary || t("resources.empty")} search={search} />
       </div>
     );
   }

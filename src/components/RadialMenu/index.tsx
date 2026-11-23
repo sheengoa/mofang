@@ -11,10 +11,11 @@ import { HighlightText } from "../HighlightText";
 import { useRadialPreview } from "./useRadialPreview";
 import { useRadialPaste } from "./useRadialPaste";
 import { useRadialDrag } from "./useRadialDrag";
-import { buildRadialItems, filterRecordsByCategory } from "./radialItems";
+import { buildCategoryOptions, buildRadialItems, filterRecordsByCategory, groupChipDragProps, radialLocalSearchQuery } from "./radialItems";
 import RadialSearchBar from "./RadialSearchBar";
 import ResourceGroupDropdown from "./ResourceGroupDropdown";
 import { useRadialBootstrap } from "./useRadialBootstrap";
+import { useRadialBackendSearch } from "./useRadialBackendSearch";
 import { useRadialTabs } from "./useRadialTabs";
 import { useRadialSelection } from "./useRadialSelection";
 import { useRadialScrollAnchor } from "./useRadialScrollAnchor";
@@ -43,7 +44,6 @@ import { useRadialSchedule } from "./useRadialSchedule";
 import { formatTime } from "../../utils/formatTime";
 import type { ResourceFolder } from "../../types";
 import { findResourceFolder, formatResourceFolderPath, isResourceFolderPath } from "../../domain/groups";
-import { RECORD_CATEGORY_KEYS } from "../../domain/records";
 import { UsageCountBadge } from "../UsageCountBadge";
 import {
   NAV_TAB_ICONS,
@@ -235,6 +235,10 @@ export default function RadialMenu() {
     shiftToggleItemIdRef.current = null;
     shiftClickSelectionModeRef.current = false;
     setSearchQuery("");
+    // 后端过滤词一并清零：剪藏/资源 tab 的搜索已透传 store
+    // （useRadialBackendSearch），下次呼出 show 处理器的 loadRecords
+    // 必须是无过滤全量。
+    useClipboardStore.getState().setSearch("");
     setDragSessionItemId(null);
     setDraggingItemId(null);
     nativeDragRef.current = null;
@@ -365,8 +369,10 @@ export default function RadialMenu() {
           selectedItemIdsRef.current = [];
           shiftSelectionPointerItemIdRef.current = null;
           shiftClickSelectionModeRef.current = false;
-          // 防御重置（同选择态口径）：兜住未经理 hide 的重复 show，呼出即空搜索。
+          // 防御重置（同选择态口径）：兜住未经理 hide 的重复 show，呼出即空搜索；
+          // store 侧过滤词同步清零，随后的 loadRecords 即无过滤全量。
           setSearchQuery("");
+          useClipboardStore.getState().setSearch("");
           // 每次打开菜单恢复「记住的上次模式」：手动切 tab 时已持久化，
           // 无记忆（首次使用）时保持初始「最近」；异步返回前用户已手动
           // 切换 tab 时以用户选择为准。
@@ -528,7 +534,10 @@ export default function RadialMenu() {
       phrases,
       phraseGroupId,
       recordLocale,
-      searchQuery,
+      // 剪藏/资源 tab 的结果集已由后端按搜索词过滤（useRadialBackendSearch
+      // 透传），本地不再二次过滤——仅文件正文命中的条目预览字段不含关键词，
+      // 本地过滤会误删；本地关键词过滤只服务快捷输入短语。
+      searchQuery: radialLocalSearchQuery(activeTab, searchQuery),
       t,
     }),
     [activeTab, filteredRecords, records, resourceGroup, phrases, phraseGroupId, recordLocale, searchQuery, t],
@@ -548,44 +557,26 @@ export default function RadialMenu() {
   // 滚动锚点收口于 useRadialScrollAnchor（items 变化重对位 + 滚动刷新）。
   useRadialScrollAnchor(listRef, listViewKey, items);
 
-  // Enter 粘贴首条「命中」；空词不动作——防自动聚焦下误按意外粘贴首条。
-  const handleSearchEnter = () => {
-    if (!searchQuery.trim() || items.length === 0) return;
-    handleItemPaste(items[0].id, shouldUseTerminalPasteForMouseTrigger(pasteLeftClick, "left"));
-  };
+  // 搜索会话（剪藏/资源词透传后端防抖加载 + Enter 粘贴首条命中）收口于
+  // useRadialBackendSearch；呼出/收起清后端过滤词在 show/resetState 两侧。
+  const { handleSearchEnter } = useRadialBackendSearch({
+    activeTab,
+    searchQuery,
+    resourceGroupRef,
+    visibleRef,
+    items,
+    handleItemPaste,
+    pasteLeftClick,
+  });
 
-  const categories = activeTab === "clipboard"
-    ? RECORD_CATEGORY_KEYS.map((key) => ({ key, label: t(`clipboard.${key}`) }))
-    : activeTab === "phrases"
-      ? [
-          { key: ALL_PHRASES_GROUP_ID, label: t("clipboard.all") },
-          ...phraseGroups.map((g) => ({
-            key: g.id,
-            label: g.name,
-          })),
-        ]
-      : [];
+  // chips 选项与分组拖拽属性构建收口于 radialItems（纯函数模块）。
+  const categories = buildCategoryOptions(activeTab, phraseGroups, t);
 
   const activeCategory = activeTab === "clipboard" ? clipboardCategory : phraseGroupId;
   const getResourceGroupControlLabel = (group: ResourceFolder) => (
     resourceGroup && isResourceFolderPath(resourceGroup, group.path)
       ? formatResourceFolderPath(resourceGroup)
       : group.name
-  );
-
-  // 分组 chip 本身即整组操作入口：单击切分组（保留）、Shift+单击 = 粘贴该组、
-  // 按住拖动 = 通过 data-radial-* 属性接入的通用拖拽会话原生拖出该组全部文件。
-  // 正在浏览某分组子级时，chip 标签显示当前浏览路径，粘贴/拖出同样只作用于
-  // 该路径而非顶层分组；单击切换仍回到 chip 对应的顶层分组。
-  // 仅真实分组（非"全部"视图）且 groupCount > 0 时挂载拖拽与粘贴能力。
-  const groupChipDragProps = (groupPath: string, groupCount: number) => (
-    groupCount > 0
-      ? {
-        "data-radial-item-id": groupPath,
-        "data-radial-drag-kind": "files",
-        "data-radial-drag-source": "group",
-      }
-      : {}
   );
 
   // groupPath 是单击切换的目标（chip 对应的顶层分组），pastePath 是 Shift+单击
@@ -873,7 +864,7 @@ export default function RadialMenu() {
                 >
                     <div className="radial-menu-item-content">
                     {item.isResource ? (
-                      <ResourceItemVisual item={item} />
+                      <ResourceItemVisual item={item} search={searchQuery} />
                     ) : item.type === "image" ? (
                       <RadialImageBanner recordId={item.id} />
                     ) : item.imagePath ? (

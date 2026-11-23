@@ -329,9 +329,12 @@ describe("架构守卫：领域规则必须全局共享", () => {
       inlineFilters,
       "禁止内联「type === 类别」过滤副本——一律走 domain/records 的 recordMatchesCategory",
     ).toEqual([]);
-    // 类别 chips 键序唯一来源：两处类别行都从 RECORD_CATEGORY_KEYS 映射。
+    // 类别 chips 键序唯一来源：两处类别行都从 RECORD_CATEGORY_KEYS 映射
+    //（径向菜单的映射在 radialItems.buildCategoryOptions 纯函数内，
+    // index.tsx 只保留调用）。
     expect(readSource("pages/ClipboardPage/index.tsx"), "主窗口类别行应从 RECORD_CATEGORY_KEYS 映射").toContain("RECORD_CATEGORY_KEYS.map");
-    expect(readSource("components/RadialMenu/index.tsx"), "径向菜单类别行应从 RECORD_CATEGORY_KEYS 映射").toContain("RECORD_CATEGORY_KEYS.map");
+    expect(readSource("components/RadialMenu/radialItems.ts"), "径向菜单类别行应从 RECORD_CATEGORY_KEYS 映射").toContain("RECORD_CATEGORY_KEYS.map");
+    expect(readSource("components/RadialMenu/index.tsx"), "径向菜单类别行应消费 buildCategoryOptions").toContain("buildCategoryOptions(");
   });
 
   it("规则 17：径向条目动作按钮共享基类——按钮机制样式禁止复制", () => {

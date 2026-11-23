@@ -6,7 +6,7 @@
 import type { TFunction } from "i18next";
 import { isContentPreviewAvailable } from "../../domain/preview";
 import { buildRecordView } from "../../domain/recordView";
-import { isResourceRecord, recordMatchesCategory, recordUsageTime, resourceGroupLeafLabel, resourceMediaVersion } from "../../domain/records";
+import { isResourceRecord, recordMatchesCategory, RECORD_CATEGORY_KEYS, recordUsageTime, resourceGroupLeafLabel, resourceMediaVersion } from "../../domain/records";
 import { getClipboardRadialDragKind, getPhraseRadialDragKind } from "../../utils/radialDrag";
 import { fileMediaKindFromPath } from "../../domain/mediaKind";
 import { fileNameFromPath } from "../../domain/fileName";
@@ -25,9 +25,57 @@ export function filterRecordsByCategory(
   return records.filter((r) => recordMatchesCategory(r, clipboardCategory));
 }
 
-/** 搜索关键词过滤（三 tab 统一）：大小写不敏感子串匹配条目主文本，
- *  兼及备注 title 与资源摘要 resourceSummary。空词原样返回（同一数组，
- *  不触发下游 memo 抖动）。与主窗口 recordMatchesSearch 同语义子串匹配。 */
+/** 分类/分组 chips 选项：剪藏 tab 是记录类别键，快捷输入 tab 是「全部」+
+ *  短语分组；资源 tab 的分组下拉另有组件，无 chips。 */
+export function buildCategoryOptions(
+  activeTab: string,
+  phraseGroups: { id: string; name: string }[],
+  t: TFunction,
+): { key: string; label: string }[] {
+  if (activeTab === "clipboard") {
+    return RECORD_CATEGORY_KEYS.map((key) => ({ key, label: t(`clipboard.${key}`) }));
+  }
+  if (activeTab === "phrases") {
+    return [
+      { key: ALL_PHRASES_GROUP_ID, label: t("clipboard.all") },
+      ...phraseGroups.map((g) => ({ key: g.id, label: g.name })),
+    ];
+  }
+  return [];
+}
+
+/** 分组 chip 本身即整组操作入口：单击切分组（保留在页面层）、Shift+单击 =
+ *  粘贴该组、按住拖动 = 通过 data-radial-* 属性接入的通用拖拽会话原生
+ *  拖出该组全部文件。正在浏览某分组子级时，chip 标签显示当前浏览路径，
+ *  粘贴/拖出同样只作用于该路径而非顶层分组（pastePath 由页面层算好传入）；
+ *  单击切换仍回到 chip 对应的顶层分组。仅真实分组（非"全部"视图）且
+ *  groupCount > 0 时挂载拖拽与粘贴能力。 */
+export function groupChipDragProps(
+  groupPath: string,
+  groupCount: number,
+): Record<string, string> {
+  if (groupCount <= 0) return {};
+  return {
+    "data-radial-item-id": groupPath,
+    "data-radial-drag-kind": "files",
+    "data-radial-drag-source": "group",
+  };
+}
+
+/** 本地关键词过滤的生效范围：剪藏/资源 tab 的搜索词已透传后端
+ *  （list_clipboard_records 的 search 参数——正文/路径/备注/文件正文
+ *  匹配，与主窗口资源页同链路），本地不再二次过滤——仅文件正文命中的
+ *  条目预览字段不含关键词，本地过滤会把它们误删。快捷输入短语全量在
+ *  本地（list_phrases 返回全文），保持本地过滤。 */
+export function radialLocalSearchQuery(activeTab: string, searchQuery: string): string {
+  return activeTab === "phrases" ? searchQuery : "";
+}
+
+/** 本地关键词过滤（快捷输入短语；剪藏/资源 tab 的词已透传后端，经
+ *  radialLocalSearchQuery 归空后走到这里的恒为空词）：大小写不敏感子串
+ *  匹配条目主文本，兼及备注 title 与资源摘要 resourceSummary。空词原样
+ *  返回（同一数组，不触发下游 memo 抖动）。与主窗口 recordMatchesSearch
+ *  同语义子串匹配。 */
 export function filterItemsByQuery(items: RadialItem[], query: string): RadialItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return items;

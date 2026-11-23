@@ -102,6 +102,32 @@ describe("integration regressions", () => {
     expect(ipcSource).not.toContain("set_always_on_top(true)");
   });
 
+  it("routes radial clipboard/resource search through the backend content match", () => {
+    // 文件承载文本资源的正文只有后端能读（本地预览字段对它不可见），
+    // 剪藏/资源 tab 的搜索词必须透传 list_clipboard_records 的 search
+    // 参数（与主窗口资源页同链路），且本地不再二次过滤——否则退回
+    // 「只搜标题/预览」并误删仅文件正文命中的条目。快捷输入短语全量
+    // 在本地，保持 filterItemsByQuery 本地过滤。
+    const indexSource = readSource("../components/RadialMenu/index.tsx");
+    const itemsSource = readSource("../components/RadialMenu/radialItems.ts");
+    const searchSessionSource = readSource("../components/RadialMenu/useRadialBackendSearch.ts");
+
+    // 防抖透传链（收口于 useRadialBackendSearch）：剪藏/资源 tab 经
+    // setSearch + loadRecords 走后端。
+    expect(searchSessionSource).toContain("store.setSearch(query)");
+    expect(searchSessionSource).toContain('store.loadRecords(false, "resources", resourceGroupRef.current)');
+    expect(searchSessionSource).toContain('store.loadRecords(false, "all")');
+    expect(searchSessionSource).toContain("}, 300);");
+    // Enter 粘贴首条命中必须带「结果已跟上」守卫：过滤异步化后，防抖
+    // 窗口内/查询在途时 items 还是上一轮列表，直接粘贴会贴错内容。
+    expect(searchSessionSource).toContain("store.search !== query || store.loading");
+    // 呼出/收起清后端过滤词，下次呼出恢复全量。
+    expect(indexSource).toContain('useClipboardStore.getState().setSearch("")');
+    // 本地过滤范围收口：剪藏/资源归空、短语保留。
+    expect(itemsSource).toContain("export function radialLocalSearchQuery");
+    expect(indexSource).toContain("radialLocalSearchQuery(activeTab, searchQuery)");
+  });
+
   it("uses the shared resource-card skeleton for clipboard, phrase and resource cards", () => {
     // 卡片化定案（2026-11-14）：剪切板/快捷输入两页对齐资源库卡片形态，
     // 三页共用同一卡片骨架类（resource-card 族沉到 components.css）与
@@ -472,7 +498,9 @@ describe("integration regressions", () => {
     // 与主窗口共用；内联的 resources 分支不再存在——架构守卫规则 16）。
     // recordMatchesCategory 消费随映射拆分收口在 radialItems.ts（守卫规则 16）。
     expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("recordMatchesCategory(r, clipboardCategory)");
-    expect(radialMenu).toContain("RECORD_CATEGORY_KEYS.map");
+    // 类别 chips 键序映射同在 radialItems.buildCategoryOptions，index 只保留调用。
+    expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("RECORD_CATEGORY_KEYS.map");
+    expect(radialMenu).toContain("buildCategoryOptions(");
     // isResourceRecord 过滤与 isContentPreviewAvailable 判定随映射收口在 radialItems.ts。
     expect(readSource("../components/RadialMenu/radialItems.ts")).toContain(".filter((r) => isResourceRecord(r))");
     expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("isContentPreviewAvailable");

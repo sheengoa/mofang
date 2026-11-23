@@ -1,7 +1,7 @@
 // 搜索过滤守卫：filterItemsByQuery 是径向菜单三 tab 共用的关键词收口，
 // 语义漂移会让「A 界面搜得到、B 界面搜不到」（同收藏上线时的事故形态）。
 import { describe, expect, it } from "vitest";
-import { filterItemsByQuery } from "./radialItems";
+import { filterItemsByQuery, radialLocalSearchQuery } from "./radialItems";
 import type { RadialItem } from "./radialShared";
 
 const item = (overrides: Partial<RadialItem>): RadialItem => ({
@@ -40,5 +40,20 @@ describe("filterItemsByQuery（径向菜单搜索）", () => {
 
   it("无命中返回空数组", () => {
     expect(filterItemsByQuery(items, "不存在")).toEqual([]);
+  });
+});
+
+describe("radialLocalSearchQuery（剪藏/资源搜索透传后端，本地只过滤短语）", () => {
+  it("剪藏/资源 tab 归空——后端已过滤，本地二次过滤会误删仅文件正文命中的条目", () => {
+    expect(radialLocalSearchQuery("clipboard", "你好")).toBe("");
+    expect(radialLocalSearchQuery("resources", "你好")).toBe("");
+  });
+
+  it("快捷输入短语保持本地过滤（list_phrases 返回全文）", () => {
+    expect(radialLocalSearchQuery("phrases", "你好")).toBe("你好");
+  });
+
+  it("原词透传不 trim（trim 职责在后端搜索链路调用方）", () => {
+    expect(radialLocalSearchQuery("phrases", "  你好  ")).toBe("  你好  ");
   });
 });
