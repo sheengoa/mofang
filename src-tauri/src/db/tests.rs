@@ -656,6 +656,7 @@ mod resource_command_tests {
         reorder_resource_groups_inner, resolve_resource_file_path, resource_file_id,
         resource_folder_tree, resource_group_count_map, set_resource_note_inner,
         settle_external_resource_changes, simplify_windows_path,
+        realign_drifted_resource_id, update_resource_record_paths,
         validate_resource_rename_stem, update_resource_group_inner,
         DbState, RESOURCE_INDEX_MIGRATION_SQL, RESOURCE_TEXT_PASTE_LIMIT_BYTES,
     };
@@ -2129,14 +2130,25 @@ mod resource_command_tests {
         assert!(root.join("已入库.png").is_file());
         let state = app.state::<DbState>();
         let conn = state.conn.lock().unwrap();
+        // db 托管行的 resource-file 形态 id 随改名级联改写：行挂新路径
+        // 派生 id，旧 id 不再对应任何行（与外部重定向/回收站恢复同一语义）。
+        let renamed_target = root.join("已入库.png");
         let resource_path: String = conn
             .query_row(
                 "SELECT resource_path FROM clipboard_records WHERE id = ?1",
+                [&resource_file_id(&renamed_target)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(resource_path, renamed_target.to_string_lossy());
+        let old_id_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clipboard_records WHERE id = ?1",
                 [&resource_file_id(&promoted)],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(resource_path, root.join("已入库.png").to_string_lossy());
+        assert_eq!(old_id_rows, 0);
         cleanup(&root);
     }
 
@@ -2220,6 +2232,321 @@ mod resource_command_tests {
         );
         // 保留名按首个点号前的主干判定：带扩展名的 CON.backup 旧整名比对会漏放
         assert!(validate_resource_rename_stem("CON.backup", Path::new("/tmp/a.txt")).is_err());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn renaming_db_backed_resource_file_cascades_path_embedded_id() {
+        // 应用内改名必须级联改写 resource-file 形态 id（与外部重定向/回收
+        // 站恢复/缺失追溯同一语义）：id 内嵌旧路径的漂移行会让按 id 提取
+        // 路径的操作指向旧位置，且新文件落回旧路径时入库 id 撞漂移行被
+        // INSERT OR IGNORE 静默吞掉（真实事故：改名后重建同名文件永不
+        // 显示）。API Key 标签随 id 随迁，响应携带生效 id 供前端修补。
+        let (app, root) = test_app();
+        let file = root.join("原名.txt");
+        std::fs::write(&file, "内容").unwrap();
+        let old_id = resource_file_id(&file);
+        insert_typed_resource(
+            &app,
+            &old_id,
+            "file",
+            file.to_str().unwrap(),
+            file.to_str().unwrap(),
+        );
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO api_key_labels (record_id, label) VALUES (?1, '标签')",
+                [&old_id],
+            )
+            .unwrap();
+        }
+
+        let result =
+            rename_resource_file_inner(app.handle(), old_id.clone(), "新名".to_string()).unwrap();
+        let renamed = root.join("新名.txt");
+        assert!(renamed.is_file());
+        let new_id = resource_file_id(&renamed);
+        assert_eq!(
+            slash_normalized(result["id"].as_str().unwrap()),
+            slash_normalized(&new_id)
+        );
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let resource_path: String = conn
+            .query_row(
+                "SELECT resource_path FROM clipboard_records WHERE id = ?1",
+                [&new_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            slash_normalized(&resource_path),
+            slash_normalized(renamed.to_string_lossy().as_ref())
+        );
+        let old_id_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clipboard_records WHERE id = ?1",
+                [&old_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_id_rows, 0, "旧 id 不应再对应任何行");
+        let label: String = conn
+            .query_row(
+                "SELECT label FROM api_key_labels WHERE record_id = ?1",
+                [&new_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(label, "标签");
+        drop(conn);
+        drop(state);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn sync_backfills_recreated_file_when_drifted_id_occupied_it() {
+        // 复现真实事故的自愈路径：漂移行（id 内嵌旧路径 A、resource_path
+        // 已改指 B）占用按路径派生的 id；磁盘重建 A 后周期对账此前每轮
+        // 撞 id 被 INSERT OR IGNORE 静默跳过（文件永不显示），现在先纠偏
+        // 漂移行再重试补录，A、B 两条记录各就各位。
+        let (app, root) = test_app();
+        let original = root.join("24-玄关梳发.txt");
+        let renamed = root.join("24-玄关梳发(半成品）.txt");
+        std::fs::write(&original, "v1").unwrap();
+        std::fs::rename(&original, &renamed).unwrap();
+        // 手工构造漂移行（模拟修复前 rename 留下的形态）：id 指 A、路径指 B。
+        insert_typed_resource(
+            &app,
+            &resource_file_id(&original),
+            "file",
+            renamed.to_str().unwrap(),
+            renamed.to_str().unwrap(),
+        );
+
+        // 用户在磁盘重建同名原文件（保存最终版）。
+        std::fs::write(&original, "v2").unwrap();
+
+        let (added, removed) = crate::db::sync_resource_library(app.handle());
+        assert_eq!(added, 1, "重建的同名文件应被补录");
+        assert_eq!(removed, 0);
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        // 漂移行已被纠偏：改名行挂新路径派生 id。
+        let renamed_path: String = conn
+            .query_row(
+                "SELECT resource_path FROM clipboard_records WHERE id = ?1",
+                [&resource_file_id(&renamed)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            slash_normalized(&renamed_path),
+            slash_normalized(renamed.to_string_lossy().as_ref())
+        );
+        // 重建文件有自己的记录，与改名行互不挤占。
+        let recreated_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clipboard_records WHERE id = ?1",
+                [&resource_file_id(&original)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(recreated_rows, 1);
+        let total_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clipboard_records WHERE storage_mode = 'resource'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(total_rows, 2);
+        drop(conn);
+        drop(state);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn discover_backfill_heals_drifted_id_and_registers_newcomer() {
+        // 监听发现路径的同族自愈：撞 id 时纠偏漂移行并重试补建。
+        let (app, root) = test_app();
+        let original = root.join("占位.txt");
+        let renamed = root.join("占位-新版.txt");
+        std::fs::write(&original, "v1").unwrap();
+        std::fs::rename(&original, &renamed).unwrap();
+        insert_typed_resource(
+            &app,
+            &resource_file_id(&original),
+            "file",
+            renamed.to_str().unwrap(),
+            renamed.to_str().unwrap(),
+        );
+        std::fs::write(&original, "v2").unwrap();
+
+        crate::db::discover_external_resource_files(app.handle(), &[original.clone()]);
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let drifted_path: String = conn
+            .query_row(
+                "SELECT resource_path FROM clipboard_records WHERE id = ?1",
+                [&resource_file_id(&renamed)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            slash_normalized(&drifted_path),
+            slash_normalized(renamed.to_string_lossy().as_ref())
+        );
+        let newcomer_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clipboard_records WHERE id = ?1",
+                [&resource_file_id(&original)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(newcomer_rows, 1);
+        drop(conn);
+        drop(state);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn update_resource_record_paths_cascades_id_and_path_rollback_works() {
+        // 分组级路径更新按「更新前 resource_path」锚定行并级联改写 id；
+        // 回滚用反向路径对（新路径 → 旧路径）可把行改回原位、id 复原
+        // ——回滚复用不了级联后的新 id，路径才是跨调用的稳定锚点。
+        let (app, root) = test_app();
+        let old_file = root.join("旧组/note.txt");
+        std::fs::create_dir_all(old_file.parent().unwrap()).unwrap();
+        std::fs::write(&old_file, "内容").unwrap();
+        let old_id = resource_file_id(&old_file);
+        insert_typed_resource(
+            &app,
+            &old_id,
+            "file",
+            old_file.to_str().unwrap(),
+            old_file.to_str().unwrap(),
+        );
+        let new_file = root.join("新组/note.txt");
+        std::fs::create_dir_all(new_file.parent().unwrap()).unwrap();
+
+        update_resource_record_paths(
+            app.handle(),
+            &[(
+                old_file.to_string_lossy().to_string(),
+                new_file.to_string_lossy().to_string(),
+            )],
+            "新组",
+        )
+        .unwrap();
+
+        let new_id = resource_file_id(&new_file);
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            let (resource_path, group): (String, String) = conn
+                .query_row(
+                    "SELECT resource_path, group_name FROM clipboard_records WHERE id = ?1",
+                    [&new_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                slash_normalized(&resource_path),
+                slash_normalized(new_file.to_string_lossy().as_ref())
+            );
+            assert_eq!(group, "新组");
+            let old_rows: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM clipboard_records WHERE id = ?1",
+                    [&old_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(old_rows, 0);
+        }
+
+        // 反向路径对回滚：行回到旧路径，id 级联复原。
+        update_resource_record_paths(
+            app.handle(),
+            &[(
+                new_file.to_string_lossy().to_string(),
+                old_file.to_string_lossy().to_string(),
+            )],
+            "旧组",
+        )
+        .unwrap();
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let restored_path: String = conn
+            .query_row(
+                "SELECT resource_path FROM clipboard_records WHERE id = ?1",
+                [&old_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            slash_normalized(&restored_path),
+            slash_normalized(old_file.to_string_lossy().as_ref())
+        );
+        drop(conn);
+        drop(state);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn realign_drifted_resource_id_rejects_aligned_and_occupied_targets() {
+        // 纠偏只作用于「resource-file 形态且确实错位」的行：已对齐行不动；
+        // 目标 id 被其他行占用（大小写变体双行等）时放弃，不制造二次冲突。
+        let (app, root) = test_app();
+        let file = root.join("kept.txt");
+        std::fs::write(&file, "内容").unwrap();
+        let aligned_id = resource_file_id(&file);
+        insert_typed_resource(
+            &app,
+            &aligned_id,
+            "file",
+            file.to_str().unwrap(),
+            file.to_str().unwrap(),
+        );
+        // 构造漂移行：id 指 missing.txt、路径指 kept.txt——目标 id 已被
+        // 对齐行占用，纠偏应放弃（夹具在持锁断言块之外插入，insert 内部
+        // 要拿同一把连接锁）。
+        let missing = root.join("missing.txt");
+        let drifted_id = resource_file_id(&missing);
+        insert_typed_resource(
+            &app,
+            &drifted_id,
+            "file",
+            file.to_str().unwrap(),
+            file.to_str().unwrap(),
+        );
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            assert!(
+                !realign_drifted_resource_id(&conn, &aligned_id),
+                "已对齐行不纠偏"
+            );
+            assert!(
+                !realign_drifted_resource_id(&conn, &drifted_id),
+                "目标 id 被占用时应放弃纠偏"
+            );
+            // 行未被误改：漂移行仍在原 id 上。
+            let still_there: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM clipboard_records WHERE id = ?1",
+                    [&drifted_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(still_there, 1);
+        }
         cleanup(&root);
     }
 

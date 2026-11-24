@@ -377,19 +377,40 @@ pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
             continue;
         }
         let path_text = entry.path.to_string_lossy().to_string();
-        let inserted = conn.execute(
-            "INSERT OR IGNORE INTO clipboard_records
+        let record_id = resource_file_id(&entry.path);
+        let insert_sql = "INSERT OR IGNORE INTO clipboard_records
              (id, type, content, source_app, created_at, group_name, attachments,
               storage_mode, resource_path, sort_order, use_count, resource_external)
-             VALUES (?1, 'file', ?2, '', ?3, ?4, '[]', 'resource', ?2, ?5, 0, 1)",
-            params![
-                resource_file_id(&entry.path),
-                path_text,
-                entry.modified_at,
-                entry.group,
-                entry.sort_order
-            ],
-        );
+             VALUES (?1, 'file', ?2, '', ?3, ?4, '[]', 'resource', ?2, ?5, 0, 1)";
+        let insert_params = params![
+            &record_id,
+            path_text,
+            entry.modified_at,
+            entry.group,
+            entry.sort_order
+        ];
+        let mut inserted = conn.execute(insert_sql, insert_params);
+        if inserted == Ok(0) {
+            // INSERT OR IGNORE 静默吞掉的主键冲突：历史漂移行仍占用按路径
+            // 派生的 id（其 resource_path 已改指他处）。先纠偏腾位再重试
+            // 一次——运行期自愈，不等下次启动（真实事故：应用内改名后
+            // 重建同名文件，周期对账每轮撞 id 静默跳过，文件永不显示）。
+            if realign_drifted_resource_id(&conn, &record_id) {
+                let retry_params = params![
+                    &record_id,
+                    path_text,
+                    entry.modified_at,
+                    entry.group,
+                    entry.sort_order
+                ];
+                inserted = conn.execute(insert_sql, retry_params);
+            } else {
+                log::warn!(
+                    "资源补录撞上无法纠偏的既有 id，本文件暂不入库（下次启动纠偏后由对账补录）: {}",
+                    entry.path.display()
+                );
+            }
+        }
         if let Ok(count) = inserted {
             if count > 0 {
                 known.insert(key);
@@ -445,6 +466,116 @@ fn restore_trash_record_matching_name(
         &trash_id,
     )
     .is_ok()
+}
+
+/// 纠偏一条 id 与 resource_path 错位的漂移记录（id 内嵌旧路径、
+/// resource_path 已改指他处）：以 resource_path 为准改写 id 并随迁
+/// API Key 标签。漂移行的双重危害——以 id 提取路径的操作（删除暂存、
+/// 按 id 解析）永远指向旧位置；新文件落回 id 内嵌的旧路径时，按路径
+/// 派生的入库 id 撞上漂移行、INSERT OR IGNORE 静默吞掉主键冲突，文件
+/// 从此永不显示（真实事故：应用内改名后重建同名文件不出现）。目标 id
+/// 已被占用（含 Windows 大小写变体双行）时放弃本行返回 false，数据
+/// 无损。启动纠偏（ensure_schema）与入库撞 id 自愈（sync 补录/监听
+/// 补建）共用本实现。仅 resource-file 形态且确实错位的行可纠。
+pub(crate) fn realign_drifted_resource_id(conn: &Connection, drifted_id: &str) -> bool {
+    // 仅 resource-file 形态可纠：uuid 等用户侧 id 不是路径派生的，改写会
+    // 劫持记录身份（前端内存记录、按 id 引用的操作全部失联）。
+    if !drifted_id.starts_with(RESOURCE_FILE_ID_PREFIX) {
+        return false;
+    }
+    let Ok(resource_path): Result<String, rusqlite::Error> = conn.query_row(
+        "SELECT resource_path FROM clipboard_records
+         WHERE id = ?1 AND storage_mode = 'resource'
+           AND COALESCE(resource_path, '') <> ''",
+        params![drifted_id],
+        |row| row.get(0),
+    ) else {
+        return false;
+    };
+    let aligned_id = resource_file_id(Path::new(&resource_path));
+    if aligned_id == drifted_id {
+        return false;
+    }
+    let occupied: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM clipboard_records WHERE id = ?1)",
+            params![&aligned_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap_or(1)
+        != 0;
+    if occupied {
+        return false;
+    }
+    if conn
+        .execute(
+            "UPDATE clipboard_records SET id = ?1 WHERE id = ?2",
+            params![&aligned_id, drifted_id],
+        )
+        .is_err()
+    {
+        return false;
+    }
+    // 标签随迁；新 id 已有标签行（主键冲突）时清理旧标签行，防孤儿。
+    if conn
+        .execute(
+            "UPDATE api_key_labels SET record_id = ?1 WHERE record_id = ?2",
+            params![&aligned_id, drifted_id],
+        )
+        .is_err()
+    {
+        let _ = conn.execute(
+            "DELETE FROM api_key_labels WHERE record_id = ?1",
+            params![drifted_id],
+        );
+    }
+    true
+}
+
+/// 应用内改路径（单文件改名/多选移动/分组级操作）后把 resource-file
+/// 形态 id 级联改写到新路径：与外部重定向（relocate）、回收站恢复、
+/// 缺失追溯同一语义——路径变化必须连 id 一起改写，否则 id 内嵌旧路径
+/// 成为漂移行（危害见 realign_drifted_resource_id 注释）。调用时机：
+/// 行的 resource_path 列已更新到 new_path 之后。非该形态 id（uuid 等
+/// 用户侧标识）原样返回；目标 id 被同径幽灵行（指向新路径的过期行，
+/// 文件此刻已真实存在于新路径）占用时先让位，被指向别处的漂移行占用
+/// 时先纠偏腾位；改写仍失败则保持旧 id 返回（数据无损，启动纠偏与
+/// 入库自愈兜底），调用方照常完成本次路径变更。返回行当前生效的 id。
+fn swap_resource_file_id(conn: &Connection, id: &str, new_path: &Path) -> String {
+    if !id.starts_with(RESOURCE_FILE_ID_PREFIX) {
+        return id.to_string();
+    }
+    let final_id = resource_file_id(new_path);
+    if final_id == id {
+        return final_id;
+    }
+    let _ = conn.execute(
+        "DELETE FROM clipboard_records
+         WHERE storage_mode = 'resource' AND resource_path = ?1 AND id != ?2",
+        params![new_path.to_string_lossy(), id],
+    );
+    realign_drifted_resource_id(conn, &final_id);
+    if conn
+        .execute(
+            "UPDATE clipboard_records SET id = ?1 WHERE id = ?2",
+            params![&final_id, id],
+        )
+        .is_err()
+    {
+        log::warn!("资源记录 id 级联改写失败，保持旧 id（启动纠偏兜底）: {id} -> {final_id}");
+        return id.to_string();
+    }
+    if let Err(error) = conn.execute(
+        "UPDATE api_key_labels SET record_id = ?1 WHERE record_id = ?2",
+        params![&final_id, id],
+    ) {
+        let _ = conn.execute(
+            "DELETE FROM api_key_labels WHERE record_id = ?1",
+            params![id],
+        );
+        log::warn!("同步改路径资源的 API Key 标签失败，已清理旧标签（{id}）: {error}");
+    }
+    final_id
 }
 
 pub fn forget_resource_records<R: Runtime>(app: &AppHandle<R>, paths: &[PathBuf]) {
@@ -631,15 +762,39 @@ fn insert_external_resource_file(
     // 影响，但分组改名/移动按 group_name 匹配更新记录，空值会让 watch
     // 收录的记录不跟随分组改名。
     let group_name = resource_group_for_path(root, path_text.as_str()).unwrap_or_default();
-    match conn.execute(
-        "INSERT OR IGNORE INTO clipboard_records
+    let insert_sql = "INSERT OR IGNORE INTO clipboard_records
          (id, type, content, source_app, created_at, storage_mode, resource_path,
           sort_order, use_count, resource_external, group_name)
-         VALUES (?1, 'file', ?2, '', ?3, 'resource', ?2, ?4, 0, 1, ?5)",
-        params![id, path_text, now, now_ms, group_name],
-    ) {
+         VALUES (?1, 'file', ?2, '', ?3, 'resource', ?2, ?4, 0, 1, ?5)";
+    let inserted = conn.execute(insert_sql, params![&id, path_text, now, now_ms, group_name]);
+    match inserted {
         Err(error) => {
             log::warn!("外部移入文件补建入库失败 {}: {error}", path.display());
+        }
+        Ok(0) => {
+            // 撞 id：历史漂移行占用按路径派生的 id（其 resource_path 已
+            // 改指他处）。先纠偏腾位再重试一次；纠偏失败则本轮不入库，
+            // 启动纠偏后由周期对账补录（真实事故：应用内改名后重建同名
+            // 文件，发现路径每轮静默跳过，文件永不显示）。
+            if realign_drifted_resource_id(conn, &id) {
+                match conn.execute(insert_sql, params![&id, path_text, now, now_ms, group_name]) {
+                    Ok(updated) if updated > 0 => {
+                        by_path.insert(resource_path_key(path), id);
+                        log::info!(
+                            "外部移入文件已按发现时间入库置顶（先纠偏既有 id）: {}",
+                            path.display()
+                        );
+                    }
+                    _ => {
+                        log::warn!("外部移入文件纠偏后补建仍未落库: {}", path.display());
+                    }
+                }
+            } else {
+                log::warn!(
+                    "外部移入文件撞上无法纠偏的既有 id，暂不入库: {}",
+                    path.display()
+                );
+            }
         }
         Ok(_) => {
             by_path.insert(resource_path_key(path), id);
@@ -1607,6 +1762,14 @@ pub(crate) fn resource_record_paths_in_folder<R: Runtime>(
     Ok(records)
 }
 
+/// 分组级路径迁移（分组改名/移动/删除降级到未分组）的记录路径批量更新。
+/// updates 为 (old_path, new_path) 路径对——按「更新前的 resource_path」
+/// 匹配行而非按 id：调用方的回滚路径（分组移动/删除失败时用先前捕获的
+/// 清单反向调用）复用不了级联改写后的新 id，路径才是跨多次调用的稳定
+/// 锚点（清单来自 resource_record_paths_in_folder 读库，与存储文本逐字
+/// 一致）。resource-file 形态 id 随新路径级联改写（swap_resource_file_id），
+/// uuid 等用户侧 id 不动。整批单事务：任一行失败整体回滚（含 id 级联），
+/// 调用方的文件回滚随后按原清单执行。
 pub(crate) fn update_resource_record_paths<R: Runtime>(
     app: &AppHandle<R>,
     updates: &[(String, String)],
@@ -1618,7 +1781,20 @@ pub(crate) fn update_resource_record_paths<R: Runtime>(
     let state = app.state::<DbState>();
     let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    for (id, path) in updates {
+    for (old_path, new_path) in updates {
+        // 先读行内 id（仅 resource-file 形态需要级联）；读不到说明行已不
+        // 在（清单与库之间的并发窗口），按路径匹配天然幂等，跳过即可。
+        let row_id: Option<String> = tx
+            .query_row(
+                "SELECT id FROM clipboard_records
+                 WHERE storage_mode = 'resource' AND resource_path = ?1",
+                params![old_path],
+                |row| row.get(0),
+            )
+            .ok();
+        let Some(row_id) = row_id else {
+            continue;
+        };
         tx.execute(
             "UPDATE clipboard_records
              SET resource_path = ?1, group_name = ?2,
@@ -1626,10 +1802,12 @@ pub(crate) fn update_resource_record_paths<R: Runtime>(
                      WHEN type = 'image' OR content = resource_path THEN ?1
                      ELSE content
                  END
-             WHERE id = ?3 AND storage_mode = 'resource'",
-            params![path, group_name, id],
+             WHERE resource_path = ?3 AND storage_mode = 'resource'",
+            params![new_path, group_name, old_path],
         )
         .map_err(|e| e.to_string())?;
+        // id 级联在路径列更新之后（swap 内含幽灵行让位与漂移纠偏）。
+        swap_resource_file_id(&tx, &row_id, Path::new(new_path));
     }
     tx.commit().map_err(|e| e.to_string())
 }
@@ -1977,10 +2155,10 @@ pub(crate) fn update_resource_group_inner<R: Runtime>(
     let new_group = new_name.split('/').next().unwrap_or_default().to_string();
     let new_records = records
         .iter()
-        .filter_map(|(id, path)| {
+        .filter_map(|(_, path)| {
             let relative_path = Path::new(path).strip_prefix(&old_path).ok()?;
             Some((
-                id.clone(),
+                path.clone(),
                 new_path.join(relative_path).to_string_lossy().to_string(),
             ))
         })
@@ -2101,15 +2279,22 @@ pub(crate) fn delete_resource_group_inner<R: Runtime>(app: &AppHandle<R>, name: 
     let records = resource_record_paths_in_folder(app, &name)?;
     let new_records = records
         .iter()
-        .filter_map(|(id, path)| {
+        .filter_map(|(_, path)| {
             let relative_path = Path::new(path).strip_prefix(&group_path).ok()?;
             Some((
-                id.clone(),
+                path.clone(),
                 root.join(relative_path).to_string_lossy().to_string(),
             ))
         })
         .collect::<Vec<_>>();
-    let old_records = records.clone();
+    // 回滚用反向路径对（新路径 → 旧路径）：update_resource_record_paths
+    // 按「更新前 resource_path」匹配行，回滚时行已在库根位置，必须以
+    // 现位路径锚定才能改回。与 new_records 同源同序，一一对应。
+    let rollback_records = new_records
+        .iter()
+        .rev()
+        .map(|(old_path, new_path)| (new_path.clone(), old_path.clone()))
+        .collect::<Vec<_>>();
     let mut moved = Vec::new();
     for from in entries {
         let relative_path = match from.strip_prefix(&group_path) {
@@ -2162,7 +2347,7 @@ pub(crate) fn delete_resource_group_inner<R: Runtime>(app: &AppHandle<R>, name: 
         return Err(format!("更新资源路径失败: {error}"));
     }
     if let Err(error) = std::fs::remove_dir_all(&group_path) {
-        let _ = update_resource_record_paths(app, &old_records, &name);
+        let _ = update_resource_record_paths(app, &rollback_records, &name);
         rollback_moved_resource_files(&moved);
         return Err(format!("删除资源分组失败: {error}"));
     }
@@ -2322,6 +2507,7 @@ pub(crate) fn rename_resource_file_inner<R: Runtime>(
     } else {
         content.clone()
     };
+    let mut final_id = id.clone();
     if db_backed {
         let update_result = {
             let state = app.state::<DbState>();
@@ -2335,6 +2521,14 @@ pub(crate) fn rename_resource_file_inner<R: Runtime>(
         if let Err(error) = update_result {
             let _ = std::fs::rename(&new_path, &old_path);
             return Err(format!("更新资源记录失败: {error}"));
+        }
+        // 路径列更新成功后再级联改写 id（swap_resource_file_id）：
+        // 先列后 id，级联失败只留下旧 id 的普通漂移（启动纠偏与入库
+        // 自愈兜底），不会出现「id 已改、路径未改」的反向错位。
+        let state = app.state::<DbState>();
+        let locked = state.conn.lock();
+        if let Ok(conn) = locked {
+            final_id = swap_resource_file_id(&conn, &id, &new_path);
         }
     }
 
@@ -2359,9 +2553,10 @@ pub(crate) fn rename_resource_file_inner<R: Runtime>(
         .ok()
         .map(|relative| relative.to_string_lossy().to_string());
     let _ = app.emit("resource-groups-changed", ());
-    // 自动发现记录的 id 由路径派生，改名后需返回新 id 供前端同步内存记录。
+    // id 已随路径级联改写（含 db 托管行），返回生效 id 供前端同步内存
+    // 记录（useResourceDetailNoteRename 按响应 id 整条修补）。
     let result_id = if db_backed {
-        id
+        final_id
     } else {
         resource_file_id(&new_path)
     };
@@ -2528,7 +2723,9 @@ pub(crate) fn move_resource_records_inner<R: Runtime>(
     }
 
     // 第五阶段：同步数据库路径、分组与路径型 content，失败时回滚文件移动。
+    // id 随路径级联改写，生效 id 记入 new_id_by_id 供响应整条修补。
     let mut new_content_by_id: HashMap<String, String> = HashMap::new();
+    let mut new_id_by_id: HashMap<String, String> = HashMap::new();
     let db_updates: Vec<(String, String, String, String)> = {
         let state = app.state::<DbState>();
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
@@ -2569,6 +2766,8 @@ pub(crate) fn move_resource_records_inner<R: Runtime>(
                     params![path, content, group, id],
                 )
                 .map_err(|e| e.to_string())?;
+                let effective_id = swap_resource_file_id(&tx, id, Path::new(path));
+                new_id_by_id.insert(id.clone(), effective_id);
             }
             tx.commit().map_err(|e| e.to_string())
         };
@@ -2591,7 +2790,11 @@ pub(crate) fn move_resource_records_inner<R: Runtime>(
             new_path.to_string_lossy().to_string()
         };
         results.push(serde_json::json!({
-            "id": if *db_backed { id.clone() } else { resource_file_id(new_path) },
+            "id": if *db_backed {
+                new_id_by_id.get(id).cloned().unwrap_or_else(|| id.clone())
+            } else {
+                resource_file_id(new_path)
+            },
             "resource_path": new_path.to_string_lossy().to_string(),
             "resource_relative_path": relative_path,
             "content": content,
@@ -3101,13 +3304,19 @@ pub(crate) fn move_resource_group_inner<R: Runtime>(
     let records = resource_record_paths_in_folder(app, &path)?;
     let new_records = records
         .iter()
-        .filter_map(|(id, file_path)| {
+        .filter_map(|(_, file_path)| {
             let relative = Path::new(file_path).strip_prefix(&old_dir).ok()?;
             Some((
-                id.clone(),
+                file_path.clone(),
                 new_dir.join(relative).to_string_lossy().to_string(),
             ))
         })
+        .collect::<Vec<_>>();
+    // 回滚用反向路径对（新路径 → 旧路径），依据同 delete_resource_group。
+    let rollback_records = new_records
+        .iter()
+        .rev()
+        .map(|(old_path, new_path)| (new_path.clone(), old_path.clone()))
         .collect::<Vec<_>>();
 
     let old_folder_depth = path.split('/').count();
@@ -3147,7 +3356,7 @@ pub(crate) fn move_resource_group_inner<R: Runtime>(
         let root_dir = get_resource_library_dir(app);
         let undo = rewrite_folder_markdown_links(&root_dir, &new_dir, depth_delta);
         if let Err(error) = undo {
-            let _ = update_resource_record_paths(app, &records, &old_group);
+            let _ = update_resource_record_paths(app, &rollback_records, &old_group);
             let _ = std::fs::rename(&new_dir, &old_dir);
             return Err(error);
         }
