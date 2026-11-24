@@ -554,8 +554,10 @@ export default function RadialMenu() {
   // 同属「视图换内容」（结果集收窄），一并放弃旧锚点回到顶部。
   const listViewKey = `${activeTab}|${clipboardCategory}|${phraseGroupId}|${resourceGroup ?? ""}|${searchQuery.trim()}`;
 
-  // 滚动锚点收口于 useRadialScrollAnchor（items 变化重对位 + 滚动刷新）。
-  useRadialScrollAnchor(listRef, listViewKey, items);
+  // 滚动锚点收口于 useRadialScrollAnchor（items 变化重对位 + 滚动刷新 +
+  // 换视图冻结等待新内容）；contentIds 供其判定新视图内容已落地。
+  const scrollContentIds = useMemo(() => [records, phrases], [records, phrases]);
+  useRadialScrollAnchor(listRef, listViewKey, items, scrollContentIds);
 
   // 搜索会话（剪藏/资源词透传后端防抖加载 + Enter 粘贴首条命中）收口于
   // useRadialBackendSearch；呼出/收起清后端过滤词在 show/resetState 两侧。
