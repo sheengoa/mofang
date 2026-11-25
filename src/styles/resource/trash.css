@@ -44,7 +44,8 @@
   flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  /* 同详情页头部：上下内边距容纳白卡阴影光晕，避免越过底边线被斩断。 */
+  padding: 13px 12px;
   border-bottom: 1px solid var(--separator);
   background: var(--card-inner-bg);
 }
@@ -53,42 +54,53 @@
 .trash-count { color: var(--text-secondary); font-size: var(--text-xs); }
 .trash-grow { flex: 1; }
 
+/* 头部动作键（选择/清空回收站）：浮起白卡——与返回键及批量选择条同族；
+   清空回收站以红字保留危险语义。头部底色 --card-inner-bg 上白卡阴影
+   即「浮起」反馈，无需描边兜底。 */
 .trash-danger-btn {
-  border: none;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--btn-card-bg);
   color: var(--danger, #dc2626);
   font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
+  box-shadow: var(--btn-card-shadow);
+  transition: box-shadow 0.15s ease;
 }
-.trash-danger-btn:hover:not(:disabled) { background: rgba(220, 38, 38, 0.1); }
+.trash-danger-btn:hover:not(:disabled) { box-shadow: var(--btn-card-shadow-hover); }
 .trash-danger-btn:disabled { opacity: 0.4; cursor: default; }
 
-/* 头部底色即 --card-inner-bg，悬浮态必须换用 chip-hover-bg + 描边才有
-   "浮起卡片"反馈（同头部返回键的既有处理），亮暗主题各自取值。 */
 .trash-select-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid transparent;
-  background: transparent;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--btn-card-bg);
   color: var(--text-primary);
   font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
+  box-shadow: var(--btn-card-shadow);
+  transition: box-shadow 0.15s ease;
 }
 .trash-select-btn:hover {
-  border-color: var(--separator);
-  background: var(--chip-hover-bg);
+  box-shadow: var(--btn-card-shadow-hover);
 }
 .trash-select-btn:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--text-primary) 30%, transparent);
   outline-offset: 2px;
 }
 .trash-select-btn:active {
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  transform: scale(0.97);
 }
 .trash-select-btn svg { width: 12px; height: 12px; }
 
@@ -107,7 +119,7 @@
 /* 批量选择条嵌入面板：与面板同宽留边，列表之上固定高度不参与伸缩。 */
 .trash-panel .batch-selection-bar {
   flex-shrink: 0;
-  padding: 3px 12px 6px;
+  padding: 9px 12px 12px;
   border-bottom-color: var(--separator);
 }
 
@@ -142,20 +154,24 @@
   color: var(--danger, #dc2626);
 }
 
+/* 行内动作键（恢复/彻底删除）：同一浮起白卡语言，尺寸随行内小按钮；
+   彻底删除以红字保留危险语义，阴影抬升由基类 hover 统一供给。 */
 .trash-row-btn {
   flex-shrink: 0;
-  border: 1px solid var(--separator);
-  background: transparent;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--btn-card-bg);
   color: var(--text-primary);
   font-size: var(--text-xs);
-  padding: 3px 10px;
-  border-radius: 6px;
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow: var(--btn-card-shadow);
+  transition: box-shadow 0.15s ease;
 }
-.trash-row-btn:hover:not(:disabled) { background: var(--card-inner-bg); }
+.trash-row-btn:hover:not(:disabled) { box-shadow: var(--btn-card-shadow-hover); }
 .trash-row-btn:disabled { opacity: 0.4; cursor: default; }
 .trash-row-danger { color: var(--danger, #dc2626); }
-.trash-row-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.1); }
 
 /* 恢复结果提示条：仅在自动关联/文件丢失/失败时出现，可手动关闭。 */
 .trash-notice {

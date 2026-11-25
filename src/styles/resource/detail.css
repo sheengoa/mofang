@@ -22,36 +22,48 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 52px;
-  padding: 9px 14px;
+  /* 上下内边距须容得下白卡按钮的阴影光晕（实测向下可见延伸 ~11px）：
+     光晕一旦越过头部底边线，会被其后不透明正文区盖压、终止于分隔线上，
+     视觉上按钮被「腰斩」（125% DPI 下尤为明显）。13px 全天候容纳光晕。 */
+  min-height: 58px;
+  padding: 13px 14px;
   border-bottom: 1px solid var(--separator);
   background: var(--card-inner-bg);
 }
 
+/* 返回键：浮起白卡——与 resource-secondary-button（打开所在位置等）同族，
+   资源/剪藏/话术详情头部与回收站头部四处返回统一语言。 */
 .resource-back-button {
   display: inline-flex;
   min-width: 0;
   align-items: center;
   gap: 6px;
-  padding: 5px 7px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
   font-family: var(--font);
   font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow: var(--btn-card-shadow);
+  transition: box-shadow 0.15s ease;
 }
 
 .resource-back-button:hover {
-  border-color: var(--separator);
-  background: var(--chip-hover-bg);
-  color: var(--text-primary);
+  box-shadow: var(--btn-card-shadow-hover);
+}
+
+.resource-back-button:active {
+  transform: scale(0.97);
 }
 
 .resource-back-button svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 
@@ -63,6 +75,9 @@
 }
 
 .resource-detail-delete {
+  /* 覆盖基类 27px 固定高：与同行 32px 次级按钮同高同轴（27px 居中会造成
+     底边错位 + 分数 DPI 下的半像素模糊）。 */
+  height: 32px;
   width: auto;
   gap: 5px;
   padding: 0 8px;

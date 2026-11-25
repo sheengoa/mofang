@@ -868,6 +868,7 @@
   },
   "common": {
     "save": "Save",
+    "clearSearch": "Clear search",
     "cancel": "Cancel",
     "select": "Select",
     "selectItem": "Select this item",

@@ -153,27 +153,29 @@
   gap: 6px;
 }
 
+/* 行内动作键（取消任务/重新调度/删除/快捷重调）：浮起白卡——与回收站
+   行内按钮（恢复/彻底删除）同语言；删除以红字保留危险语义。 */
 .scheduled-paste-action {
   min-height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--card-border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
+  border: 0;
+  border-radius: 7px;
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
   font: inherit;
   font-size: var(--text-xs);
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow: var(--btn-card-shadow);
+  transition: box-shadow 0.15s ease;
 }
 
 .scheduled-paste-action:hover {
-  border-color: var(--accent);
-  background: var(--chip-hover-bg);
-  color: var(--accent);
+  box-shadow: var(--btn-card-shadow-hover);
 }
 
-.scheduled-paste-action.is-danger:hover {
-  border-color: #e5484d;
-  color: #e5484d;
+.scheduled-paste-action.is-danger {
+  color: var(--danger, #e5484d);
 }
 
 .scheduled-paste-reschedule {

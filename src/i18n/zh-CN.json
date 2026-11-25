@@ -868,6 +868,7 @@
   },
   "common": {
     "save": "保存",
+    "clearSearch": "清除搜索",
     "cancel": "取消",
     "select": "选择",
     "selectItem": "选择此项",

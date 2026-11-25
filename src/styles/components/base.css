@@ -67,6 +67,49 @@
   fill: var(--text-secondary);
 }
 
+/* Esc 提示角标 + × 清除按钮：对齐径向菜单搜索框（RadialSearchBar）的
+   视觉提示——角标仅聚焦时浮现（教快捷键），× 仅有关键词时出现，点击
+   清词并回焦输入框。 */
+.search-input-esc {
+  display: none;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--separator);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  flex-shrink: 0;
+}
+
+.search-input-container:focus-within .search-input-esc {
+  display: block;
+}
+
+.search-input-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 20px;
+  margin-right: 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.search-input-clear:hover {
+  background: var(--chip-hover-bg);
+  color: var(--text-primary);
+}
+
+.search-input-clear svg {
+  width: 11px;
+  height: 11px;
+}
+
 /* 搜索命中高亮（HighlightText 全局唯一出口，亮暗两套）：亮色浅黄底 +
    继承深字；暗色改半透明黄底透出深底、继承白字可读——此前不透明浅黄
    直接配暗色继承白字，命中标记形同消失（0.3.27 用户报告「点亮没了」
@@ -137,11 +180,13 @@ mark.search-highlight {
 }
 
 .batch-selection-bar {
-  min-height: 36px;
+  /* 上下内边距容纳白卡按钮的阴影光晕（向下可见延伸 ~11px），
+     避免光晕越过底边线被其后列表背景盖压出现「腰斩」。 */
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 2px 6px;
+  padding: 9px 2px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--separator) 75%, transparent);
   background: transparent;
 }
