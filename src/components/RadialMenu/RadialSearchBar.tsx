@@ -1,10 +1,12 @@
 // 径向菜单搜索框：三个 tab 共用的常驻关键词过滤入口（导航栏下方一行，
 // 复用主窗口搜索框的视觉源 --chip-bg 与聚焦 accent 光圈）。键盘交互在
-// 本组件收口：Enter 粘贴首条命中（onEnter，空结果由调用方判定）、
-// Escape 且有关键词时清词并拦截冒泡（不冒泡到 document 的「Esc 收起
-// 菜单」处理器；无关键词时不拦截，照常冒泡收起菜单）。
+// 本组件收口：Enter 粘贴首条命中（onEnter，空结果由调用方判定；IME 合成
+// 中的 Enter 属输入法确认候选，不触发粘贴）、Escape 清词走 useEscClearSearch
+// 共享交互（含 IME 合成守卫与冒泡拦截，与主窗口 SearchInput 同语言；
+// 无关键词时不拦截，照常冒泡收起菜单）。
 import { type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { useEscClearSearch } from "../../hooks/useEscClearSearch";
 import { Icons } from "../Icons";
 
 interface RadialSearchBarProps {
@@ -25,17 +27,14 @@ export default function RadialSearchBar({
   onEnter,
 }: RadialSearchBarProps) {
   const { t } = useTranslation();
+  const { handleEscClear, handleClearClick } = useEscClearSearch({ value, onClear, inputRef });
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       onEnter();
       return;
     }
-    if (event.key === "Escape" && value) {
-      // 有关键词先清词；stopPropagation 挡住 document 级「Esc 收起菜单」。
-      event.stopPropagation();
-      onClear();
-    }
+    handleEscClear(event);
   };
 
   return (
@@ -54,13 +53,9 @@ export default function RadialSearchBar({
         <button
           type="button"
           className="radial-menu-search-clear"
-          aria-label={t("radialMenu.clearSearch")}
-          title={t("radialMenu.clearSearch")}
-          onClick={(event) => {
-            event.stopPropagation();
-            onClear();
-            inputRef.current?.focus();
-          }}
+          aria-label={t("common.clearSearch")}
+          title={t("common.clearSearch")}
+          onClick={handleClearClick}
         >
           {Icons.close}
         </button>

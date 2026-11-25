@@ -1,5 +1,6 @@
-import React, { useRef, type KeyboardEvent } from "react";
+import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useEscClearSearch } from "../hooks/useEscClearSearch";
 import { Icons } from "./Icons";
 
 interface SearchInputProps {
@@ -15,20 +16,13 @@ const SearchInput: React.FC<SearchInputProps> = ({
 }) => {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
-
-  // 与径向菜单搜索框（RadialSearchBar）同语言：Escape 且有关键词时清词并
-  // 拦截冒泡——不让本次 Esc 继续触发弹层关闭等 document 级处理器；无关键
-  // 词时不拦截照常冒泡。IME 合成中的 Escape 属输入法撤销候选，不在此清词。
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Escape" || !value || event.nativeEvent.isComposing) return;
-    event.stopPropagation();
-    onChange("");
-  };
-
-  const handleClear = () => {
-    onChange("");
-    inputRef.current?.focus();
-  };
+  // Esc 清词与清除按钮交互与径向菜单搜索框（RadialSearchBar）同语言，
+  // 收口于 useEscClearSearch。
+  const { handleEscClear, handleClearClick } = useEscClearSearch({
+    value,
+    onClear: () => onChange(""),
+    inputRef,
+  });
 
   return (
     <div className="search-input-container">
@@ -38,7 +32,7 @@ const SearchInput: React.FC<SearchInputProps> = ({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        onKeyDown={handleKeyDown}
+        onKeyDown={handleEscClear}
         type="text"
       />
       <span className="search-input-esc">Esc</span>
@@ -48,10 +42,7 @@ const SearchInput: React.FC<SearchInputProps> = ({
           className="search-input-clear"
           aria-label={t("common.clearSearch")}
           title={t("common.clearSearch")}
-          onClick={(event) => {
-            event.stopPropagation();
-            handleClear();
-          }}
+          onClick={handleClearClick}
         >
           {Icons.close}
         </button>
