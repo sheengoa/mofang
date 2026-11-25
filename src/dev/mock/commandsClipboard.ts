@@ -102,6 +102,19 @@ const mockTextFileBody = (path: string): string => {
   return mockTextFileBodies.get(name) ?? "";
 };
 
+// e2e 深滚数据开关：URL ?mockBulkRecords=40 时向两类记录各注入 N 条批量
+// 填充——剪切板 database 文本记录 + scripts 分组资源记录。静态载荷条数
+// 撑不出滚动深度，径向菜单滚动锚点的 e2e（换视图归零/等待期污染）依赖
+// 真实可滚列表；上限 500 防手滑注入崩页面。
+const mockBulkRecords = (() => {
+  try {
+    const raw = Number(new URLSearchParams(window.location.search).get("mockBulkRecords"));
+    return Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), 500) : 0;
+  } catch {
+    return 0;
+  }
+})();
+
 // http(s) 静态字节 → base64（mock 库根即 vite 静态目录）。取不到回兜底
 // 资产 mock-image.png 字节——缩略图与编辑回填原图都总有画面可看。
 // 响应必须过图片魔数校验才算命中：vite dev 对未收录路径会以 200 回
@@ -324,6 +337,31 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
           created_at: ts(),
         },
       ];
+      // 批量填充（e2e 深滚靶子）：database 记录进剪切板页/剪藏 tab，资源
+      // 记录按 resource_path 目录归入 scripts 分组（分组过滤按路径推导，
+      // 与上方 group 过滤逻辑同一口径）。
+      if (mockBulkRecords > 0) {
+        for (let n = 1; n <= mockBulkRecords; n += 1) {
+          mockRecords.push({
+            id: `clip-bulk-db-${n}`,
+            type: "text",
+            content: `批量滚动填充 DB-${n}：滚动锚点 e2e 深滚靶子，位置感可知。`,
+            source_app: "Bulk",
+            created_at: ts(),
+          });
+          mockRecords.push({
+            id: `clip-bulk-res-${n}`,
+            type: "file",
+            content: `${libraryRoot}/scripts/bulk-滚动填充-${n}.txt`,
+            source_app: "Bulk",
+            created_at: ts(),
+            storage_mode: "resource",
+            resource_path: `${libraryRoot}/scripts/bulk-滚动填充-${n}.txt`,
+            resource_kind: "text",
+            resource_group: "scripts",
+          });
+        }
+      }
       const group = typeof args?.resourceGroup === "string" ? args.resourceGroup : null;
       // category 分流与后端同语义：resources=仅资源记录，其余=仅非资源
       // （此前 mock 恒回全量混合载荷，靠前端二次过滤兜底）。
@@ -403,6 +441,9 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
     case "save_resource_video_poster":
     case "set_setting":
     case "set_settings_batch":
+    case "hide_radial_menu":
+      // 径向菜单 Esc/失焦收起（mockStrict 下不补会以未模拟命令 reject，
+      // e2e 的 Esc 两段式场景依赖此命令干净兑现）；浏览器无窗口可停泊。
       return null;
     case "validate_autostart":
       return { enabled: false, file_exists: false, path_correct: true, message: "" };

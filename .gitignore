@@ -18,6 +18,10 @@ IMPLEMENTATION_PLAN.md
 output/
 .impeccable/
 
+# Playwright e2e 运行产物（trace/报告，失败时由 CI 上传 test-results/）
+test-results/
+playwright-report/
+
 # 本地手动下载的依赖安装包，不纳入版本控制
 /*.deb
 

@@ -36,6 +36,25 @@ const mockStrict = (() => {
   }
 })();
 
+// e2e 等待窗口开关：URL ?mockDelay=命令名:毫秒[,命令名:毫秒…] 时，命中
+// 命令的响应延后指定毫秒再兑现——构造真实 IPC 在途窗口。滚动锚点的
+// 「换视图等待期连切 / 等待期滚动污染」等时序场景 jsdom 测不出（不派发
+// 程序滚动事件、无真实异步 IPC），Playwright e2e 依赖此窗口复现。
+const mockDelays = (() => {
+  const table = new Map<string, number>();
+  try {
+    const raw = new URLSearchParams(window.location.search).get("mockDelay") ?? "";
+    for (const pair of raw.split(",")) {
+      const [cmd, ms] = pair.split(":");
+      const parsed = Number(ms);
+      if (cmd && Number.isFinite(parsed) && parsed > 0) table.set(cmd, parsed);
+    }
+  } catch {
+    // 存储不可用：无延迟。
+  }
+  return table;
+})();
+
 function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
   // 三个域模块依次认领（命令名互不重叠，先后无语义）；全部未认领走
   // 兜底——strict 开关直接 reject 暴露覆盖缺口，宽容模式下 plugin: 静默、
@@ -69,7 +88,7 @@ export function installBrowserMock(): void {
       callbacks.set(id, callback);
       return id;
     },
-    invoke: (cmd: string, args?: Record<string, unknown>) => {
+    invoke: async (cmd: string, args?: Record<string, unknown>) => {
       try {
         // 事件插件命令：listen 把 handler 回调登记进 mockEventListeners，
         // 供 mockEmit 广播；unlisten 按 eventId 真正摘除。
@@ -104,6 +123,10 @@ export function installBrowserMock(): void {
             mockEventEntries.delete(Number(args?.eventId));
           }
           return Promise.resolve(null);
+        }
+        const delayMs = mockDelays.get(cmd) ?? 0;
+        if (delayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
         const result = handleInvoke(cmd, args ?? {});
         // 画布域落 localStorage：真实后端写 SQLite，mock 内存表刷新即失

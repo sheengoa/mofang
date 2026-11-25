@@ -69,6 +69,54 @@ jobs:
         run: cargo test
         working-directory: src-tauri
 
+  e2e:
+    # 浏览器级回归（Playwright/Chromium）：径向菜单滚动锚点的换视图归零/
+    # 等待期时序、搜索 Esc 两段式——程序滚动事件、真实布局、异步 IPC 等
+    # 待窗口是 jsdom 永远测不出的类别（0.1.7 滚动残留 bug 的教训）。被测
+    # 页面走 dev mock（生产构建摇树剔除 mock 层），由 playwright.config
+    # 的 webServer 自动拉起 vite dev server。
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: 安装前端依赖
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      - name: 缓存 Playwright 浏览器
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: 安装 Playwright Chromium（含系统依赖）
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: 浏览器 e2e
+        run: pnpm test:e2e
+        working-directory: .
+
+      - name: 上传失败轨迹
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+
   windows:
     # Windows 专属代码（OLE 拖出、低级键盘钩子、注册表自启动）过去只在
     # 发版构建时才编译，编译错误会潜伏到打 tag 当天才暴露。日常门禁补上

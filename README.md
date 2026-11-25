@@ -207,6 +207,7 @@ pnpm tauri dev     # 开发模式
 pnpm tauri build   # 构建生产版本
 
 pnpm test:rust     # Rust lib 单测（Windows 下自动经 RUSTFLAGS 内嵌 manifest，语义同 CI）
+pnpm test:e2e      # 浏览器 e2e（Playwright/Chromium，首跑先 pnpm exec playwright install chromium）
 pnpm bundle:ctl    # Linux cargo 命令前置：构建并落位 mofang-ctl 控制器（tauri-build 校验 externalBin 路径，bundler 不编译它）
 ```
 
@@ -237,6 +238,7 @@ pnpm bundle:ctl    # Linux cargo 命令前置：构建并落位 mofang-ctl 控�
 │   ├── src/                # Rust 源码（剪切板、资源库、AI 生图、画布、粘贴、mofang-ctl 控制器等）
 │   └── Cargo.toml          # Rust 依赖配置
 ├── public/                 # 静态资源
+├── e2e/                    # Playwright 浏览器 e2e（径向菜单滚动锚点/搜索交互，跑在 dev mock 上）
 ├── config/media-types.json # 扩展名清单唯一源
 └── scripts/                # 生成器与发布脚本（含 mofang-ctl 落位、Rust 单测入口）
 ```

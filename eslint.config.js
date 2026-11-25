@@ -77,4 +77,11 @@ export default defineConfig([
       'no-restricted-syntax': 'off',
     },
   },
+  {
+    // Playwright e2e 与其配置跑在 Node（process/env、文件系统），补 node 全局
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
 ])
