@@ -644,6 +644,12 @@
   overflow-y: auto;
   padding: 0 2px 12px;
   scrollbar-width: thin;
+  /* 浏览器原生 scroll anchoring 与自研滚动锚点机制打架：详情往返恢复
+     期间（utils/scrollAnchor 收敛循环逐帧对位）原生机制会把程序性
+     scrollTop 修正当「内容变化」抵消回去，锚点永远钉不住（e2e 实测
+     恢复位恒偏 63px）。锚定语义由 utils/scrollAnchor 全权负责；
+     WebKitGTK 本无原生锚定，关闭后两平台行为一致。 */
+  overflow-anchor: none;
 }
 
 .resource-list::-webkit-scrollbar {

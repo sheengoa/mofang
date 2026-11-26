@@ -117,6 +117,53 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  e2e-windows:
+    # 同一套 e2e 在 Windows 上复跑：应用主市场在 Windows，滚动锚点/
+    # 深滚时序这类布局与平台相关的行为不该只在 Linux 门禁验证。
+    # 差异点：Playwright 浏览器缓存在 %LOCALAPPDATA%\ms-playwright；
+    # chromium 自带全部依赖，无需 apt 专属的 --with-deps。
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: 安装前端依赖
+        run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      - name: 缓存 Playwright 浏览器
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-windows-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: 安装 Playwright Chromium
+        run: pnpm exec playwright install chromium
+
+      - name: 浏览器 e2e
+        run: pnpm test:e2e
+        working-directory: .
+
+      - name: 上传失败轨迹
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces-windows
+          path: test-results/
+          retention-days: 7
+
   windows:
     # Windows 专属代码（OLE 拖出、低级键盘钩子、注册表自启动）过去只在
     # 发版构建时才编译，编译错误会潜伏到打 tag 当天才暴露。日常门禁补上

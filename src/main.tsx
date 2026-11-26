@@ -27,6 +27,14 @@ const boot = async () => {
   return loadRoot();
 };
 
+// 浏览器的 history scroll restoration 关闭：资源详情走 pushState/popstate
+// 联动开关（useResourceDetail），滚动位置由自研滚动锚点（utils/
+// scrollAnchor.ts）恢复——Chrome 会在 popstate 后的布局变化中**延迟重放**
+// 它记录的滚动位，与收敛式对位互相覆盖（e2e 实测：goBack 路径恢复位恒
+// 被拽回旧快照，锚点误差恒 63px 不归；返回按钮路径因时序不同碰巧无争
+// 才偶尔绿）。应用对滚动恢复拥有全权语义。
+history.scrollRestoration = "manual";
+
 // 根级崩溃兜底：渲染层任何未捕获异常会清空 #root，而透明窗口的空白 =
 // 整个应用隐形（2026-11-01「窗口凭空消失」事故的同类根因）。这里兜住
 // 渲染异常，保证窗口至少有一块不透明面板与自救入口。文案不经 i18n——

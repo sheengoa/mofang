@@ -20,7 +20,11 @@ import type { RecordView } from "../../domain/recordView";
 import type { DeleteRecordsSummary } from "../../stores/clipboardStore";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { useGlobalSearchStore } from "../../stores/globalSearchStore";
-import { applyListScrollAnchor, captureListScrollAnchor, type ListScrollAnchor } from "../../utils/scrollAnchor";
+import {
+  applyListScrollAnchorUntilSettled,
+  captureListScrollAnchor,
+  type ListScrollAnchor,
+} from "../../utils/scrollAnchor";
 
 /** 资源列表条目的滚动锚点属性：挂在 .resource-item 上（ResourcePage
  * 渲染），详情往返用它把视口顶条目摆回原位。 */
@@ -114,24 +118,34 @@ export function useResourceDetail({
     return () => window.removeEventListener("popstate", handlePopState);
   }, [detailRecordId]);
 
-  // 关闭详情后恢复进入前的列表滚动位置（下一帧执行，等列表重新挂载）：
-  // 像素兜底先落位（锚点条目可能已被删除），条目级对位在其上把视口顶
-  // 条目摆回捕获时的偏移，抵消 content-visibility 占位高度带来的错位。
+  // 关闭详情后恢复进入前的列表滚动位置，两阶段：第一帧像素落位把视口
+  // 摆进深滚区（锚点条目可能已被删除的兜底）；随后交由收敛式对位逐帧
+  // 把锚点钉回捕获偏移——content-visibility 的渲染化是渐进多帧结算的
+  // （列表重挂载清零 auto 高度记忆，sh 在若干帧里持续增长），单次对位
+  // 落在中间几何上必偏，收敛循环让锚点在结算期间始终不漂（机制详见
+  // utils/scrollAnchor.ts 的 applyListScrollAnchorUntilSettled 注释）。
   useEffect(() => {
     if (detailRecordId || pendingScrollTopRef.current === null) return;
     const top = pendingScrollTopRef.current;
     pendingScrollTopRef.current = null;
     const anchor = scrollAnchorRef.current;
     scrollAnchorRef.current = null;
+    let stopSettle = () => {};
     const frame = requestAnimationFrame(() => {
       const list = resourceListRef.current;
       if (!list) return;
       list.scrollTo({ top, behavior: "auto" });
-      if (anchor && anchor.viewKey === scrollViewKey) {
-        applyListScrollAnchor(list, anchor, scrollViewKey, RESOURCE_SCROLL_ITEM_ATTRIBUTE);
-      }
+      stopSettle = applyListScrollAnchorUntilSettled(
+        list,
+        anchor,
+        scrollViewKey,
+        RESOURCE_SCROLL_ITEM_ATTRIBUTE,
+      );
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      stopSettle();
+    };
   }, [detailRecordId, resourceListRef, scrollViewKey]);
 
   // 详情页 Esc 关闭：输入控件内不拦（先让输入框自己响应）。
