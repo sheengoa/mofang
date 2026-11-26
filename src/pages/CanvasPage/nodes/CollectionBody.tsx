@@ -31,8 +31,8 @@ export function CollectionBody({ node, scale, services }: NodeProps) {
   const deleteConnection = useCanvasStore((s) => s.deleteConnection);
   const updateNode = useCanvasStore((s) => s.updateNode);
   const [drag, setDrag] = useState<CollectionDragState | null>(null);
-  /** 松手落位动画待办：被抓行松手时的视觉 top 与落位槽 top（均为屏幕
-   *  几何），最终顺序渲染后由布局效果按差值滑入。 */
+  /** 松手落位补偿参数：onUp 记录被抓行的松手视觉 top 与落位槽 top（均
+   *  为屏幕几何），最终顺序渲染后由下方布局效果按差值反向补偿滑入。 */
   const dropRef = useRef<{ connId: string; fromTop: number; toTop: number } | null>(null);
 
   const meta = node.metadata;
