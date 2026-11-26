@@ -1,11 +1,12 @@
 // 备份与恢复：入口在设置页存储区块之下，交互与存储迁移同款
 // （应用内确认对话框 + 重启提示）。导出默认不含资源库——它本身就是
 // 普通文件夹；导入前展示概要并校验，通过后写 storage_path 重启切换。
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
-import { InfoTip, Toggle } from "../ui";
+import { useSettingsStore, AUTO_BACKUP_KEEP_OPTIONS } from "../../stores/settingsStore";
+import { InfoTip, IosSelect, Toggle } from "../ui";
 import { listen } from "@tauri-apps/api/event";
 import { relaunch } from "@tauri-apps/plugin-process";
 
@@ -37,6 +38,18 @@ export function BackupSection() {
   const [missingFilesCount, setMissingFilesCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // ── 自动备份（auto_backup.rs）：配置在 settingsStore，本卡只做交互 ──
+  const autoBackupEnabled = useSettingsStore((s) => s.autoBackupEnabled);
+  const autoBackupDir = useSettingsStore((s) => s.autoBackupDir);
+  const autoBackupKeepCount = useSettingsStore((s) => s.autoBackupKeepCount);
+  const setAutoBackupEnabled = useSettingsStore((s) => s.setAutoBackupEnabled);
+  const setAutoBackupDir = useSettingsStore((s) => s.setAutoBackupDir);
+  const setAutoBackupKeepCount = useSettingsStore((s) => s.setAutoBackupKeepCount);
+  const [autoRunning, setAutoRunning] = useState(false);
+  // 上次成功备份时间：Rust 写 auto_backup_last_at，本组件经 get_setting
+  // 读取（装载后取一次 + 每轮完成广播 auto-backup-changed 时刷新）。
+  const [autoLastAtMs, setAutoLastAtMs] = useState<number | null>(null);
+
   useEffect(() => {
     // 进度事件由后端按处理条数节流（每 200/500 条一条），只做量级展示。
     const unlisten = listen<{ phase: string; processed: number }>(
@@ -57,6 +70,74 @@ export function BackupSection() {
     if (message.includes("cancelled") || message.includes("timeout")) return;
     console.error("backup action failed:", e);
     setError(message);
+  };
+
+  const refreshAutoLastAt = useCallback(async () => {
+    try {
+      const raw = await invoke<string>("get_setting", { key: "auto_backup_last_at" });
+      const ms = Number.parseInt((raw || "").trim(), 10);
+      setAutoLastAtMs(Number.isFinite(ms) && ms > 0 ? ms : null);
+    } catch {
+      // 读取失败（环境无命令等）保持空态展示。
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAutoLastAt();
+    // 后台线程每轮成功后广播（含「立即备份一次」）：刷新上次备份显示。
+    const unlisten = listen("auto-backup-changed", () => void refreshAutoLastAt());
+    return () => {
+      void unlisten.then((off) => off());
+    };
+  }, [refreshAutoLastAt]);
+
+  // 开启守卫：未选目录先弹目录选择，取消则保持关闭——不产生「开着但
+  // 无处可写」的空转状态。
+  const handleToggleAuto = async (next: boolean) => {
+    setError(null);
+    if (next && !autoBackupDir) {
+      try {
+        const folder = await invokeNativeDialog<string>("select_backup_folder");
+        if (!folder) return;
+        await setAutoBackupDir(folder);
+        await setAutoBackupEnabled(true);
+      } catch (e) {
+        guard(e);
+      }
+      return;
+    }
+    await setAutoBackupEnabled(next);
+  };
+
+  const handlePickAutoDir = async () => {
+    setError(null);
+    try {
+      const folder = await invokeNativeDialog<string>("select_backup_folder");
+      if (!folder) return;
+      await setAutoBackupDir(folder);
+    } catch (e) {
+      guard(e);
+    }
+  };
+
+  const handleOpenAutoDir = async () => {
+    try {
+      await invoke("open_backup_folder");
+    } catch (e) {
+      guard(e);
+    }
+  };
+
+  const handleRunAutoNow = async () => {
+    setError(null);
+    setAutoRunning(true);
+    try {
+      await invoke<number>("run_auto_backup_now");
+    } catch (e) {
+      guard(e);
+    } finally {
+      setAutoRunning(false);
+    }
   };
 
   const handleExport = async () => {
@@ -192,7 +273,60 @@ export function BackupSection() {
           </div>
         </div>
 
-        {needRestart && (
+      <div className="settings-card">
+        <div className="settings-row vertical">
+          <div className="settings-row-label">
+            {t("settings.backupAutoLabel")}
+            <InfoTip text={t("settings.backupAutoHint")} />
+          </div>
+          <div className="settings-storage-hint" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <Toggle
+              checked={autoBackupEnabled}
+              onChange={(next) => void handleToggleAuto(next)}
+              disabled={autoRunning}
+              ariaLabel={t("settings.backupAutoSwitch")}
+            />
+            <span>{t("settings.backupAutoSwitch")}</span>
+          </div>
+          <div className="settings-storage-row">
+            <span className="settings-storage-path">{autoBackupDir || t("settings.backupAutoNoDir")}</span>
+            <button className="ui-btn" onClick={() => void handlePickAutoDir()} disabled={autoRunning}>
+              {t("settings.backupAutoPickDir")}
+            </button>
+            <button
+              className="ui-btn"
+              onClick={() => void handleOpenAutoDir()}
+              disabled={autoRunning || !autoBackupDir}
+            >
+              {t("settings.backupAutoOpenDir")}
+            </button>
+          </div>
+          <div className="settings-storage-row">
+            <span className="settings-storage-hint">{t("settings.backupAutoKeep")}</span>
+            <IosSelect
+              value={String(autoBackupKeepCount)}
+              options={AUTO_BACKUP_KEEP_OPTIONS.map((n) => ({ value: String(n), label: String(n) }))}
+              onChange={(value) => void setAutoBackupKeepCount(Number(value))}
+              disabled={autoRunning}
+            />
+          </div>
+          <div className="settings-storage-hint">
+            {t("settings.backupAutoLast")}
+            {autoLastAtMs ? new Date(autoLastAtMs).toLocaleString() : t("settings.backupAutoNever")}
+          </div>
+          <div className="settings-storage-row">
+            <button
+              className="ui-btn"
+              onClick={() => void handleRunAutoNow()}
+              disabled={autoRunning || !autoBackupDir}
+            >
+              {autoRunning ? t("settings.backupAutoRunning") : t("settings.backupAutoRunNow")}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {needRestart && (
           <div className="settings-restart-hint">
             <span>{t("settings.restartHint")}</span>
             <button className="settings-restart-btn" onClick={() => relaunch()}>

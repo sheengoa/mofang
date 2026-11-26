@@ -42,6 +42,18 @@ impl BackupState {
             None => false,
         }
     }
+
+    /// 是否有导出正在进行（自动备份据此让路手动导出，下轮重试）。
+    pub(crate) fn is_exporting(&self) -> bool {
+        self.export_cancelled.lock().unwrap().is_some()
+    }
+
+    /// 导出结束摘除标记（幂等：取消路径已先 take，此处 no-op）。
+    /// 不摘会永久滞留 Some——is_exporting 从此恒真，自动备份被误判
+    /// 「手动导出占用」而永远跳过。
+    pub(crate) fn end_export(&self) {
+        *self.export_cancelled.lock().unwrap() = None;
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -581,12 +593,18 @@ pub async fn export_backup(
     include_library: bool,
 ) -> Result<u64, String> {
     let cancel = app.state::<BackupState>().begin_export();
+    let app_for_cleanup = app.clone();
     let target = PathBuf::from(&target_zip);
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
         export_backup_internal(&app, &target, include_library, &cancel)
     })
     .await
-    .map_err(|e| format!("导出任务失败: {e}"))?
+    .map_err(|e| format!("导出任务失败: {e}"))
+    .and_then(|inner| inner);
+    // 导出结束摘除占用标记（正常完成/报错两路都到；取消路径已先 take，
+    // 此处幂等），让 is_exporting 恢复 false。
+    app_for_cleanup.state::<BackupState>().end_export();
+    result
 }
 
 #[tauri::command]

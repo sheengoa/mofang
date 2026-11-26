@@ -108,6 +108,40 @@ describe("settingsStore 主题与隐私设置 wiring", () => {
     expect(useSettingsStore.getState().autoUpdateEnabled).toBe(false);
   });
 
+  it("setAutoBackupEnabled/setAutoBackupDir 以原值即时持久化", async () => {
+    await useSettingsStore.getState().setAutoBackupEnabled(true);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "auto_backup_enabled",
+      value: "1",
+    });
+    expect(useSettingsStore.getState().autoBackupEnabled).toBe(true);
+
+    await useSettingsStore.getState().setAutoBackupDir("/tmp/mofang-backups");
+    expect(invokeMock).toHaveBeenLastCalledWith("set_setting", {
+      key: "auto_backup_dir",
+      value: "/tmp/mofang-backups",
+    });
+    expect(useSettingsStore.getState().autoBackupDir).toBe("/tmp/mofang-backups");
+  });
+
+  it("setAutoBackupKeepCount 落库前钳 1..=50（0 份会把备份全删光）", async () => {
+    await useSettingsStore.getState().setAutoBackupKeepCount(12);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "auto_backup_keep_count",
+      value: "12",
+    });
+    expect(useSettingsStore.getState().autoBackupKeepCount).toBe(12);
+
+    await useSettingsStore.getState().setAutoBackupKeepCount(0);
+    expect(useSettingsStore.getState().autoBackupKeepCount).toBe(1);
+    await useSettingsStore.getState().setAutoBackupKeepCount(999);
+    expect(useSettingsStore.getState().autoBackupKeepCount).toBe(50);
+    expect(invokeMock).toHaveBeenLastCalledWith("set_setting", {
+      key: "auto_backup_keep_count",
+      value: "50",
+    });
+  });
+
   it("dismissStarBanner 置位并持久化（关于页横幅关闭记忆）", async () => {
     useSettingsStore.setState({ starBannerDismissed: false });
     await useSettingsStore.getState().dismissStarBanner();

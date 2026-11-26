@@ -3,7 +3,7 @@
 // 事件通道见 ./db，媒体合成与 AI 生成模拟见 ./media。
 
 import { VIDEO_EXTENSIONS } from "../../domain/mediaKind";
-import { clone, libraryRoot, MOCK_NOT_HANDLED, ts } from "./db";
+import { clone, libraryRoot, mockEmit, MOCK_NOT_HANDLED, ts } from "./db";
 
 // ── 分组树（浏览器内存账本）：保存面板「面板内新建分组」链路的创建
 // 后重拉可断言；与资源记录无联动（mock 资源记录的 resource_group 静态）。 ──
@@ -445,6 +445,18 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 径向菜单 Esc/失焦收起（mockStrict 下不补会以未模拟命令 reject，
       // e2e 的 Esc 两段式场景依赖此命令干净兑现）；浏览器无窗口可停泊。
       return null;
+    case "select_backup_folder":
+      // 浏览器无原生目录对话框：回固定演示路径（真机走系统对话框）。
+      return "/mock/mofang-backups";
+    case "open_backup_folder":
+      // 浏览器无文件管理器可开：干净兑现为 no-op。
+      return null;
+    case "run_auto_backup_now":
+      // 「立即备份一次」试跑：回打包条数并广播完成事件——BackupSection
+      // 监听 auto-backup-changed 刷新「上次自动备份」显示，与真机
+      // emit 链路一致（时间戳本体走 get_setting，mock 返回空串见空态）。
+      mockEmit("auto-backup-changed", null);
+      return 3;
     case "validate_autostart":
       return { enabled: false, file_exists: false, path_correct: true, message: "" };
     case "is_autostart_enabled":

@@ -68,8 +68,8 @@ fn reminded_ids() -> &'static Mutex<HashSet<String>> {
 
 /// 系统通知：插件失败时回退 Linux notify-send（paste::notify 的 Windows
 /// 分支是空操作），再失败只留日志——通知是尽力而为的辅助通道，粘贴
-/// 主流程不依赖。
-fn notify_desktop(app: &AppHandle, title: &str, body: &str) {
+/// 主流程不依赖。自动备份的失败通知共用本通道。
+pub(crate) fn notify_desktop<R: tauri::Runtime>(app: &AppHandle<R>, title: &str, body: &str) {
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
         log::warn!("[scheduler] desktop notification failed: {e}");
         crate::paste::notify(title, body);

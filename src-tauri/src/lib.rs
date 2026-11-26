@@ -1,4 +1,5 @@
 mod ai;
+mod auto_backup;
 mod canvas_media;
 mod autostart;
 mod backup;
@@ -360,6 +361,10 @@ pub fn run() {
 
             // 定时粘贴调度线程：到点执行 / 提前提醒 / 错过标记（scheduler.rs）
             scheduler::spawn(app.handle());
+
+            // 每周自动备份线程：整库静默打包到用户目录 + N 份轮换
+            // （auto_backup.rs；执行复用 backup::export_backup_internal）
+            auto_backup::spawn(app.handle());
 
             // ── 主窗口渲染层自愈看门狗 ──
             // 透明窗口的 WebView2 合成表面一旦死亡（GPU 设备丢失、整页重载
@@ -833,6 +838,9 @@ pub fn run() {
             backup::import_backup,
             backup::select_backup_save_path,
             backup::select_backup_zip_path,
+            auto_backup::select_backup_folder,
+            auto_backup::open_backup_folder,
+            auto_backup::run_auto_backup_now,
             db::move_phrases_to_top,
             shortcut::take_startup_shortcut_failures,
             toggle_always_on_top,

@@ -107,6 +107,19 @@ const clampConcurrency = (raw: string | undefined): number => {
 export const parseContentSort = (raw: string | undefined): ContentSortMode =>
   raw === "count" ? "count" : "recent";
 
+/** 每周自动备份保留份数：设置页 IosSelect 预设档与默认值（Rust 侧钳制
+ *  范围 1..=50，两端一致）。 */
+export const AUTO_BACKUP_KEEP_OPTIONS = [3, 5, 8, 10, 15];
+export const AUTO_BACKUP_KEEP_DEFAULT = 8;
+
+const clampAutoBackupKeepCount = (value: number): number =>
+  Math.min(50, Math.max(1, Math.round(value)));
+
+const parseAutoBackupKeepCount = (raw: string | undefined): number => {
+  const n = Number.parseInt((raw ?? "").trim(), 10);
+  return Number.isFinite(n) ? clampAutoBackupKeepCount(n) : AUTO_BACKUP_KEEP_DEFAULT;
+};
+
 export const clampRadialScale = (percent: number): number =>
   Math.min(RADIAL_SCALE_MAX, Math.max(RADIAL_SCALE_MIN, Math.round(percent)));
 
@@ -142,6 +155,12 @@ interface SettingsState {
   autoHideOnBlur: boolean;
   /** 自动下载更新：开启时 App 启动静默检查并下载安装，就绪后 toast 提示重启。 */
   autoUpdateEnabled: boolean;
+  /** 每周自动备份：后台线程整库打包到用户目录并轮换保留 N 份。 */
+  autoBackupEnabled: boolean;
+  /** 自动备份目录（空 = 未配置，后台线程跳过执行）。 */
+  autoBackupDir: string;
+  /** 自动备份保留份数（1..=50，默认 8）。 */
+  autoBackupKeepCount: number;
   /** 关于页 Star 横幅关闭记忆（× 后不再展示）。 */
   starBannerDismissed: boolean;
   /** 采集暂停（托盘/设置页可切）：暂停期间复制内容完全不记录。 */
@@ -178,6 +197,9 @@ interface SettingsState {
   setResourceCardSize: (size: number) => Promise<void>;
   setAutoHideOnBlur: (enabled: boolean) => Promise<void>;
   setAutoUpdateEnabled: (enabled: boolean) => Promise<void>;
+  setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
+  setAutoBackupDir: (dir: string) => Promise<void>;
+  setAutoBackupKeepCount: (count: number) => Promise<void>;
   dismissStarBanner: () => Promise<void>;
   setClipboardPaused: (enabled: boolean) => Promise<void>;
   setLanguage: (lang: string) => Promise<void>;
@@ -241,6 +263,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   resourceCardSize: RESOURCE_CARD_SIZE_DEFAULT,
   autoHideOnBlur: false,
   autoUpdateEnabled: false,
+  autoBackupEnabled: false,
+  autoBackupDir: "",
+  autoBackupKeepCount: AUTO_BACKUP_KEEP_DEFAULT,
   starBannerDismissed: false,
   clipboardPaused: false,
   clipboardMaxRecords: 0,
@@ -307,6 +332,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         resourceCardSize: parseResourceCardSize(settings.resource_card_size),
         autoHideOnBlur: settings.auto_hide_on_blur === "1",
         autoUpdateEnabled: settings.auto_update_enabled === "1",
+        autoBackupEnabled: settings.auto_backup_enabled === "1",
+        autoBackupDir: settings.auto_backup_dir || "",
+        autoBackupKeepCount: parseAutoBackupKeepCount(settings.auto_backup_keep_count),
         starBannerDismissed: settings.star_banner_dismissed === "1",
         clipboardPaused: settings.clipboard_paused === "1",
         clipboardMaxRecords: parseMaxRecords(settings.clipboard_max_records),
@@ -446,6 +474,36 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       await invoke("set_setting", { key: "auto_update_enabled", value: enabled ? "1" : "0" });
     } catch (e) {
       console.error("Failed to save auto-update setting:", e);
+    }
+  },
+
+  // 每周自动备份：开关/目录/份数各自即时持久化；后台线程每轮重读设置，
+  // 改动零重启生效（auto_backup.rs）。
+  setAutoBackupEnabled: async (enabled) => {
+    set({ autoBackupEnabled: enabled });
+    try {
+      await invoke("set_setting", { key: "auto_backup_enabled", value: enabled ? "1" : "0" });
+    } catch (e) {
+      console.error("Failed to save auto-backup setting:", e);
+    }
+  },
+
+  setAutoBackupDir: async (dir) => {
+    set({ autoBackupDir: dir });
+    try {
+      await invoke("set_setting", { key: "auto_backup_dir", value: dir });
+    } catch (e) {
+      console.error("Failed to save auto-backup dir:", e);
+    }
+  },
+
+  setAutoBackupKeepCount: async (count) => {
+    const value = clampAutoBackupKeepCount(count);
+    set({ autoBackupKeepCount: value });
+    try {
+      await invoke("set_setting", { key: "auto_backup_keep_count", value: String(value) });
+    } catch (e) {
+      console.error("Failed to save auto-backup keep count:", e);
     }
   },
 
