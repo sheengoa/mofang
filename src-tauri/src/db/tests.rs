@@ -5307,6 +5307,7 @@ mod trash_tests {
         list_trash_items_internal, discover_external_resource_files, get_clipboard_records_inner,
         prune_old_records, purge_trash_internal,
         register_delete_in_flight, restore_trash_item_internal, resource_file_id,
+        restore_trash_record_matching_name,
         settle_external_resource_changes, sync_resource_library, DbState, RestoreOutcome,
     };
     use crate::db::trash_backend::{fake_count, fake_send};
@@ -5670,6 +5671,236 @@ mod trash_tests {
         assert!(matches!(outcome, RestoreOutcome::MetadataOnly));
         assert_eq!(record_count(&app, "r2"), 1);
         assert_eq!(record_count(&app, "r1"), 1);
+    }
+
+    // 回归（真实事故 2026-11-26）：按名复活用「路径后缀」匹配，新文件名
+    // 只要恰好是任何已归档路径的尾部就被无关回收站行劫持——复活行带旧
+    // 路径回库（文件不存在，resource_missing=1），真实文件反而不再建
+    // 记录，从此列表上不可见；且「归档→复活」在周期对账里每轮循环。
+    // 契约：后缀名不得触发复活；文件名精确等值才复活且必须落位到新文件。
+    #[test]
+    fn revival_skips_suffix_named_newcomers() {
+        let (app, library) = trash_test_app();
+        let long_named = library.join("组/移除掉图中所有的水印_并做精修锐化。.png");
+        std::fs::create_dir_all(long_named.parent().unwrap()).unwrap();
+        std::fs::write(&long_named, b"1").unwrap();
+        insert_external_record(&app, "r-long", &long_named, &[]);
+        let hashed = library.join("组/reczz28YdCC7mOs0_11.12ai1.mp4");
+        std::fs::write(&hashed, b"2").unwrap();
+        insert_external_record(&app, "r-hash", &hashed, &[]);
+        let numbered = library.join("组/01.png");
+        std::fs::write(&numbered, b"3").unwrap();
+        insert_external_record(&app, "r-num", &numbered, &[]);
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            archive_resource_record_to_trash(&conn, &library, "r-long", &long_named.to_string_lossy())
+                .unwrap();
+            archive_resource_record_to_trash(&conn, &library, "r-hash", &hashed.to_string_lossy())
+                .unwrap();
+            archive_resource_record_to_trash(&conn, &library, "r-num", &numbered.to_string_lossy())
+                .unwrap();
+        }
+
+        // 三个后缀形新名（真实事故形态：提示词名裁短、散列前缀裁短、
+        // 1.png 撞 01.png）都不得复活任何回收站行。
+        for newcomer in ["。.png", "11.12ai1.mp4", "1.png"] {
+            let path = library.join("新目录").join(newcomer);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"new").unwrap();
+            {
+                let state = app.state::<DbState>();
+                let conn = state.conn.lock().unwrap();
+                assert!(
+                    !restore_trash_record_matching_name(&conn, &library, &path),
+                    "后缀名 {newcomer} 不应复活任何回收站行"
+                );
+                let trash_left: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM trash_items", [], |row| row.get(0))
+                    .unwrap();
+                assert_eq!(trash_left, 3, "复活失败后回收站行必须原样保留（{newcomer}）");
+            }
+        }
+    }
+
+    #[test]
+    fn revival_lands_exact_same_named_record_on_new_path() {
+        let (app, library) = trash_test_app();
+        let old_dir = library.join("旧组");
+        std::fs::create_dir_all(&old_dir).unwrap();
+        let old_file = old_dir.join("素材.png");
+        std::fs::write(&old_file, b"old").unwrap();
+        let record_id = resource_file_id(&old_file);
+        insert_external_record(&app, &record_id, &old_file, &[]);
+        // 元数据（备注）必须随复活迁移。
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE clipboard_records SET resource_note = '备注要保留' WHERE id = ?1",
+                params![record_id],
+            )
+            .unwrap();
+            // 归档前置缺失标志（对账真实时序：先标 missing 再清退）。
+            conn.execute(
+                "UPDATE clipboard_records SET resource_missing = 1 WHERE id = ?1",
+                params![record_id],
+            )
+            .unwrap();
+            archive_resource_record_to_trash(&conn, &library, &record_id, &old_file.to_string_lossy())
+                .unwrap();
+        }
+
+        // 同名文件在另一分组重新出现（重新收集/回贴）。
+        let new_dir = library.join("新组");
+        std::fs::create_dir_all(&new_dir).unwrap();
+        let new_file = new_dir.join("素材.png");
+        std::fs::write(&new_file, b"new").unwrap();
+
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            assert!(restore_trash_record_matching_name(&conn, &library, &new_file));
+            let row: (String, String, String, String, String, i64) = conn
+                .query_row(
+                    "SELECT id, resource_path, content, group_name, resource_note, resource_missing
+                     FROM clipboard_records WHERE storage_mode = 'resource'",
+                    [],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    },
+                )
+                .unwrap();
+            let expected_id = resource_file_id(&new_file);
+            assert_eq!(row.0, expected_id, "id 必须级联改写到新路径");
+            assert_eq!(row.1, new_file.to_string_lossy(), "resource_path 落位新文件");
+            assert_eq!(row.2, new_file.to_string_lossy(), "content 同步改写");
+            assert_eq!(row.3, "新组", "分组跟随新位置");
+            assert_eq!(row.4, "备注要保留", "元数据随复活迁移");
+            assert_eq!(row.5, 0, "落位到真实文件必须清除缺失标志");
+            let trash_left: i64 = conn
+                .query_row("SELECT COUNT(*) FROM trash_items", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(trash_left, 0, "复活后回收站行移除");
+        }
+    }
+
+    #[test]
+    fn revival_prefers_newest_trash_row_for_same_name() {
+        let (app, library) = trash_test_app();
+        // 同名文件历史上归档过两次：必须复活最近一次的元数据。
+        let json_for = |note: &str, path: &str| {
+            format!(
+                r#"{{"id":"x","type":"file","content":"{path}","source_app":"","created_at":"2026-08-01T00:00:00Z","user_api_key":0,"sort_order":1.0,"group_name":"","attachments":"[]","storage_mode":"resource","resource_path":"{path}","resource_note":"{note}","last_used_at":"","use_count":0,"touched_ms":0,"resource_external":1,"pinned":0,"resource_missing":1}}"#
+            )
+        };
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO trash_items (id, record_id, record_json, file_name, original_group, original_path, trash_dir, trashed_at, trashed_ms)
+                 VALUES ('t-old', 'x', ?1, '素材.png', '', ?2, '.trash/old', '2026-08-01T00:00:00Z', 1000)",
+                params![json_for("旧版本", "C:/旧/素材.png"), "C:/旧/素材.png"],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO trash_items (id, record_id, record_json, file_name, original_group, original_path, trash_dir, trashed_at, trashed_ms)
+                 VALUES ('t-new', 'x', ?1, '素材.png', '', ?2, '.trash/new', '2026-09-01T00:00:00Z', 2000)",
+                params![json_for("新版本", "C:/新/素材.png"), "C:/新/素材.png"],
+            )
+            .unwrap();
+        }
+        let arriving = library.join("到达组/素材.png");
+        std::fs::create_dir_all(arriving.parent().unwrap()).unwrap();
+        std::fs::write(&arriving, b"x").unwrap();
+
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            assert!(restore_trash_record_matching_name(&conn, &library, &arriving));
+            let note: String = conn
+                .query_row(
+                    "SELECT resource_note FROM clipboard_records WHERE resource_path = ?1",
+                    params![arriving.to_string_lossy()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(note, "新版本", "同名多候选必须复活最近归档的一条");
+            let trash_left: i64 = conn
+                .query_row("SELECT COUNT(*) FROM trash_items", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(trash_left, 1, "只消费被复活的那一行");
+        }
+    }
+
+    // 端到端回归（真实事故 2026-11-26）：外部把长名文件改名为「原名的
+    // 后缀」后，旧记录经对账清退入回收站，新名字文件必须以全新记录正常
+    // 入库显示；第二轮对账必须零清退零补录（归档→复活死循环不再存在）。
+    #[test]
+    fn sync_converges_after_suffix_rename_without_revival_hijack() {
+        let (app, library) = trash_test_app();
+        let handle = app.handle().clone();
+        let dir = library.join("组");
+        std::fs::create_dir_all(&dir).unwrap();
+        let old_file = dir.join("reczz28YdCC7mOs0_11.12ai1.mp4");
+        std::fs::write(&old_file, b"v1").unwrap();
+        insert_external_record(&app, "r-old", &old_file, &[]);
+
+        // 用户在资源管理器里改名：新名字恰为旧名字后缀。
+        let new_file = dir.join("11.12ai1.mp4");
+        std::fs::rename(&old_file, &new_file).unwrap();
+
+        let (added1, removed1) = sync_resource_library(&handle);
+        assert_eq!(removed1, 1, "旧名记录应清退入回收站");
+        assert_eq!(added1, 1, "新名文件必须以新记录入库（不得被复活劫持）");
+        assert_eq!(record_count(&app, "r-old"), 0);
+        let new_record_id = resource_file_id(&new_file);
+        assert_eq!(record_count(&app, &new_record_id), 1);
+
+        // 第二轮对账必须收敛：不再有可清退幽灵、不再有可补录新文件。
+        let (added2, removed2) = sync_resource_library(&handle);
+        assert_eq!((added2, removed2), (0, 0), "对账必须收敛，不得每轮空转");
+    }
+
+    // 纯复活轮次的刷新信号：同名文件被清退入回收站后在原路径重新出现，
+    // 对账经按名复活让记录回归——必须计入补录数返回 (1, 0)。返回 (0,0)
+    // 会让周期对账方不广播刷新，复活结果对 UI 不可见（真实隐患）。
+    #[test]
+    fn sync_counts_revival_as_added_for_refresh_signal() {
+        let (app, library) = trash_test_app();
+        let handle = app.handle().clone();
+        let dir = library.join("组");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 存活文件保扫描非空：库里仅剩死记录时对账按空扫描保护整体跳过。
+        let alive = dir.join("在.png");
+        std::fs::write(&alive, b"a").unwrap();
+        insert_external_record(&app, "r-alive", &alive, &[]);
+        let file = dir.join("重传.png");
+        std::fs::write(&file, b"v1").unwrap();
+        insert_external_record(&app, "r-revive", &file, &[]);
+        std::fs::remove_file(&file).unwrap();
+        let (added1, removed1) = sync_resource_library(&handle);
+        assert_eq!((added1, removed1), (0, 1), "首轮只清退");
+        assert_eq!(record_count(&app, "r-revive"), 0);
+
+        // 同名文件在原路径重新出现（重新下载/回贴）。
+        std::fs::write(&file, b"v2").unwrap();
+        let (added2, removed2) = sync_resource_library(&handle);
+        assert_eq!((added2, removed2), (1, 0), "复活必须计入补录数作刷新信号");
+        assert_eq!(record_count(&app, "r-revive"), 1, "记录已复活");
+        let items = list_trash_items_internal(&handle).unwrap();
+        assert!(items.is_empty(), "复活消费回收站行");
+
+        // 复活后第三轮必须收敛。
+        let (added3, removed3) = sync_resource_library(&handle);
+        assert_eq!((added3, removed3), (0, 0));
     }
 
     // 回归（真实事故 2026-09-29）：删除 → 恢复后列表整体加载失败。
@@ -6195,10 +6426,12 @@ mod trash_tests {
             insert_external_record(&app, &format!("m{index}"), &gone, &[]);
         }
 
-        sync_resource_library(app.handle());
-
         // 安全阀触发（拟清退 12/13 ≥10 且过半）：记录全部保留、不转存，
-        // 缺失标志已持久化。
+        // 缺失标志已持久化；返回值按契约携带已标记条数（12）作刷新信号，
+        // 周期对账方据此广播前端刷新——缺失徽标当天可见，不得静默。
+        let (added, removed) = sync_resource_library(app.handle());
+        assert_eq!(added, 0, "安全阀中止时不得有补录外的歧义：本轮无新文件");
+        assert_eq!(removed, 12, "返回值必须是已标记条数（刷新信号），不是实清退数");
         let state = app.state::<DbState>();
         let flag = {
             let conn = state.conn.lock().unwrap();

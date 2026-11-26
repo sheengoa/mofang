@@ -883,6 +883,110 @@ fn rewrite_json_id(record_json: &str, new_id: &str) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|e| format!("序列化记录失败: {e}"))
 }
 
+/// 同名文件重新入库的「按名复活」：按回收站 file_name 精确等值匹配
+/// （NOCASE，最近归档优先），把原记录复活并精确落位到触发复活的新文件
+/// 路径——备注/使用计数等元数据随 record_json 迁移，id/resource_path/
+/// content/分组级联改写到新位置，resource_missing 清零。成功返回 true，
+/// 失败返回 false 且不留半截状态（回收站行保留，调用方走新建）。
+///
+/// 与用户主动恢复（restore_trash_item_on_conn）分工：主动恢复有「文件
+/// 找回」仪式（系统回收站取回、历史桶搬移、同名改指）；本函数的触发源
+/// 是新文件已真实到达 new_path，旧记录的文件在归档时已确认消失，直接
+/// 精确落位即可，不做任何文件搬移。回收站内的旧文件副本留给保留期
+/// 清理（purge）按行回收，不因复活丢失。
+pub(crate) fn revive_trash_record_onto_path(
+    conn: &rusqlite::Connection,
+    library_root: &Path,
+    new_path: &Path,
+) -> bool {
+    let Some(name) = new_path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    if name.is_empty() {
+        return false;
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, record_id, record_json FROM trash_items
+         WHERE file_name = ?1 COLLATE NOCASE
+         ORDER BY trashed_ms DESC
+         LIMIT 1",
+    ) else {
+        return false;
+    };
+    let (trash_id, record_id, record_json) = match stmt.query_row(params![name], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    }) {
+        Ok(row) => row,
+        Err(_) => return false,
+    };
+    drop(stmt);
+
+    // id 级联改写只作用于路径派生形态：resource-file 形态的 id 内嵌旧
+    // 路径，落位变化必须随写；用户侧 id（uuid/测试注入）保持原样——
+    // 改写会劫持记录身份（前端内存记录、按 id 引用的操作全部失联），
+    // 与主动恢复的 id 级联规则同口径。
+    let derived_id = resource_file_id(new_path);
+    let (updated_json, new_id) = if record_id.starts_with(RESOURCE_FILE_ID_PREFIX)
+        && record_id != derived_id
+    {
+        match rewrite_json_path(&record_json, new_path)
+            .and_then(|json| rewrite_json_id(&json, &derived_id))
+        {
+            Ok(json) => (json, derived_id),
+            Err(error) => {
+                log::warn!("按名复活改写记录失败（{}）: {error}", new_path.display());
+                return false;
+            }
+        }
+    } else {
+        match rewrite_json_path(&record_json, new_path) {
+            Ok(json) => (json, record_id),
+            Err(error) => {
+                log::warn!("按名复活改写记录失败（{}）: {error}", new_path.display());
+                return false;
+            }
+        }
+    };
+    // 幽灵清理：新路径下可能已有自动发现行（不同 id），让位给带元数据
+    // 的复活行——与主动恢复的幽灵清理同口径；同 id 行由 reinsert 的
+    // INSERT OR REPLACE 直接替换。
+    let new_text = new_path.to_string_lossy().to_string();
+    if let Err(error) = conn.execute(
+        "DELETE FROM clipboard_records WHERE resource_path = ?1 AND id != ?2",
+        params![new_text, new_id],
+    ) {
+        log::warn!("按名复活清理幽灵行失败（{new_text}）: {error}");
+        return false;
+    }
+    if let Err(error) = reinsert_record_from_json(conn, &updated_json) {
+        log::warn!("按名复活回插记录失败（{}）: {error}", new_path.display());
+        return false;
+    }
+    // 归档时 resource_missing 已置 1 且随 JSON 迁移；落位到真实存在的
+    // 文件必须清零。分组跟随新位置（group_name 按路径推导，口径与
+    // 扫描/监听补建一致），分组改名/移动才能继续跟随更新。
+    if let Err(error) = conn.execute(
+        "UPDATE clipboard_records
+         SET resource_missing = 0, group_name = ?1
+         WHERE id = ?2",
+        params![
+            resource_group_for_path(library_root, new_text.as_str()).unwrap_or_default(),
+            new_id
+        ],
+    ) {
+        log::warn!("按名复活落位收尾失败（{new_text}）: {error}");
+    }
+    if let Err(error) = conn.execute("DELETE FROM trash_items WHERE id = ?1", params![trash_id]) {
+        log::warn!("按名复活移除回收站行失败（{trash_id}）: {error}");
+    }
+    log::info!("回收站同名记录已复活落位（{trash_id}）: {}", new_path.display());
+    true
+}
+
 /// 彻底删除：ids 为空表示清空全部。文件删除尽力而为——系统回收站内
 /// 按原始路径清除全部匹配条目（可能已被用户在系统侧清空），历史回收
 /// 桶遗留一并清理；trash_items 行必删。

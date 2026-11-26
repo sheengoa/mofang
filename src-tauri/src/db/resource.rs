@@ -210,11 +210,12 @@ pub(crate) fn normalize_file_backed_text_records(conn: &Connection) -> usize {
 /// 查询路径不得再做全目录扫描与逐行
 /// stat——那是大库（数万文件）每次切换/搜索都卡顿的根源。
 /// 返回 `(补录条数, 清退条数)`——周期对账方（resource_watch）据此决定
-/// 是否广播前端刷新；安全阀中止与中途失败按 `(0, 已标记条数)` 返回，
-/// 缺失标记的变化同样值得刷新。
+/// 是否广播前端刷新；补录含按名复活（记录对新路径从无到有），清退条数
+/// 只认实际转存回收站成功的条数。安全阀中止与中途失败不冒充实清退：
+/// 按 `(0, max(清退成功数, 已标记条数))` 返回，让缺失标记的变化同样能
+/// 触发刷新（标记当天可见，不得静默）。
 pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
     let root = get_resource_library_dir(app);
-    let roots = resource_library_roots(app);
     let entries = scan_resource_files(&root);
     // 扫描结果为空 = 库目录缺失/不可读，或整库确已被外部清空。前者是
     // 故障状态：此时清退会把全部记录一次性删光（历史事故反复发生），
@@ -338,13 +339,19 @@ pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
             removable.len(),
             total_resource_records
         );
-        return (0, removable.len());
+        // 中止即零清退，但缺失标记已落库——按 (0, 已标记条数) 返回让
+        // 周期对账方广播刷新，前端才能当天显示「文件缺失」徽标（不得静默）。
+        return (0, missing_flag_updates.len());
     }
     // 清退即入桶：被清退记录整行转入应用内回收站（而非直接删除），
     // 用户可在回收站查看/恢复/彻底删除；配合三态恢复如实提示文件缺失。
+    // 计数只认实际归档成功的条数——虚报候选数会把「每轮清退同样 N 条
+    // 却永不收敛」的异常掩盖成正常日志（按名复活劫持事故的掩盖层）。
+    let mut total_removed = 0usize;
     for (id, path) in &removable {
-        if let Err(error) = archive_resource_record_to_trash(&conn, &root, id, path) {
-            log::error!("对账清退转存回收站失败（{id}）: {error}");
+        match archive_resource_record_to_trash(&conn, &root, id, path) {
+            Ok(()) => total_removed += 1,
+            Err(error) => log::error!("对账清退转存回收站失败（{id}）: {error}"),
         }
     }
 
@@ -357,10 +364,11 @@ pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
              WHERE storage_mode = 'resource'
                AND COALESCE(resource_path, '') <> ''",
         ) else {
-            return (0, removable.len());
+            // 中途失败：清退数与标记数取较大者作刷新信号（文档契约）。
+            return (0, total_removed.max(missing_flag_updates.len()));
         };
         let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
-            return (0, removable.len());
+            return (0, total_removed.max(missing_flag_updates.len()));
         };
         rows.flatten().map(|p| resource_path_key(Path::new(&p))).collect()
     };
@@ -371,9 +379,13 @@ pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
             continue;
         }
         // 同名文件重新出现：复活回收站原记录（清退转存兜底的另一半），
-        // 避免把重新收集的内容建成指向新位置的孤儿重复行。
-        if restore_trash_record_matching_name(&conn, &root, &roots, &entry.path) {
+        // 避免把重新收集的内容建成指向新位置的孤儿重复行。复活也计入
+        // 补录数——记录对新路径从无到有，与新建同为「该文件可显示了」
+        // 的刷新信号；不计会让纯复活轮次返回 (0,0)，周期对账方不广播，
+        // UI 停在旧列表直到下一次自然重载。
+        if restore_trash_record_matching_name(&conn, &root, &entry.path) {
             known.insert(key);
+            added += 1;
             continue;
         }
         let path_text = entry.path.to_string_lossy().to_string();
@@ -418,7 +430,6 @@ pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
             }
         }
     }
-    let total_removed = removable.len();
     drop(conn);
     if added > 0 || total_removed > 0 {
         bump_resource_library_revision();
@@ -431,41 +442,28 @@ pub fn sync_resource_library<R: Runtime>(app: &AppHandle<R>) -> (usize, usize) {
 /// 目录型路径连带整棵子树——外部删除/移出目录时事件只报目录本身，
 /// 旧实现精确匹配会让目录下全部记录变成孤儿（分组 0 条、详情 404）。
 /// 路径比较经组件级前缀匹配，分隔符与尾部形态差异不影响命中。
-/// 文件重新入库时优先"复活"回收站里文件已丢失的同名记录：按
-/// original_path 的文件名匹配，把该记录从回收站恢复并改指到新文件
-/// ——重新收集的内容自动回到原记录（分组/备注保留），不产生孤儿
-/// 重复行。返回 true 表示已复活一条，调用方跳过新建。
-fn restore_trash_record_matching_name(
+/// 文件重新入库时优先"复活"回收站里文件已丢失的同名记录：按回收站
+/// file_name 精确等值匹配（NOCASE、最近归档优先），复活行精确落位到
+/// 触发复活的新文件（元数据保留、id/路径/分组级联改写）——重新收集
+/// 的内容自动回到原记录，不产生孤儿重复行。返回 true 表示已复活一条，
+/// 调用方跳过新建。
+///
+/// 匹配必须是「文件名等值」而非「路径后缀」（旧实现
+/// substr(original_path, -length(新名)) 比较）：后缀比较下，新文件名只
+/// 要恰好是任何已归档路径的尾部——AI 工具散列前缀名裁短
+/// （reczz28YdCC7mOs0_11.12ai1.mp4 → 11.12ai1.mp4）、提示词文件名改短
+/// （移除…锐化。.png → 。.png）、新文件 1.png 撞历史 01.png——就会被
+/// 无关的回收站行劫持：复活行经主动恢复流程找不到旧文件，只能带旧
+/// 路径以「仅元数据」形态回库（resource_missing=1 指向不存在路径），
+/// 真实文件反而不再建记录，文件从此在列表上不可见；且「归档→复活」
+/// 在周期对账里每轮循环往复永不收敛（真实事故：对账每分钟报
+/// 「清退 2 条」，两个改名文件数周不可见）。
+pub(crate) fn restore_trash_record_matching_name(
     conn: &rusqlite::Connection,
     library_root: &Path,
-    roots: &[PathBuf],
     new_path: &Path,
 ) -> bool {
-    let Some(name) = new_path.file_name().and_then(OsStr::to_str) else {
-        return false;
-    };
-    if name.is_empty() {
-        return false;
-    }
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT id FROM trash_items
-         WHERE substr(original_path, -length(?1)) = ?1
-         LIMIT 1",
-    ) else {
-        return false;
-    };
-    let Ok(trash_id) = stmt.query_row(params![name], |row| row.get::<_, String>(0)) else {
-        return false;
-    };
-    drop(stmt);
-    restore_trash_item_on_conn(
-        conn,
-        library_root,
-        roots,
-        &*super::trash_backend::trash_backend(),
-        &trash_id,
-    )
-    .is_ok()
+    super::trash::revive_trash_record_onto_path(conn, library_root, new_path)
 }
 
 /// 纠偏一条 id 与 resource_path 错位的漂移记录（id 内嵌旧路径、
@@ -639,7 +637,6 @@ pub fn discover_external_resource_files<R: Runtime>(
         return;
     }
     let root = get_resource_library_dir(app);
-    let roots = resource_library_roots(app);
     let now = now_rfc3339();
     let now_ms = now_ms();
     let state = app.state::<DbState>();
@@ -713,7 +710,6 @@ pub fn discover_external_resource_files<R: Runtime>(
             &conn,
             &mut by_path,
             &root,
-            &roots,
             file,
             &now,
             now_ms,
@@ -728,7 +724,6 @@ fn insert_external_resource_file(
     conn: &Connection,
     by_path: &mut HashMap<PathBuf, String>,
     root: &Path,
-    roots: &[PathBuf],
     path: &Path,
     now: &str,
     now_ms: i64,
@@ -752,7 +747,7 @@ fn insert_external_resource_file(
         .file_name()
         .and_then(|name| name_counts.get(&name.to_string_lossy().to_lowercase()))
         .is_some_and(|&count| count > 1);
-    if !ambiguous && restore_trash_record_matching_name(conn, root, roots, path) {
+    if !ambiguous && restore_trash_record_matching_name(conn, root, path) {
         by_path.insert(resource_path_key(path), resource_file_id(path));
         return;
     }
