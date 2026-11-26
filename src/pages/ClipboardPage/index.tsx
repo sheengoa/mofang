@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useClipboardStore, type ClipboardFilter } from "../../stores/clipboardStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useScheduledPasteStore } from "../../stores/scheduledPasteStore";
+import { useGlobalSearchStore } from "../../stores/globalSearchStore";
 import { Icons } from "../../components/Icons";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import ScheduledPasteManagerDialog from "../../components/ScheduledPaste/ManagerDialog";
@@ -198,15 +199,31 @@ export default function ClipboardPage() {
 
   // 详情视图：存 id 而非记录对象，records 重载（编辑/收藏变更）后按 id
   // 从最新数据解析，详情页内容保持新鲜。点击卡片 = 页内详情（资源库
-  // 同款形态），主窗口纯展示预览，粘贴只在径向菜单。
+  // 同款形态），主窗口纯展示预览，粘贴只在径向菜单。fallbackRecord 供
+  // 全局搜索（Ctrl+K）直开不在当前分类视图里的记录（records.find 优先，
+  // miss 时用交接对象——此刻它就是后端最新返回）。
   const [viewingRecordId, setViewingRecordId] = useState<string | null>(null);
-  const viewingRecord = useMemo(
-    () => (viewingRecordId ? records.find((record) => record.id === viewingRecordId) ?? null : null),
-    [records, viewingRecordId],
-  );
+  const [fallbackRecord, setFallbackRecord] = useState<ClipboardRecord | null>(null);
+  const viewingRecord = useMemo(() => {
+    if (!viewingRecordId) return null;
+    return (
+      records.find((record) => record.id === viewingRecordId) ??
+      (fallbackRecord?.id === viewingRecordId ? fallbackRecord : null)
+    );
+  }, [records, viewingRecordId, fallbackRecord]);
   const openViewer = useCallback((view: RecordView) => {
     setViewingRecordId(view.id);
   }, [setViewingRecordId]);
+
+  // 全局搜索（Ctrl+K）结果直开：消费本页 panel 的 pendingOpen 交接
+  // （stores/globalSearchStore），记录本体作解析兜底（见 viewingRecord）。
+  const pendingOpen = useGlobalSearchStore((s) => s.pendingOpen);
+  useEffect(() => {
+    if (!pendingOpen || pendingOpen.panel !== "clipboard" || !pendingOpen.record) return;
+    setFallbackRecord(pendingOpen.record);
+    setViewingRecordId(pendingOpen.record.id);
+    useGlobalSearchStore.getState().consumePendingOpen();
+  }, [pendingOpen]);
 
   const startClipboardSelection = useCallback(() => {
     selectAllRequestRef.current += 1;
@@ -357,7 +374,10 @@ export default function ClipboardPage() {
         <ResourceDetailPage
           record={viewingRecord}
           typeLabel={getKindLabel}
-          onBack={() => setViewingRecordId(null)}
+          onBack={() => {
+            setViewingRecordId(null);
+            setFallbackRecord(null);
+          }}
           onDelete={handleDelete}
           onRecordUpdated={() => void loadRecords(false)}
           hideResourceOps

@@ -937,6 +937,14 @@
     "swapFindReplace": "Swap Find and Replace",
     "moreInfo": "More info"
   },
+  "globalSearch": {
+    "placeholder": "Search clipboard, quick input and resources…",
+    "hintEmpty": "Type to search across clipboard, quick input and resources (resource search covers file contents too). Enter opens the selection, ↑↓ to move, Esc to close",
+    "empty": "No matches",
+    "sectionClipboard": "Clipboard",
+    "sectionPhrases": "Quick input",
+    "sectionResources": "Resources"
+  },
   "radialMenu": {
     "empty": "No items",
     "searchClipboard": "Search clipboard records…",

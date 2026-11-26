@@ -8,6 +8,7 @@ import ClipboardPage from "./pages/ClipboardPage";
 import ResourcePage from "./pages/ResourcePage";
 import PhrasePage from "./pages/PhrasePage";
 import CanvasPage from "./pages/CanvasPage";
+import GlobalSearch from "./components/GlobalSearch";
 import SettingsContent from "./components/SettingsContent";
 import ApiKeyToast from "./components/ApiKeyToast";
 import ShortcutToast from "./components/ShortcutToast";
@@ -23,6 +24,7 @@ import i18n from "./i18n";
 // 主窗口专属样式：径向菜单与粘贴创建对话框窗口不加载这些文件
 // （共享的 base/layout/components 由 main.tsx 的 index.css 分发）。
 import "./styles/clipboard.css";
+import "./styles/components/global-search.css";
 /* resource/ 六片按原 resource.css 块序导入——级联顺序与拆分前逐块一致。 */
 import "./styles/resource/library.css";
 import "./styles/resource/missing.css";
@@ -369,6 +371,7 @@ function App() {
     <ApiKeyToast />
     <ShortcutToast />
     <UpdateReadyToast />
+    <GlobalSearch onNavigate={setActivePanel} />
     </>
   );
 }

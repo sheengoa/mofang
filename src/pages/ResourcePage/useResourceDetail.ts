@@ -19,6 +19,7 @@ import type { ClipboardRecord } from "../../types";
 import type { RecordView } from "../../domain/recordView";
 import type { DeleteRecordsSummary } from "../../stores/clipboardStore";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useGlobalSearchStore } from "../../stores/globalSearchStore";
 import { applyListScrollAnchor, captureListScrollAnchor, type ListScrollAnchor } from "../../utils/scrollAnchor";
 
 /** 资源列表条目的滚动锚点属性：挂在 .resource-item 上（ResourcePage
@@ -83,17 +84,23 @@ export function useResourceDetail({
     });
   }, [closeDetail, deleteRecord, detailRecordId, setConfirmState, setMissingCount, showFeedback, t]);
 
-  const openDetail = useCallback((view: RecordView) => {
-    const record = records.find((r) => r.id === view.id);
-    if (!record) return;
+  const openDetailRecord = useCallback((record: ClipboardRecord) => {
     const list = resourceListRef.current;
     pendingScrollTopRef.current = list?.scrollTop ?? 0;
-    scrollAnchorRef.current = captureListScrollAnchor(list, scrollViewKey, RESOURCE_SCROLL_ITEM_ATTRIBUTE);
+    scrollAnchorRef.current = list
+      ? captureListScrollAnchor(list, scrollViewKey, RESOURCE_SCROLL_ITEM_ATTRIBUTE)
+      : null;
     setDetailRecord(record);
     detailHistoryRef.current = true;
     setDetailRecordId(record.id);
     window.history.pushState({ resourceDetailId: record.id }, "", `#resource/${record.id}`);
-  }, [records, resourceListRef, scrollViewKey]);
+  }, [resourceListRef, scrollViewKey]);
+
+  const openDetail = useCallback((view: RecordView) => {
+    const record = records.find((r) => r.id === view.id);
+    if (!record) return;
+    openDetailRecord(record);
+  }, [openDetailRecord, records]);
 
   // 浏览器返回键（popstate）时关闭详情：openDetail pushState 的对向操作。
   useEffect(() => {
@@ -135,12 +142,24 @@ export function useResourceDetail({
     closeDetail();
   }, Boolean(detailRecordId));
 
+  // 全局搜索（Ctrl+K）结果直开：消费本页 panel 的 pendingOpen 交接。
+  // 页内 find 优先（详情内容随刷新保持新鲜），miss 用交接记录兜底——
+  // 搜索结果不一定在当前分组/筛选视图里（stores/globalSearchStore）。
+  const pendingOpen = useGlobalSearchStore((s) => s.pendingOpen);
+  useEffect(() => {
+    const handoff = pendingOpen?.record;
+    if (!pendingOpen || pendingOpen.panel !== "resources" || !handoff) return;
+    openDetailRecord(records.find((r) => r.id === handoff.id) ?? handoff);
+    useGlobalSearchStore.getState().consumePendingOpen();
+  }, [pendingOpen, openDetailRecord, records]);
+
   return {
     detailRecord,
     setDetailRecord,
     detailRecordId,
     closeDetail,
     openDetail,
+    openDetailRecord,
     handleDeleteRecord,
   };
 }

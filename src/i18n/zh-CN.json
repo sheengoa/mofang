@@ -933,6 +933,14 @@
     "swapFindReplace": "交换查找与替换内容",
     "moreInfo": "详情"
   },
+  "globalSearch": {
+    "placeholder": "搜索剪切板、快捷输入与资源…",
+    "hintEmpty": "输入关键词跨三域搜索；资源域连文件正文一起搜。Enter 打开选中，↑↓ 切换，Esc 关闭",
+    "empty": "没有匹配的内容",
+    "sectionClipboard": "剪切板",
+    "sectionPhrases": "快捷输入",
+    "sectionResources": "资源"
+  },
   "radialMenu": {
     "empty": "暂无内容",
     "searchClipboard": "搜索剪藏记录…",

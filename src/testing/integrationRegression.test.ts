@@ -1050,4 +1050,40 @@ describe("integration regressions", () => {
     );
     expect(createWindow).not.toContain("window.unminimize()");
   });
+
+  it("全局搜索（Ctrl+K）走独立搜索实例与共享 Esc 交互，详情交接经 globalSearchStore", () => {
+    const overlay = readSource("../components/GlobalSearch/index.tsx");
+    // 禁止直连主窗口两页的 store 单例——面板 keystroke 会打乱页面可见
+    // 状态（search/category 是用户正在看的过滤条件），必须自建
+    // createRecordsStore 实例（工厂模式即为此设计）。
+    expect(overlay).not.toContain("useClipboardStore");
+    expect(overlay).not.toContain("useResourceStore");
+    expect(overlay).toContain("createRecordsStore()");
+    // Esc 两段式走共享交互（IME 合成守卫与冒泡拦截不可遗漏，径向侧
+    // fd7bdd3 的教训）。
+    expect(overlay).toContain("useEscClearSearch");
+    // 结果打开 = 详情交接（规则 14 文化：面板无粘贴行为）。
+    expect(overlay).not.toContain("pasteRecord");
+    expect(overlay).toContain("requestOpen");
+    const handoffStore = readSource("../stores/globalSearchStore.ts");
+    expect(handoffStore).toContain("pendingOpen");
+    // 三页各自消费本页 panel 的交接并带记录兜底直开（搜索结果不一定
+    // 在当前视图里，records/phrases find miss 时用交接对象）。
+    expect(readSource("../pages/ClipboardPage/index.tsx")).toContain(
+      'pendingOpen.panel !== "clipboard"',
+    );
+    expect(readSource("../pages/PhrasePage/index.tsx")).toContain(
+      'pendingOpen.panel !== "phrases"',
+    );
+    // 资源页的消费随详情子系统收口在 useResourceDetail（ResourcePage.tsx
+    // 曾因此顶破规则 27 的 1000 行上限，effect 下沉）。
+    expect(readSource("../pages/ResourcePage/useResourceDetail.ts")).toContain(
+      'pendingOpen.panel !== "resources"',
+    );
+    // 资源页直开走 openDetailRecord（useResourceDetail 的记录本体变体），
+    // 不得绕过详情子系统的滚动锚点捕获。
+    expect(readSource("../pages/ResourcePage/useResourceDetail.ts")).toContain(
+      "openDetailRecord",
+    );
+  });
 });

@@ -10,6 +10,7 @@ import {
   ALL_PHRASES_GROUP_ID,
 } from "../../stores/phraseStore";
 import type { QuickInputFileSelection } from "../../stores/phraseStore";
+import { useGlobalSearchStore } from "../../stores/globalSearchStore";
 import { fileNameFromPath } from "../../domain/fileName";
 import { RESOURCE_MEDIA_KIND_LABEL_KEYS, type ResourceMediaKind } from "../../domain/mediaKind";
 
@@ -135,11 +136,17 @@ export default function PhrasePage() {
   // 数据解析。快捷输入复用资源库详情页形态（hideResourceOps），短语
   // 适配成 ClipboardRecord：文本短语走 segments 全文，文件短语按扩展名
   // 渲染媒体/文本文件（受管副本在存储目录下，命令链同资源文件）。
+  // fallbackPhrase 供全局搜索（Ctrl+K）直开不在当前分组视图里的短语
+  // （phrases.find 优先，miss 时用交接对象）。
   const [viewingPhraseId, setViewingPhraseId] = useState<string | null>(null);
-  const viewingPhrase = useMemo(
-    () => (viewingPhraseId ? phrases.find((p) => p.id === viewingPhraseId) ?? null : null),
-    [phrases, viewingPhraseId],
-  );
+  const [fallbackPhrase, setFallbackPhrase] = useState<Phrase | null>(null);
+  const viewingPhrase = useMemo(() => {
+    if (!viewingPhraseId) return null;
+    return (
+      phrases.find((p) => p.id === viewingPhraseId) ??
+      (fallbackPhrase?.id === viewingPhraseId ? fallbackPhrase : null)
+    );
+  }, [phrases, viewingPhraseId, fallbackPhrase]);
   const viewingRecord = useMemo(() => {
     if (!viewingPhrase) return null;
     return viewingPhrase.input_type === "file"
@@ -162,6 +169,16 @@ export default function PhrasePage() {
   const openViewer = useCallback((p: Phrase) => {
     setViewingPhraseId(p.id);
   }, [setViewingPhraseId]);
+
+  // 全局搜索（Ctrl+K）结果直开：消费本页 panel 的 pendingOpen 交接
+  // （stores/globalSearchStore），短语本体作解析兜底（见 viewingPhrase）。
+  const pendingOpen = useGlobalSearchStore((s) => s.pendingOpen);
+  useEffect(() => {
+    if (!pendingOpen || pendingOpen.panel !== "phrases" || !pendingOpen.phrase) return;
+    setFallbackPhrase(pendingOpen.phrase);
+    setViewingPhraseId(pendingOpen.phrase.id);
+    useGlobalSearchStore.getState().consumePendingOpen();
+  }, [pendingOpen]);
 
   useEffect(() => {
     // zustand action 引用恒定，加入依赖仅为满足 exhaustive-deps。
@@ -519,7 +536,10 @@ export default function PhrasePage() {
         <ResourceDetailPage
           record={viewingRecord}
           typeLabel={getKindLabel}
-          onBack={() => setViewingPhraseId(null)}
+          onBack={() => {
+            setViewingPhraseId(null);
+            setFallbackPhrase(null);
+          }}
           onDelete={handleDeletePhrase}
           onRecordUpdated={() => {
             if (selectedGroupId) void loadPhrases(selectedGroupId);
@@ -528,7 +548,11 @@ export default function PhrasePage() {
           onSaveContent={
             viewingPhrase.input_type === "text"
               ? (record, content) => {
-                  const phrase = phrases.find((p) => p.id === record.id);
+                  // 全局搜索直开的短语不在当前分组列表里：fallbackPhrase 兜底，
+                  // 编辑保存同样可达（见 viewingPhrase 的解析顺序）。
+                  const phrase =
+                    phrases.find((p) => p.id === record.id) ??
+                    (fallbackPhrase?.id === record.id ? fallbackPhrase : null);
                   if (!phrase) return Promise.reject(new Error("phrase not found"));
                   return updatePhrase(phrase.id, phrase.title, content);
                 }
