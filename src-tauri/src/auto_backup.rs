@@ -94,24 +94,45 @@ fn rotate_backups(dir: &Path, prefix: &str, keep: usize) -> Result<Vec<String>, 
     Ok(removed)
 }
 
+/// 执行结果的结构化分类：Busy = 与其他备份动作的正常调度碰撞（重试即
+/// 可，不算失败不报警），Failed = 真失败（要桌面通知）。
+enum AutoBackupError {
+    Busy,
+    Failed(String),
+}
+
+impl std::fmt::Display for AutoBackupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AutoBackupError::Busy => write!(f, "已有备份动作在进行"),
+            AutoBackupError::Failed(message) => write!(f, "{message}"),
+        }
+    }
+}
+
 /// 执行一轮自动备份：读配置 → 互斥守卫 → 复用 export_backup_internal
 /// 全量打包 → 写 last_at → 轮换。enabled 不在此检查（后台 tick 自查，
 /// 「立即备份一次」允许在开启前试跑）；目录未配置报错。成功广播
-/// auto-backup-changed（前端刷新「上次备份」），失败桌面通知。
-fn run_auto_backup<R: Runtime>(app: &AppHandle<R>, reason: &str) -> Result<u64, String> {
+/// auto-backup-changed（前端刷新「上次备份」），真失败桌面通知。
+fn run_auto_backup<R: Runtime>(
+    app: &AppHandle<R>,
+    reason: &str,
+) -> Result<u64, AutoBackupError> {
     let dir = crate::db::get_setting_sync(app, KEY_DIR)
         .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| "未选择备份目录".to_string())?;
+        .ok_or_else(|| AutoBackupError::Failed("未选择备份目录".to_string()))?;
     let keep = parse_keep_count(crate::db::get_setting_sync(app, KEY_KEEP));
 
+    // 两种 Busy 都是正常调度碰撞（「立即备份一次」撞上后台 tick、后台
+    // tick 撞上手动导出/进行中的自动备份），重试即可，绝不当失败报警。
     if app.state::<BackupState>().is_exporting() {
-        return Err("手动导出正在进行".to_string());
+        return Err(AutoBackupError::Busy);
     }
     if AUTO_RUNNING
         .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
         .is_err()
     {
-        return Err("已有自动备份在进行".to_string());
+        return Err(AutoBackupError::Busy);
     }
     let result = (|| {
         let target = PathBuf::from(&dir).join(format!(
@@ -121,8 +142,10 @@ fn run_auto_backup<R: Runtime>(app: &AppHandle<R>, reason: &str) -> Result<u64, 
         // v1 无取消入口：标记恒 false，参数位留给未来（并发互斥已由
         // AUTO_RUNNING 与手动导出检查承担）。
         let cancel = AtomicBool::new(false);
-        let files = crate::backup::export_backup_internal(app, &target, true, &cancel)?;
-        crate::db::set_setting_inner(app, KEY_LAST_AT, &clock::now_ms().to_string())?;
+        let files = crate::backup::export_backup_internal(app, &target, true, &cancel)
+            .map_err(AutoBackupError::Failed)?;
+        crate::db::set_setting_inner(app, KEY_LAST_AT, &clock::now_ms().to_string())
+            .map_err(AutoBackupError::Failed)?;
         // 轮换失败不回滚本次备份（数据已安全落盘），下轮重试清理。
         if let Err(e) = rotate_backups(Path::new(&dir), FILE_PREFIX, keep) {
             log::warn!("[auto_backup] rotation failed (下轮重试): {e}");
@@ -136,7 +159,10 @@ fn run_auto_backup<R: Runtime>(app: &AppHandle<R>, reason: &str) -> Result<u64, 
             log::info!("[auto_backup] backup ok ({reason}): {files} files");
             let _ = app.emit("auto-backup-changed", ());
         }
-        Err(e) => {
+        Err(AutoBackupError::Busy) => {
+            log::info!("[auto_backup] skipped ({reason}): another backup action in progress");
+        }
+        Err(AutoBackupError::Failed(e)) => {
             log::warn!("[auto_backup] backup failed ({reason}): {e}");
             // 备份是静默后台动作，失败必须让用户知道——否则「以为有备份」
             // 比没有备份更危险。通知尽力而为（同 scheduler 通道）。
@@ -169,7 +195,9 @@ fn run_loop(app: AppHandle) {
             log::info!("[auto_backup] tick skipped (manual export in progress)");
             continue;
         }
-        let _ = run_auto_backup(&app, "scheduled");
+        if let Err(e) = run_auto_backup(&app, "scheduled") {
+            log::info!("[auto_backup] scheduled run deferred: {e}");
+        }
     }
 }
 
@@ -234,6 +262,10 @@ pub async fn run_auto_backup_now(app: AppHandle) -> Result<u64, String> {
     tokio::task::spawn_blocking(move || run_auto_backup(&app, "manual"))
         .await
         .map_err(|e| format!("备份任务失败: {e}"))?
+        .map_err(|e| match e {
+            AutoBackupError::Busy => "已有备份动作正在进行，请稍后再试".to_string(),
+            AutoBackupError::Failed(message) => message,
+        })
 }
 
 #[cfg(test)]

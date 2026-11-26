@@ -51,8 +51,16 @@ impl BackupState {
     /// 导出结束摘除标记（幂等：取消路径已先 take，此处 no-op）。
     /// 不摘会永久滞留 Some——is_exporting 从此恒真，自动备份被误判
     /// 「手动导出占用」而永远跳过。
-    pub(crate) fn end_export(&self) {
-        *self.export_cancelled.lock().unwrap() = None;
+    ///
+    /// 只摘**自己的**标记（Arc 指针比对）：快速连续两次手动导出时，
+    /// 后者 begin 会覆盖前者（单槽语义，前者的取消标记就此孤儿化——
+    /// 既有行为），先结束者若无条件清槽会把后者的占用标记一并摘掉
+    /// （cancel_backup_export 失灵 + is_exporting 误报空闲）。
+    pub(crate) fn end_export(&self, flag: &Arc<AtomicBool>) {
+        let mut slot = self.export_cancelled.lock().unwrap();
+        if slot.as_ref().map(|current| Arc::ptr_eq(current, flag)).unwrap_or(false) {
+            *slot = None;
+        }
     }
 }
 
@@ -593,6 +601,7 @@ pub async fn export_backup(
     include_library: bool,
 ) -> Result<u64, String> {
     let cancel = app.state::<BackupState>().begin_export();
+    let cancel_for_cleanup = cancel.clone();
     let app_for_cleanup = app.clone();
     let target = PathBuf::from(&target_zip);
     let result = tokio::task::spawn_blocking(move || {
@@ -602,8 +611,9 @@ pub async fn export_backup(
     .map_err(|e| format!("导出任务失败: {e}"))
     .and_then(|inner| inner);
     // 导出结束摘除占用标记（正常完成/报错两路都到；取消路径已先 take，
-    // 此处幂等），让 is_exporting 恢复 false。
-    app_for_cleanup.state::<BackupState>().end_export();
+    // 此处幂等），让 is_exporting 恢复 false。只摘自己的标记——快速连续
+    // 两次导出时后者已覆盖单槽，先结束者不得清掉后者的占用。
+    app_for_cleanup.state::<BackupState>().end_export(&cancel_for_cleanup);
     result
 }
 
@@ -669,6 +679,42 @@ mod tests {
     // 路径，恢复暂存目录都落在 ~/.local/share）：导入/导出类用例必须串行，
     // 否则会互相读到对方正在写的数据。
     static BACKUP_IO_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// BackupState 单槽语义：快速连续两次导出时后者覆盖前者（前者的取消
+    /// 标记孤儿化，cancel 报告无导出——既有行为），但先结束者**只摘自己
+    /// 的**标记，后者的占用必须原样保留；后者结束后才真正空闲。
+    #[test]
+    fn backup_state_slot_survives_earlier_finisher() {
+        let state = BackupState::default();
+        assert!(!state.is_exporting());
+
+        let a = state.begin_export();
+        assert!(state.is_exporting());
+        // B 覆盖 A 的单槽。
+        let b = state.begin_export();
+        assert!(state.is_exporting());
+        // A 的取消标记已被覆盖：cancel 命令操作的是 B 的标记。
+        assert!(state.cancel_export());
+        assert!(!state.is_exporting());
+
+        // A 结束：不得清掉 B 的占用（此处槽内是 None——B 已被取消摘除，
+        // end_export 幂等）。
+        state.end_export(&a);
+        assert!(!state.is_exporting());
+
+        // 重建场景：A、B 先后 begin，A 先结束——B 的占用必须还在。
+        let _a2 = state.begin_export();
+        let b2 = state.begin_export();
+        assert!(state.is_exporting());
+        state.end_export(&_a2);
+        assert!(
+            state.is_exporting(),
+            "先结束者不得摘掉后导出的占用标记"
+        );
+        // B 自己结束时才能真正空闲；取消路径先 take，end 幂等。
+        state.end_export(&b2);
+        assert!(!state.is_exporting());
+    }
 
     #[test]
     fn manifest_json_roundtrip_preserves_counts() {
