@@ -12,8 +12,17 @@ import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
 import { Icons } from "../../components/Icons";
 import { GroupTwistButton } from "../../components/GroupTwistButton";
 import { ChipDragOverlay } from "../../components/ChipDragOverlay";
+import { HighlightText } from "../../components/HighlightText";
 import type { ResourceFolder } from "../../types";
-import { findResourceFolder, flattenResourceFoldersVisible, formatResourceFolderPath, isResourceFolderPath } from "../../domain/groups";
+import {
+  collectResourceFolderParentPaths,
+  filterResourceFoldersByQuery,
+  findResourceFolder,
+  flattenResourceFolders,
+  flattenResourceFoldersVisible,
+  formatResourceFolderPath,
+  isResourceFolderPath,
+} from "../../domain/groups";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { useChipStripReorder } from "../../hooks/useChipStripReorder";
 import { useHorizontalWheelScroll } from "../../hooks/useHorizontalWheelScroll";
@@ -114,8 +123,13 @@ export default function ResourceGroupChips({
   const menuAnchorRef = useRef<HTMLButtonElement>(null);
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null);
-  // 子分组折叠状态：浮层内存活，重开浮层与页面级重扫都保持。
+  // 子分组折叠状态与下拉内搜索（与径向菜单/新建窗口分组下拉同口径）：
+  // 打开即播种默认全折叠 + 清词——每次打开都是干净的默认态；浮层存活
+  // 期间用户展开/搜索的记忆保持，关闭即清。
   const [collapsedPaths, setCollapsedPaths] = useState<string[]>([]);
+  const [groupSearch, setGroupSearch] = useState("");
+  const trimmedGroupSearch = groupSearch.trim();
+  const groupSearching = trimmedGroupSearch.length > 0;
 
   const toggleCollapsed = useCallback((path: string) => {
     setCollapsedPaths((current) => (
@@ -130,6 +144,7 @@ export default function ResourceGroupChips({
   const closeMenu = useCallback(() => {
     setMenuPath(null);
     setMenuPosition(null);
+    setGroupSearch("");
   }, []);
 
   const updateMenuPosition = useCallback(() => {
@@ -156,15 +171,18 @@ export default function ResourceGroupChips({
     [groups, menuPath],
   );
   // 折叠展平：根行（全部文件）不参与折叠，其下各行可收起后代。
-  const menuItems = useMemo(
-    () => menuFolder
-      ? [
-        { folder: menuFolder, depth: 0 },
-        ...flattenResourceFoldersVisible(menuFolder.children ?? [], new Set(collapsedPaths), 1),
-      ]
-      : [],
-    [menuFolder, collapsedPaths],
-  );
+  // 搜索态：过滤子树（命中项连同祖先链保留）强制全展开渲染——祖先链
+  // 展开是派生结果，不写入折叠集合，清词即恢复折叠记忆。
+  const menuItems = useMemo(() => {
+    if (!menuFolder) return [];
+    if (groupSearching) {
+      return flattenResourceFolders(filterResourceFoldersByQuery([menuFolder], trimmedGroupSearch));
+    }
+    return [
+      { folder: menuFolder, depth: 0 },
+      ...flattenResourceFoldersVisible(menuFolder.children ?? [], new Set(collapsedPaths), 1),
+    ];
+  }, [groupSearching, menuFolder, collapsedPaths, trimmedGroupSearch]);
 
   useEffect(() => {
     if (!menuPath) return;
@@ -211,10 +229,15 @@ export default function ResourceGroupChips({
       closeMenu();
       return;
     }
+    // 打开即播种默认全折叠（该分组子树范围）+ 清词——不带上次的展开/
+    // 搜索残留；浮层存活期间用户自行展开的记忆保持。
+    const folder = findResourceFolder(groups, path);
+    setCollapsedPaths(collectResourceFolderParentPaths(folder?.children ?? []));
+    setGroupSearch("");
     menuAnchorRef.current = anchor;
     setMenuPosition(null);
     setMenuPath(path);
-  }, [closeMenu, menuPath]);
+  }, [closeMenu, groups, menuPath]);
 
   const {
     activeItem: activeGroup,
@@ -298,35 +321,67 @@ export default function ResourceGroupChips({
             visibility: menuPosition ? "visible" : "hidden",
           }}
         >
-          {menuItems.map(({ folder, depth }, index) => {
-            const hasChildren = index > 0 && (folder.children ?? []).length > 0;
-            const collapsed = collapsedPaths.includes(folder.path);
-            return (
-              <div
-                key={folder.path}
-                className="resource-group-menu-entry"
-                style={{ paddingLeft: `${8 + depth * 14}px` }}
-              >
-                <GroupTwistButton
-                  hasChildren={hasChildren}
-                  collapsed={collapsed}
-                  tabIndex={hasChildren ? 0 : -1}
-                  onToggle={() => toggleCollapsed(folder.path)}
-                />
-                <button
-                  type="button"
-                  className={`resource-group-menu-item${depth > 0 ? " nested" : ""}${selectedGroup === folder.path ? " selected" : ""}`}
-                  role="menuitem"
-                  aria-current={selectedGroup === folder.path ? "page" : undefined}
-                  title={folder.path}
-                  onClick={() => handleSelect(folder.path)}
+          <input
+            type="text"
+            className="resource-group-dropdown-search"
+            value={groupSearch}
+            placeholder={t("resources.searchGroup")}
+            aria-label={t("resources.searchGroup")}
+            onChange={(event) => setGroupSearch(event.target.value)}
+            onKeyDown={(event) => {
+              // Esc 两段式——有词先清词（输入法合成中不拦，留给输入法撤
+              // 销候选），无词冒泡给 useEscapeKey 关下拉。
+              if (event.key === "Escape" && groupSearch && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                setGroupSearch("");
+              }
+            }}
+          />
+          {menuItems.length === 0 ? (
+            <div className="resource-group-dropdown-empty">{t("resources.noGroupMatch")}</div>
+          ) : (
+            menuItems.map(({ folder, depth }, index) => {
+              const hasChildren = index > 0 && (folder.children ?? []).length > 0;
+              // 搜索态强制全展开（过滤树已含祖先链），折叠标记只在常态读取。
+              const collapsed = !groupSearching && collapsedPaths.includes(folder.path);
+              return (
+                <div
+                  key={folder.path}
+                  className="resource-group-menu-entry"
+                  style={{ paddingLeft: `${8 + depth * 14}px` }}
                 >
-                  {Icons.resources}
-                  <span>{depth === 0 ? t("resources.allFiles") : folder.name}</span>
-                </button>
-              </div>
-            );
-          })}
+                  {/* 根行（全部文件，index 0）不渲染折叠占位——唯一的
+                      depth-0 虚根没有同层兄弟需要对齐，占位只贡献死左边距
+                      （与径向菜单分组下拉同口径，2026-11-29）。 */}
+                  {index > 0 && (
+                    <GroupTwistButton
+                      hasChildren={hasChildren}
+                      collapsed={collapsed}
+                      tabIndex={hasChildren ? 0 : -1}
+                      onToggle={() => toggleCollapsed(folder.path)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className={`resource-group-menu-item${depth > 0 ? " nested" : ""}${selectedGroup === folder.path ? " selected" : ""}`}
+                    role="menuitem"
+                    aria-current={selectedGroup === folder.path ? "page" : undefined}
+                    title={folder.path}
+                    onClick={() => handleSelect(folder.path)}
+                  >
+                    {Icons.resources}
+                    <span>
+                      <HighlightText
+                        text={depth === 0 ? t("resources.allFiles") : folder.name}
+                        search={groupSearching ? trimmedGroupSearch : undefined}
+                      />
+                    </span>
+                  </button>
+                </div>
+              );
+            })
+          )}
         </div>,
         document.body,
       )}

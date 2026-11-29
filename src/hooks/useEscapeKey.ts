@@ -26,6 +26,9 @@ export function useEscapeKey(
     if (!enabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // 输入法组词中的 Esc 是撤销候选，不关弹层（与主窗口/径向菜单搜索框
+      // 的 IME 守卫同口径，2026-11-29）——否则组词一撤销整层跟着消失。
+      if (event.isComposing) return;
       if (optionsRef.current?.stopPropagation) event.stopPropagation();
       handlerRef.current(event);
     };

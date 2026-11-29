@@ -22,6 +22,40 @@
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
 }
 
+/* 下拉内分组搜索行（主窗口资源页，与径向菜单/新建窗口同口径）：
+   sticky 钉在滚动面板顶部；背景不透明——面板底色打底 + 半透明色调
+   image 覆盖（--input-bg 半透明，直接用会让滚动到其下的行透出来）。 */
+.resource-group-dropdown-search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin-bottom: 3px;
+  padding: 5px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background-color: var(--bg-card);
+  background-image: linear-gradient(var(--input-bg), var(--input-bg));
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-xs);
+  outline: none;
+}
+
+.resource-group-dropdown-search:focus {
+  border-color: var(--accent-border-soft);
+  background-image: linear-gradient(var(--input-focus-bg), var(--input-focus-bg));
+}
+
+/* 搜索无命中的菜单内空态行。 */
+.resource-group-dropdown-empty {
+  flex: 0 0 auto;
+  padding: 10px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
 .resource-group-menu-item {
   display: flex;
   width: 100%;
