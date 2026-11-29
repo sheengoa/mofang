@@ -141,7 +141,7 @@ export default function RadialMenu() {
   useHorizontalWheelScroll(categoriesScrollRef, activeTab);
 
   // 资源分组下拉（折叠展平/定位/外点关闭）收口于 useRadialGroupMenu。
-  const { resourceFolderGroups, resourceGroupMenuFolder, resourceGroupMenuItems, toggleResourceGroupCollapsed, closeResourceGroupMenu } = useRadialGroupMenu({
+  const { resourceFolderGroups, resourceGroupMenuFolder, resourceGroupMenuItems, groupSearchQuery, setGroupSearchQuery, toggleResourceGroupCollapsed, openResourceGroupMenu, closeResourceGroupMenu } = useRadialGroupMenu({
     resourceGroups,
     resourceGroupMenuPath,
     collapsedGroupPaths,
@@ -604,6 +604,8 @@ export default function RadialMenu() {
         position={resourceGroupMenuPosition}
         items={resourceGroupMenuItems}
         collapsedPaths={collapsedGroupPaths}
+        searchQuery={groupSearchQuery}
+        onSearchChange={setGroupSearchQuery}
         activePath={resourceGroup}
         onToggleCollapsed={toggleResourceGroupCollapsed}
         onSwitch={applyResourceGroupSwitch}
@@ -728,9 +730,8 @@ export default function RadialMenu() {
                           closeResourceGroupMenu();
                           return;
                         }
-                        resourceGroupMenuAnchorRef.current = e.currentTarget;
-                        setResourceGroupMenuPosition(null);
-                        setResourceGroupMenuPath(group.path);
+                        // 打开即播种默认全折叠 + 清词（收口 useRadialGroupMenu）。
+                        openResourceGroupMenu(group, e.currentTarget);
                       }}
                       aria-label={t("resources.openSubfolders")}
                       aria-expanded={resourceGroupMenuPath === group.path}

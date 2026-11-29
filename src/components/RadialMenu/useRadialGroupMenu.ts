@@ -3,8 +3,14 @@
 // 规则 27 行数上限）；分组数据、下拉开合状态与两个挂载 ref 由 index
 // 注入（下拉与工具行/径向条目共用同一分组实况）。
 
-import { useCallback, useEffect, useMemo } from "react";
-import { findResourceFolder, flattenResourceFoldersVisible } from "../../domain/groups";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  collectResourceFolderParentPaths,
+  filterResourceFoldersByQuery,
+  findResourceFolder,
+  flattenResourceFolders,
+  flattenResourceFoldersVisible,
+} from "../../domain/groups";
 import type { ResourceFolder } from "../../types";
 
 export function useRadialGroupMenu({
@@ -20,7 +26,8 @@ export function useRadialGroupMenu({
   resourceGroups: ResourceFolder[];
   resourceGroupMenuPath: string | null;
   collapsedGroupPaths: string[];
-  setCollapsedGroupPaths: (update: (current: string[]) => string[]) => void;
+  /** 与 useState 一致：既收直接数组（openResourceGroupMenu 播种），也收 updater。 */
+  setCollapsedGroupPaths: (update: string[] | ((current: string[]) => string[])) => void;
   setResourceGroupMenuPath: (path: string | null) => void;
   setResourceGroupMenuPosition: (position: { left: number; top: number } | null) => void;
   resourceGroupMenuRef: { current: HTMLDivElement | null };
@@ -30,14 +37,25 @@ export function useRadialGroupMenu({
   const resourceGroupMenuFolder = resourceGroupMenuPath
     ? findResourceFolder(resourceFolderGroups, resourceGroupMenuPath)
     : null;
+  // 下拉内分组搜索：本地过滤（树已全量在手），状态收口本 hook——下拉
+  // 关闭/切换下钻分组即清词，重开总是干净的默认态。
+  const [groupSearchQuery, setGroupSearchQuery] = useState("");
+  const trimmedGroupSearch = groupSearchQuery.trim();
+  const groupSearching = trimmedGroupSearch.length > 0;
   // 折叠展平：根行（全部文件）不参与折叠，其下各行可收起后代。
+  // 搜索态：过滤子树（命中项连同祖先链保留）强制全展开渲染——祖先链
+  // 展开是派生结果，不写入折叠集合，清词即恢复折叠记忆。
   const collapsedGroupSet = useMemo(() => new Set(collapsedGroupPaths), [collapsedGroupPaths]);
-  const resourceGroupMenuItems = resourceGroupMenuFolder
-    ? [
-        { folder: resourceGroupMenuFolder, depth: 0 },
-        ...flattenResourceFoldersVisible(resourceGroupMenuFolder.children ?? [], collapsedGroupSet, 1),
-      ]
-    : [];
+  const resourceGroupMenuItems = useMemo(() => {
+    if (!resourceGroupMenuFolder) return [];
+    if (groupSearching) {
+      return flattenResourceFolders(filterResourceFoldersByQuery([resourceGroupMenuFolder], trimmedGroupSearch));
+    }
+    return [
+      { folder: resourceGroupMenuFolder, depth: 0 },
+      ...flattenResourceFoldersVisible(resourceGroupMenuFolder.children ?? [], collapsedGroupSet, 1),
+    ];
+  }, [collapsedGroupSet, groupSearching, resourceGroupMenuFolder, trimmedGroupSearch]);
 
   const toggleResourceGroupCollapsed = useCallback((path: string) => {
     setCollapsedGroupPaths((current) => (
@@ -47,9 +65,22 @@ export function useRadialGroupMenu({
     ));
   }, [setCollapsedGroupPaths]);
 
+  // 打开某分组的子分组下拉：播种默认全折叠（该分组子树范围，用户按需
+  // 自行展开）+ 清词——每次打开都是干净的默认态，不带上次的展开/搜索
+  // 残留。anchor 由 chevron onClick 传入（挂载 ref 回调之外须同步赋值，
+  // 首帧定位测量依赖它）。
+  const openResourceGroupMenu = useCallback((group: ResourceFolder, anchor: HTMLButtonElement) => {
+    setCollapsedGroupPaths(collectResourceFolderParentPaths(group.children ?? []));
+    setGroupSearchQuery("");
+    resourceGroupMenuAnchorRef.current = anchor;
+    setResourceGroupMenuPosition(null);
+    setResourceGroupMenuPath(group.path);
+  }, [resourceGroupMenuAnchorRef, setCollapsedGroupPaths, setResourceGroupMenuPath, setResourceGroupMenuPosition]);
+
   const closeResourceGroupMenu = useCallback(() => {
     setResourceGroupMenuPath(null);
     setResourceGroupMenuPosition(null);
+    setGroupSearchQuery("");
   }, [setResourceGroupMenuPath, setResourceGroupMenuPosition]);
 
   const updateResourceGroupMenuPosition = useCallback(() => {
@@ -105,7 +136,10 @@ export function useRadialGroupMenu({
     resourceFolderGroups,
     resourceGroupMenuFolder,
     resourceGroupMenuItems,
+    groupSearchQuery,
+    setGroupSearchQuery,
     toggleResourceGroupCollapsed,
+    openResourceGroupMenu,
     closeResourceGroupMenu,
     updateResourceGroupMenuPosition,
   };

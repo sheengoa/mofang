@@ -373,6 +373,38 @@ html {
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
 }
 
+/* 下拉内分组搜索行：sticky 钉在滚动面板顶部（面板整体滚动，同新建窗口
+   stash-search 手法）；命中高亮走全局 mark.search-highlight 亮暗双主题。 */
+.radial-menu-group-dropdown-search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin-bottom: 3px;
+  padding: 5px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+  outline: none;
+}
+
+.radial-menu-group-dropdown-search:focus {
+  border-color: var(--accent-border-soft);
+  background: var(--input-focus-bg);
+}
+
+/* 搜索无命中的菜单内空态行。 */
+.radial-menu-group-dropdown-empty {
+  flex: 0 0 auto;
+  padding: 10px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
 .radial-menu-resource-group-menu-item {
   display: flex;
   width: 100%;
