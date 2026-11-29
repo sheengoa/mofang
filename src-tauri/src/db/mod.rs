@@ -1908,4 +1908,6 @@ fn move_rows_to_top(conn: &Connection, table: &str, ids: &[String]) -> Result<()
 }
 
 #[cfg(test)]
+mod benchmark;
+#[cfg(test)]
 mod tests;
