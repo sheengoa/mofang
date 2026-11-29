@@ -1180,7 +1180,11 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 }
 
-/* 下拉搜索框（资源模式）：sticky 钉在菜单顶部，不随列表滚动。 */
+/* 下拉搜索框（资源模式）：sticky 钉在菜单顶部，不随列表滚动。
+   背景必须不透明——--input-bg 是半透明色（rgba α0.04），直接用会让
+   滚动到其下的行透出来与占位文字重叠（实测截图）。color-mix 会把双
+   方 alpha 平均（0.04 与 1 混出 0.52，仍半透明，实测踩坑），故用双层
+   背景：面板底色打底 + 半透明色调作 background-image 覆盖。 */
 .clipboard-create-stash-search {
   position: sticky;
   top: -6px;
@@ -1190,7 +1194,8 @@
   padding: 6px 8px;
   border: 1px solid var(--card-border);
   border-radius: 6px;
-  background: var(--input-bg);
+  background-color: var(--panel-bg);
+  background-image: linear-gradient(var(--input-bg), var(--input-bg));
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
@@ -1199,7 +1204,7 @@
 
 .clipboard-create-stash-search:focus {
   border-color: var(--accent-border-soft);
-  background: var(--input-focus-bg);
+  background-image: linear-gradient(var(--input-focus-bg), var(--input-focus-bg));
 }
 
 /* 搜索无匹配 / 无可编辑资源的菜单内空态行。 */

@@ -266,10 +266,12 @@ describe("integration regressions", () => {
     expect(pageSource).not.toContain("useResourceGroupStore");
     expect(pageSource).not.toContain("<GroupChips");
     expect(componentSource).toContain('category: isResource ? "resources" : "all"');
-    // 「已有内容」列表跨全部分组（不再传 resourceGroup 过滤），搜索由
-    // 后端执行；可编辑判定收口 domain（文件承载文本必须纳入）。
+    // 「已有内容」列表按保存目标分组过滤（选中分组含子级；未分组=不传
+    // resourceGroup=全库——2026-11-29 用户决策反转旧的「列表恒全库」口径），
+    // 搜索由后端执行；可编辑判定收口 domain（文件承载文本必须纳入）。
     expect(componentSource).toContain("search: search.trim()");
-    expect(componentSource).not.toContain("resourceGroup:");
+    expect(componentSource).toContain("{ resourceGroup: activeGroup } : {}");
+    expect(componentSource).toContain("loadStashRecords(storageModeRef.current, false, recordSearchRef.current, path)");
     expect(componentSource).toContain("stashRecordEditable(record)");
     expect(componentSource).toContain("groupName: resourceGroupName");
     expect(componentSource).not.toContain("clipboard-create-storage-toggle");

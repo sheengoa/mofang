@@ -314,6 +314,35 @@ describe("ClipboardCreateDialog 分组下拉", () => {
     await waitFor(() => expect(hideSpy).toHaveBeenCalled());
   });
 
+  it("选择分组后「已有内容」列表按分组过滤，未分组=全库", async () => {
+    const { container, menu } = await openGroupMenu();
+    // 选顶层分组人物抠图：列表重拉携带 resourceGroup（子树语义由后端）。
+    const targetOption = Array.from(menu.querySelectorAll<HTMLButtonElement>(
+      ".clipboard-create-stash-option",
+    )).find((button) => button.querySelector(".clipboard-create-stash-option-content")?.textContent === "人物抠图");
+    expect(targetOption).toBeTruthy();
+    fireEvent.click(targetOption!);
+    await waitFor(() => {
+      const last = invokeMock.mock.calls.filter(([cmd]) => cmd === "list_clipboard_records").at(-1);
+      expect(last?.[1]?.resourceGroup).toBe("人物抠图");
+    });
+    // 选回未分组（空路径）：不传 resourceGroup = 全库。
+    fireEvent.click(findGroupTrigger(container)!);
+    const reopenedMenu = await waitFor(() => {
+      const node = findGroupMenu(container);
+      expect(node).toBeTruthy();
+      return node!;
+    });
+    const ungroupedOption = Array.from(reopenedMenu.querySelectorAll<HTMLButtonElement>(".clipboard-create-stash-option"))
+      .find((button) => button.querySelector(".clipboard-create-stash-option-content")?.textContent === "未分组");
+    expect(ungroupedOption).toBeTruthy();
+    fireEvent.click(ungroupedOption!);
+    await waitFor(() => {
+      const last = invokeMock.mock.calls.filter(([cmd]) => cmd === "list_clipboard_records").at(-1);
+      expect(last?.[1]?.resourceGroup).toBeUndefined();
+    });
+  });
+
   it("资源模式拖入文件且正文无实文时名称预填文件主干，已有名称不覆盖", async () => {
     const { container } = render(<ClipboardCreateDialog />);
     const resourceSeg = Array.from(container.querySelectorAll<HTMLButtonElement>(".clipboard-create-dest-seg-item"))

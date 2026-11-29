@@ -107,6 +107,11 @@ export default function ClipboardCreateDialog() {
   // 的监听闭包里读当前值，不随 setStorageMode 等重挂监听。
   const storageModeRef = useRef(storageMode);
   useEffect(() => { storageModeRef.current = storageMode; }, [storageMode]);
+  // 目标分组的镜像 ref：loadStashRecords 的分组过滤参数在闭包里读当前
+  // 值（防抖搜索/下拉重开等异步时机不读过期分组）；groupOverride 直传
+  // 优先，消化「setState 与重载同批」的竞态。
+  const resourceGroupNameRef = useRef(resourceGroupName);
+  useEffect(() => { resourceGroupNameRef.current = resourceGroupName; }, [resourceGroupName]);
   // ── 查找替换（Ctrl+F）──
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -178,23 +183,29 @@ export default function ClipboardCreateDialog() {
     };
   }, [addStashPaths]);
 
-  // 「已有内容」列表：资源模式=全库可编辑文本资源（跨全部分组，搜索由
-  // 后端执行——正文/路径/备注/文件内容子串匹配），剪切板模式=普通剪贴
-  // 板记录。可编辑判定收口 domain/records.stashRecordEditable（文件承载
-  // 文本启动归一为 type='file'，按 type 过滤会把它们全部滤掉——回归
-  // 锚点见该函数注释）。分组选择器只负责保存目标，不再联动过滤列表。
+  // 「已有内容」列表：资源模式=可编辑文本资源，按目标分组过滤（选中的
+  // 分组含子级；未分组=不传 resourceGroup=全库——分组选择器与列表联动，
+  // 用户在分组里找要改的资源），搜索由后端执行——正文/路径/备注/文件
+  // 内容子串匹配。剪切板模式=普通剪贴板记录。可编辑判定收口 domain/
+  // records.stashRecordEditable（文件承载文本启动归一为 type='file'，按
+  // type 过滤会把它们全部滤掉——回归锚点见该函数注释）。
+  // groupOverride：显式分组优先于镜像 ref，消化「setState 与重载同批」
+  // 的竞态（上下文唤起/选中分组当帧 ref 尚未同步）。
   const loadStashRecords = useCallback(async (
     mode: ClipboardStorageMode,
     showLoading = false,
     search = "",
+    groupOverride?: string,
   ) => {
     if (showLoading) setLoadingRecords(true);
     try {
       const isResource = mode === "resource";
+      const activeGroup = groupOverride !== undefined ? groupOverride : resourceGroupNameRef.current;
       const records = await invoke<StashRecord[]>("list_clipboard_records", {
         limit: 500,
         offset: 0,
         category: isResource ? "resources" : "all",
+        ...(isResource && activeGroup ? { resourceGroup: activeGroup } : {}),
         ...(isResource && search.trim() ? { search: search.trim() } : {}),
       });
       setStashRecords(records.filter((record) =>
@@ -373,9 +384,11 @@ export default function ClipboardCreateDialog() {
         resetDraft();
         setEditingId(null);
         setStorageMode(mode);
-        // 上下文唤起只预设保存目标分组（列表恒为全库，见 loadStashRecords）。
-        setResourceGroupName(mode === "resource" ? e.payload.group_name || "" : "");
-        loadStashRecords(mode);
+        // 上下文唤起预设保存目标分组，「已有内容」列表同批按该分组过滤
+        // （groupOverride 直传，当帧镜像 ref 尚未同步）。
+        const targetGroup = mode === "resource" ? e.payload.group_name || "" : "";
+        setResourceGroupName(targetGroup);
+        loadStashRecords(mode, false, "", targetGroup);
         // 新一次打开：分组树播种为默认全折叠，展开状态不跨唤起残留。
         void loadResourceGroups(true);
       } else {
@@ -565,11 +578,13 @@ export default function ClipboardCreateDialog() {
     }
   }, [loadingRecordId, resetDraft, t]);
 
-  // 选择目标分组：只改保存目标（「已有内容」列表恒为全库，无需联动）。
+  // 选择目标分组：保存目标与「已有内容」列表联动——列表按新分组重拉
+  // （path 直传消化 setState 异步，见 loadStashRecords groupOverride）。
   const handleGroupSelect = useCallback((path: string) => {
     setResourceGroupName(path);
     setGroupMenuOpen(false);
-  }, []);
+    void loadStashRecords(storageModeRef.current, false, recordSearchRef.current, path);
+  }, [loadStashRecords]);
 
   const handleExitEdit = useCallback(() => {
     setEditingId(null);

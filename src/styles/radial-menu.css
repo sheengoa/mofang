@@ -374,7 +374,10 @@ html {
 }
 
 /* 下拉内分组搜索行：sticky 钉在滚动面板顶部（面板整体滚动，同新建窗口
-   stash-search 手法）；命中高亮走全局 mark.search-highlight 亮暗双主题。 */
+   stash-search 手法）；命中高亮走全局 mark.search-highlight 亮暗双主题。
+   背景不透明（面板底色打底 + 半透明色调 image 覆盖，color-mix 会平均
+   alpha 混出半透明，实测踩坑）——半透明 --input-bg 会让滚动到其下的行
+   透出来与占位文字重叠。 */
 .radial-menu-group-dropdown-search {
   position: sticky;
   top: -6px;
@@ -384,7 +387,8 @@ html {
   padding: 5px 8px;
   border: 1px solid var(--card-border);
   border-radius: 6px;
-  background: var(--input-bg);
+  background-color: var(--bg-card);
+  background-image: linear-gradient(var(--input-bg), var(--input-bg));
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-xs);
@@ -393,7 +397,7 @@ html {
 
 .radial-menu-group-dropdown-search:focus {
   border-color: var(--accent-border-soft);
-  background: var(--input-focus-bg);
+  background-image: linear-gradient(var(--input-focus-bg), var(--input-focus-bg));
 }
 
 /* 搜索无命中的菜单内空态行。 */
