@@ -48,15 +48,6 @@ fn set_user_pinned(pinned: bool) {
 /// `--window-shadow-margin`（src/styles/base.css）保持一致，改动时必须同步。
 pub(crate) const WINDOW_SHADOW_MARGIN: f64 = 20.0;
 
-/// 全部 WebView 共用的浏览器参数。前四项是 wry 的默认关闭集（调用
-/// additional_browser_args 会整体替换默认值，必须原样带上）；末两项关闭
-/// WebView2 新版运行时默认启用的 fluent 滚动条（msOverlayScrollbarWinStyle
-/// /…Hover）——fluent 管线整体忽略 `::-webkit-scrollbar` 自定义（base.css
-/// 的细圆角无箭头滚动条规则全部失效，下拉/列表右侧出现原生直角箭头压住
-/// 圆角），关闭后回到经典渲染管线，webkit 规则恢复生效。主窗口的同一
-/// 参数在 tauri.conf.json windows[0].additionalBrowserArgs，两处必须同步。
-pub(crate) const WEBVIEW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOverlayScrollbarWinStyle,msOverlayScrollbarWinStyleHover";
-
 /// 主窗口前端心跳时间戳（Unix 毫秒）。看门狗据此判定 WebView 渲染层是否
 /// 存活，见 run() setup 里的看门狗注释。
 static LAST_HEARTBEAT_MS: AtomicI64 = AtomicI64::new(0);
@@ -465,7 +456,6 @@ pub fn run() {
                     WebviewUrl::App("index.html?radial=1".into()),
                 )
                 .title("")
-                .additional_browser_args(WEBVIEW_BROWSER_ARGS)
                 // Linux：窗口一次性按"面板 + 满额扩展条带"创建（缩放系数
                 // 与 show_radial_menu 的运行期期望一致），此后常规路径零
                 // resize——GTK 对 resizable(false) 窗口的运行期 resize 不
@@ -535,7 +525,6 @@ pub fn run() {
                     WebviewUrl::App("index.html?clipboard-create=1".into()),
                 )
                 .title("新建")
-                .additional_browser_args(WEBVIEW_BROWSER_ARGS)
                 .inner_size(
                     560.0 + 2.0 * WINDOW_SHADOW_MARGIN,
                     520.0 + 2.0 * WINDOW_SHADOW_MARGIN,

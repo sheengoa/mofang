@@ -24,8 +24,7 @@
         "visible": false,
         "center": true,
         "transparent": true,
-        "shadow": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOverlayScrollbarWinStyle,msOverlayScrollbarWinStyleHover"
+        "shadow": false
       }
     ],
     "security": {
