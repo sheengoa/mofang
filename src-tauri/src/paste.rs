@@ -1086,6 +1086,133 @@ fn parse_stash_segments(
     Ok(segments)
 }
 
+/// 资源 .md 引用格式链接前缀（render_resource_markdown 的写出形态）：
+/// 图片 `![截图 N](相对路径)`、视频 `[视频 N](相对路径)`、附件
+/// `[附件 N](相对路径)`。视频与附件在粘贴语义里同为文件列表段。
+const RESOURCE_MD_IMAGE_LINK_PREFIX: &str = "![截图 ";
+const RESOURCE_MD_VIDEO_LINK_PREFIX: &str = "[视频 ";
+const RESOURCE_MD_FILE_LINK_PREFIX: &str = "[附件 ";
+
+/// 从 markdown 链接语法 `](相对路径)` 中取到 `)` 前的目标原文。
+/// 找不到闭合 `)` 视为普通文本返回 None；归一在 join 基准目录时进行
+/// （`..` 必须相对基准目录上跳——对相对路径单独归一会在空 PathBuf 上
+/// pop 成空操作，`..` 语义被吞掉，实测踩坑）。
+fn take_resource_md_link_target(text: &str) -> Option<(std::path::PathBuf, usize)> {
+    let open = text.find("](")?;
+    let close = text[open + 2..].find(')')?;
+    let raw = &text[open + 2..open + 2 + close];
+    if raw.is_empty() {
+        return None;
+    }
+    Some((std::path::PathBuf::from(raw), open + 2 + close + 1))
+}
+
+/// 链接目标落位：基准目录（.md 所在目录）出发逐组件消化相对路径
+/// （`.` 消去、`..` 上跳——`../{prefix}.copy-creator/…` 落到库内附件目录）。
+fn resolve_resource_md_target(base_dir: &std::path::Path, target: &std::path::Path) -> std::path::PathBuf {
+    let mut normalized = base_dir.to_path_buf();
+    for component in target.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
+}
+
+/// 文件承载文本资源的正文出段：详情编辑/启动归一后 DB content 已是文件
+/// 路径，token 解析不适用——文件是唯一事实来源，直接读正文按引用格式
+/// 出段（与 render_resource_markdown 的写出形态互为逆操作）。视频与附件
+/// 紧邻时并入同一次文件列表粘贴（与 parse_stash_segments 的合并语义
+/// 一致）；胶囊在编辑中删除后其链接不复存在，对应附件自然不再粘贴。
+/// 未识别的链接语法（用户手打的相似文本）按普通文本保留。
+fn parse_resource_markdown_segments(
+    markdown: &str,
+    base_dir: &std::path::Path,
+) -> Vec<StashSegment> {
+    let mut segments = Vec::new();
+    let mut cursor = markdown;
+    // 紧邻视频/附件合并批次：Some 时下一链接若同为视频/附件且与上一链接
+    // 之间无任何文本，则并入批次；否则先落地批次再开新段。
+    let mut batch: Option<Vec<std::path::PathBuf>> = None;
+    let flush_batch = |segments: &mut Vec<StashSegment>, batch: &mut Option<Vec<std::path::PathBuf>>| {
+        if let Some(paths) = batch.take() {
+            segments.push(StashSegment::File(paths));
+        }
+    };
+
+    loop {
+        let image_at = cursor.find(RESOURCE_MD_IMAGE_LINK_PREFIX);
+        let video_at = cursor.find(RESOURCE_MD_VIDEO_LINK_PREFIX);
+        let file_at = cursor.find(RESOURCE_MD_FILE_LINK_PREFIX);
+        let Some(next_at) = [image_at, video_at, file_at]
+            .into_iter()
+            .flatten()
+            .min()
+        else {
+            break;
+        };
+        let (is_image, is_video) = if Some(next_at) == image_at {
+            (true, false)
+        } else {
+            (false, Some(next_at) == video_at)
+        };
+        let prefix_len = if is_image {
+            RESOURCE_MD_IMAGE_LINK_PREFIX.len()
+        } else if is_video {
+            RESOURCE_MD_VIDEO_LINK_PREFIX.len()
+        } else {
+            RESOURCE_MD_FILE_LINK_PREFIX.len()
+        };
+        let after_prefix = &cursor[next_at + prefix_len..];
+        // 前缀后必须紧跟数字序号与 `](目标)`（如 `1](../…)`）；用户手打的
+        // 相似文本（无序号/无闭合括号）不构成链接——保守终止扫描，剩余
+        // 正文按文本出段（render 只写合法链接，此分支理论不可达）。
+        let Some(digit_at) = after_prefix.find(|character: char| character.is_ascii_digit()) else {
+            break;
+        };
+        if after_prefix[..digit_at].chars().any(|character| !character.is_ascii_whitespace()) {
+            break;
+        }
+        let Some((target, consumed)) = take_resource_md_link_target(&after_prefix[digit_at..]) else {
+            break;
+        };
+        let between = &cursor[..next_at];
+        let link_total_len = next_at + prefix_len + digit_at + consumed;
+        if is_image {
+            flush_batch(&mut segments, &mut batch);
+            if !between.is_empty() {
+                segments.push(StashSegment::Text(between.to_string()));
+            }
+            segments.push(StashSegment::Image(
+                resolve_resource_md_target(base_dir, &target).to_string_lossy().to_string(),
+            ));
+        } else {
+            let adjacent = between.is_empty() && batch.is_some();
+            if !adjacent {
+                flush_batch(&mut segments, &mut batch);
+                if !between.is_empty() {
+                    segments.push(StashSegment::Text(between.to_string()));
+                }
+                batch = Some(Vec::new());
+            }
+            if let Some(paths) = batch.as_mut() {
+                paths.push(resolve_resource_md_target(base_dir, &target));
+            }
+        }
+        cursor = &cursor[link_total_len..];
+    }
+    flush_batch(&mut segments, &mut batch);
+    let tail = cursor;
+    if !tail.is_empty() {
+        segments.push(StashSegment::Text(tail.to_string()));
+    }
+    segments
+}
+
 /// 解码任意常见格式（PNG/JPEG/WebP/GIF/BMP）的图片字节为 RGBA 像素。
 fn decode_image_bytes(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("解析图片失败: {e}"))?;
@@ -1377,19 +1504,48 @@ pub fn paste_image_file(app: AppHandle, path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn paste_stash_record(app: AppHandle, id: String, terminal: bool) -> Result<(), String> {
-    let (content, attachments) = {
+    let (content, attachments, storage_mode, resource_path, record_type) = {
         let state = app.state::<crate::db::DbState>();
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
         conn.query_row(
-            "SELECT content, attachments FROM clipboard_records WHERE id = ?1",
+            "SELECT content, attachments, COALESCE(storage_mode, ''), COALESCE(resource_path, ''),
+                    COALESCE(type, 'text') FROM clipboard_records WHERE id = ?1",
             rusqlite::params![id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
         )
         .map_err(|e| e.to_string())?
     };
-    let attachments = serde_json::from_str::<Vec<String>>(&attachments).map_err(|e| e.to_string())?;
-    let (images, videos, files) = split_stash_attachments(&content, &attachments);
-    let segments = parse_stash_segments(&content, &images, &videos, &files)?;
+    // 文件承载文本记录（详情编辑/启动归一后 content=文件路径）：token
+    // 解析不适用——文件是唯一事实来源，读正文按引用格式出段，粘贴永远
+    // 拿到最新内容；附件清单不参与，胶囊在编辑中删除后不再粘贴。
+    // 剪切板模式与旧资源记录（content 仍为 token 形态）走原 token 解析。
+    let segments = if record_type == "file"
+        && storage_mode == "resource"
+        && !resource_path.is_empty()
+        && crate::media_kind::is_text_extension(std::path::Path::new(&resource_path))
+        && std::path::Path::new(&resource_path).is_file()
+    {
+        let markdown = std::fs::read_to_string(&resource_path)
+            .map_err(|e| format!("读取资源文件失败: {e}"))?;
+        let base_dir = std::path::Path::new(&resource_path)
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        parse_resource_markdown_segments(&markdown, &base_dir)
+    } else {
+        let attachments =
+            serde_json::from_str::<Vec<String>>(&attachments).map_err(|e| e.to_string())?;
+        let (images, videos, files) = split_stash_attachments(&content, &attachments);
+        parse_stash_segments(&content, &images, &videos, &files)?
+    };
 
     if PASTING.swap(true, Ordering::SeqCst) {
         return Err("已有粘贴任务正在进行".to_string());
@@ -1897,10 +2053,114 @@ pub(crate) fn execute_scheduled_paste(
 #[cfg(test)]
 mod tests {
     use super::{
-        expand_phrase_placeholders_with, parse_stash_segments, parse_scheduled_payload,
-        ScheduledPastePlan, StashSegment, STASH_IMAGE_PLACEHOLDER,
+        expand_phrase_placeholders_with, parse_resource_markdown_segments, parse_stash_segments,
+        parse_scheduled_payload, ScheduledPastePlan, StashSegment, STASH_IMAGE_PLACEHOLDER,
     };
     use chrono::TimeZone;
+
+    /// 引用格式解析的基准目录（.md 所在目录）：链接写 `../…` 落到附件目录。
+    fn md_dir() -> std::path::PathBuf {
+        std::path::PathBuf::from("C:/lib/镜头产出/1128")
+    }
+
+    fn md_path(relative: &str) -> std::path::PathBuf {
+        // 与解析器同词法归一：从基准目录出发逐组件消化（.. 上跳、. 消去），
+        // 期待值与实际输出同构（Windows 下分隔符同为 PathBuf join 产物）。
+        let mut normalized = md_dir();
+        for component in std::path::Path::new(relative).components() {
+            match component {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    normalized.pop();
+                }
+                other => normalized.push(other.as_os_str()),
+            }
+        }
+        normalized
+    }
+
+    #[test]
+    fn parses_resource_markdown_links_in_document_order() {
+        let markdown = "开头文字\n![截图 1](../.copy-creator/attachments/x/image-1.png)\n中间说明[附件 1](../.copy-creator/attachments/x/doc.pdf)结尾";
+        let segments = parse_resource_markdown_segments(markdown, &md_dir());
+        assert_eq!(
+            segments,
+            vec![
+                StashSegment::Text("开头文字\n".to_string()),
+                StashSegment::Image(md_path("../.copy-creator/attachments/x/image-1.png").to_string_lossy().to_string()),
+                StashSegment::Text("\n中间说明".to_string()),
+                StashSegment::File(vec![md_path("../.copy-creator/attachments/x/doc.pdf")]),
+                StashSegment::Text("结尾".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_resource_markdown_parent_dir_resolution() {
+        // `..` 词法归一：../ 从 .md 目录上跳一层，不残留 ParentDir 组件。
+        // 期望值独立构造（join 出本机分隔符），不借解析器同款归一逻辑。
+        let markdown = "![截图 1](../.copy-creator/attachments/x/image-1.png)";
+        let segments = parse_resource_markdown_segments(markdown, &md_dir());
+        let expected = std::path::PathBuf::from("C:/lib/镜头产出")
+            .join(".copy-creator")
+            .join("attachments")
+            .join("x")
+            .join("image-1.png");
+        assert_eq!(
+            segments,
+            vec![StashSegment::Image(expected.to_string_lossy().to_string())]
+        );
+    }
+
+    #[test]
+    fn merges_adjacent_video_and_file_links_into_one_file_batch() {
+        // 紧邻的视频/附件并入同一次文件列表粘贴；隔着文字的各自成段。
+        let markdown = "前文\n[视频 1](../a/clip.mp4)[附件 1](../a/doc.pdf)\n分隔文字\n[附件 2](../a/另一份.pdf)";
+        let segments = parse_resource_markdown_segments(markdown, &md_dir());
+        assert_eq!(
+            segments,
+            vec![
+                StashSegment::Text("前文\n".to_string()),
+                StashSegment::File(vec![
+                    md_path("../a/clip.mp4"),
+                    md_path("../a/doc.pdf"),
+                ]),
+                StashSegment::Text("\n分隔文字\n".to_string()),
+                StashSegment::File(vec![md_path("../a/另一份.pdf")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn image_link_between_file_links_splits_batches() {
+        let markdown = "[附件 1](../a/a.pdf)![截图 1](../a/pic.png)[附件 2](../a/b.pdf)";
+        let segments = parse_resource_markdown_segments(markdown, &md_dir());
+        assert_eq!(
+            segments,
+            vec![
+                StashSegment::File(vec![md_path("../a/a.pdf")]),
+                StashSegment::Image(md_path("../a/pic.png").to_string_lossy().to_string()),
+                StashSegment::File(vec![md_path("../a/b.pdf")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn hand_typed_similar_text_stays_plain() {
+        // 无序号/无闭合括号的相似文本不是链接：整体按文本出段。
+        let markdown = "看看这个![截图 没有序号] 和 [附件 没有括号 的正文";
+        let segments = parse_resource_markdown_segments(markdown, &md_dir());
+        assert_eq!(
+            segments,
+            vec![StashSegment::Text(markdown.to_string())]
+        );
+    }
+
+    #[test]
+    fn plain_markdown_without_links_is_single_text_segment() {
+        let segments = parse_resource_markdown_segments("纯文本正文\n", &md_dir());
+        assert_eq!(segments, vec![StashSegment::Text("纯文本正文\n".to_string())]);
+    }
 
     fn fixed_now() -> chrono::DateTime<chrono::Local> {
         chrono::Local
