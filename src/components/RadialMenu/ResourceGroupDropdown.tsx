@@ -81,12 +81,18 @@ export default function ResourceGroupDropdown({
               className="resource-group-menu-entry"
               style={{ paddingLeft: `${8 + depth * 14}px` }}
             >
-              <GroupTwistButton
-                hasChildren={hasChildren}
-                collapsed={collapsed}
-                tabIndex={hasChildren ? 0 : -1}
-                onToggle={() => onToggleCollapsed(folder.path)}
-              />
+              {/* 根行（全部文件，index 0）不渲染折叠占位——它是唯一的
+                  depth-0 虚根，没有同层兄弟需要对齐，占位按钮只贡献 20px
+                  死左边距（实测内容起点被推到 39px/面板 220px）。同层
+                  对齐场景在子行之间（叶子行靠占位与有子级行对齐），保留。 */}
+              {index > 0 && (
+                <GroupTwistButton
+                  hasChildren={hasChildren}
+                  collapsed={collapsed}
+                  tabIndex={hasChildren ? 0 : -1}
+                  onToggle={() => onToggleCollapsed(folder.path)}
+                />
+              )}
               <button
                 type="button"
                 className={`radial-menu-resource-group-menu-item${activePath === folder.path ? " selected" : ""}`}
