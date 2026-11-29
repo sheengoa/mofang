@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useSettingsStore, type ContentSortMode } from "../../stores/settingsStore";
 import type { ThemePreference } from "../../utils/theme";
+import { openCrashLogDir } from "../../domain/errorReport";
 import { InfoTip, Segmented, Toggle } from "../ui";
 
 interface GeneralSectionProps {
@@ -26,6 +27,8 @@ export function GeneralSection({
   const setThemeMode = useSettingsStore((s) => s.setThemeMode);
   const autoHideOnBlur = useSettingsStore((s) => s.autoHideOnBlur);
   const setAutoHideOnBlur = useSettingsStore((s) => s.setAutoHideOnBlur);
+  const errorReportingEnabled = useSettingsStore((s) => s.errorReportingEnabled);
+  const setErrorReportingEnabled = useSettingsStore((s) => s.setErrorReportingEnabled);
 
   const handleChangeLang = (lang: string) => {
     setLocalLang(lang);
@@ -99,6 +102,23 @@ export function GeneralSection({
             onChange={setLocalContentSort}
             ariaLabel={t("settings.contentListSort")}
           />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-label">
+            {t("settings.errorReporting")}
+            <InfoTip text={t("settings.errorReportingHint")} />
+          </div>
+          <Toggle
+            checked={errorReportingEnabled}
+            onChange={(next) => void setErrorReportingEnabled(next)}
+            ariaLabel={t("settings.errorReporting")}
+          />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-label">{t("settings.crashLogDir")}</div>
+          <button className="ui-btn" onClick={openCrashLogDir}>
+            {t("settings.openCrashLogDir")}
+          </button>
         </div>
       </div>
     </div>

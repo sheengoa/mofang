@@ -9,6 +9,7 @@ mod clipboard_wake;
 mod clock;
 mod db;
 mod dialog;
+mod error_report;
 #[cfg(target_os = "linux")]
 mod ipc;
 mod media_kind;
@@ -284,6 +285,10 @@ pub fn run() {
 
             let is_autostart = std::env::args().any(|a| a == "--hidden");
 
+            // panic hook 尽早安装：其后的任何初始化（DB 迁移、监听器、
+            // 粘贴环境诊断）崩溃都能留下本地记录（error_report.rs）。
+            error_report::install_panic_hook(app.handle());
+
             db::init_db(app.handle())?;
             db::migrate_trash_out_of_library(app.handle());
             db::sanitize_file_record_contents(app.handle());
@@ -357,6 +362,9 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
                 db::prune_old_records(&prune_handle).ok();
                 db::prune_finished_scheduled_pastes(&prune_handle).ok();
+                // 错误上报每小时巡检一轮：错过的上传窗口（前端上报时
+                // 网络不可用等）在此补传（error_report.rs）。
+                error_report::spawn_upload_pass(prune_handle.clone());
             });
 
             // 定时粘贴调度线程：到点执行 / 提前提醒 / 错过标记（scheduler.rs）
@@ -365,6 +373,10 @@ pub fn run() {
             // 每周自动备份线程：整库静默打包到用户目录 + N 份轮换
             // （auto_backup.rs；执行复用 backup::export_backup_internal）
             auto_backup::spawn(app.handle());
+
+            // 错误上报启动扫描（opt-in）：延迟 10s 让开启动 IO 高峰，
+            // 把上次运行遗留的未上报崩溃记录补传一轮（error_report.rs）。
+            error_report::spawn_startup_scan(app.handle());
 
             // ── 主窗口渲染层自愈看门狗 ──
             // 透明窗口的 WebView2 合成表面一旦死亡（GPU 设备丢失、整页重载
@@ -848,6 +860,9 @@ pub fn run() {
             autostart::set_autostart,
             autostart::is_autostart_enabled,
             autostart::validate_autostart,
+            error_report::report_frontend_error,
+            error_report::open_crash_log_dir,
+            error_report::upload_pending_error_reports,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./styles/index.css";
 import "./i18n";
+import { reportRenderCrash } from "./domain/errorReport";
 
 const params = window.location.search;
 const isRadialWindow = params.includes("radial=1");
@@ -38,7 +39,8 @@ history.scrollRestoration = "manual";
 // 根级崩溃兜底：渲染层任何未捕获异常会清空 #root，而透明窗口的空白 =
 // 整个应用隐形（2026-11-01「窗口凭空消失」事故的同类根因）。这里兜住
 // 渲染异常，保证窗口至少有一块不透明面板与自救入口。文案不经 i18n——
-// 崩溃源可能就是 i18n 本身。
+// 崩溃源可能就是 i18n 本身；reportRenderCrash 同理不依赖 i18n（纯
+// invoke 封装），崩溃源若是 invoke 层其内部 catch 兜住不扩散。
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { error: Error | null }
@@ -51,6 +53,8 @@ class RootErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error) {
     console.error("[root] render crash:", error);
+    // 本地落崩溃记录（opt-in 下匿名上传）：见 domain/errorReport.ts。
+    reportRenderCrash(error, "react-render");
   }
 
   render() {

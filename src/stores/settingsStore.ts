@@ -153,6 +153,9 @@ interface SettingsState {
   resourceCardSize: number;
   /** 主窗口失焦自动隐藏（启动器式行为，默认关）。 */
   autoHideOnBlur: boolean;
+  /** 匿名错误上报（opt-in，默认关）：开启后崩溃摘要才会上传；
+   *  本地崩溃记录始终保留，与开关无关（error_report.rs）。 */
+  errorReportingEnabled: boolean;
   /** 自动下载更新：开启时 App 启动静默检查并下载安装，就绪后 toast 提示重启。 */
   autoUpdateEnabled: boolean;
   /** 每周自动备份：后台线程整库打包到用户目录并轮换保留 N 份。 */
@@ -196,6 +199,7 @@ interface SettingsState {
   setContentSort: (mode: ContentSortMode) => Promise<void>;
   setResourceCardSize: (size: number) => Promise<void>;
   setAutoHideOnBlur: (enabled: boolean) => Promise<void>;
+  setErrorReportingEnabled: (enabled: boolean) => Promise<void>;
   setAutoUpdateEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupDir: (dir: string) => Promise<void>;
@@ -262,6 +266,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   contentSort: "recent",
   resourceCardSize: RESOURCE_CARD_SIZE_DEFAULT,
   autoHideOnBlur: false,
+  errorReportingEnabled: false,
   autoUpdateEnabled: false,
   autoBackupEnabled: false,
   autoBackupDir: "",
@@ -331,6 +336,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         contentSort: parseContentSort(settings.content_sort),
         resourceCardSize: parseResourceCardSize(settings.resource_card_size),
         autoHideOnBlur: settings.auto_hide_on_blur === "1",
+        errorReportingEnabled: settings.error_reporting_enabled === "1",
         autoUpdateEnabled: settings.auto_update_enabled === "1",
         autoBackupEnabled: settings.auto_backup_enabled === "1",
         autoBackupDir: settings.auto_backup_dir || "",
@@ -464,6 +470,21 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       await invoke("set_setting", { key: "auto_hide_on_blur", value: enabled ? "1" : "0" });
     } catch (e) {
       console.error("Failed to save auto-hide setting:", e);
+    }
+  },
+
+  // 匿名错误上报（opt-in）：即时持久化；开启成功后主动触发一轮上传
+  // 清掉本地积压（upload_pending_error_reports 内部会重读开关判定，
+  // 关闭方向无需任何动作——本地记录照常保留）。
+  setErrorReportingEnabled: async (enabled) => {
+    set({ errorReportingEnabled: enabled });
+    try {
+      await invoke("set_setting", { key: "error_reporting_enabled", value: enabled ? "1" : "0" });
+      if (enabled) {
+        void invoke("upload_pending_error_reports").catch(() => {});
+      }
+    } catch (e) {
+      console.error("Failed to save error reporting setting:", e);
     }
   },
 

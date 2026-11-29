@@ -108,6 +108,27 @@ describe("settingsStore 主题与隐私设置 wiring", () => {
     expect(useSettingsStore.getState().autoUpdateEnabled).toBe(false);
   });
 
+  it("setErrorReportingEnabled 开启时落库并触发一轮积压上传，关闭不动上传", async () => {
+    await useSettingsStore.getState().setErrorReportingEnabled(true);
+
+    expect(useSettingsStore.getState().errorReportingEnabled).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "error_reporting_enabled",
+      value: "1",
+    });
+    expect(invokeMock).toHaveBeenCalledWith("upload_pending_error_reports");
+
+    invokeMock.mockClear();
+    await useSettingsStore.getState().setErrorReportingEnabled(false);
+
+    expect(useSettingsStore.getState().errorReportingEnabled).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "error_reporting_enabled",
+      value: "0",
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("upload_pending_error_reports");
+  });
+
   it("setAutoBackupEnabled/setAutoBackupDir 以原值即时持久化", async () => {
     await useSettingsStore.getState().setAutoBackupEnabled(true);
     expect(invokeMock).toHaveBeenCalledWith("set_setting", {

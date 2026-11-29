@@ -16,6 +16,7 @@ import {
 } from "./mock/db";
 import { handleCanvasAiCommands } from "./mock/commandsCanvasAi";
 import { handleClipboardCommands } from "./mock/commandsClipboard";
+import { handleErrorReportCommands } from "./mock/commandsErrorReport";
 import { handleProjectCommands } from "./mock/commandsProject";
 import { handleScheduledCommands } from "./mock/commandsScheduled";
 
@@ -59,7 +60,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
   // 三个域模块依次认领（命令名互不重叠，先后无语义）；全部未认领走
   // 兜底——strict 开关直接 reject 暴露覆盖缺口，宽容模式下 plugin: 静默、
   // list_/get_ 前缀回空数组、其余提示后回 null。
-  for (const handler of [handleProjectCommands, handleClipboardCommands, handleCanvasAiCommands, handleScheduledCommands]) {
+  for (const handler of [handleProjectCommands, handleClipboardCommands, handleCanvasAiCommands, handleScheduledCommands, handleErrorReportCommands]) {
     const result = handler(cmd, args);
     if (result !== MOCK_NOT_HANDLED) return result;
   }
