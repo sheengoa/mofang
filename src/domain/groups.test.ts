@@ -1,6 +1,8 @@
-// domain/groups 单元测试：分组树共享操作（展平、折叠展平）。
+// domain/groups 单元测试：分组树共享操作（展平、折叠展平、搜索过滤、折叠播种）。
 import { describe, expect, it } from "vitest";
 import {
+  collectResourceFolderParentPaths,
+  filterResourceFoldersByQuery,
   flattenResourceFolders,
   flattenResourceFoldersVisible,
 } from "./groups";
@@ -51,5 +53,58 @@ describe("flattenResourceFoldersVisible", () => {
     expect(flattenResourceFoldersVisible(tree, new Set(["不存在的分组"]))).toEqual(
       flattenResourceFolders(tree),
     );
+  });
+});
+
+describe("filterResourceFoldersByQuery", () => {
+  it("命中子分组时祖先链保留以维持树形，未命中分支整体剔除", () => {
+    const filtered = filterResourceFoldersByQuery(tree, "大容量");
+    expect(filtered.map(({ path }) => path)).toEqual(["产出发头"]);
+    expect(filtered[0].children.map(({ path }) => path)).toEqual(["产出发头/0910"]);
+    expect(filtered[0].children[0].children.map(({ path }) => path)).toEqual([
+      "产出发头/0910/大容量",
+    ]);
+    // 命中项自身无子级（不再下探），但仍在树上。
+    expect(filtered[0].children[0].children[0].children).toEqual([]);
+  });
+
+  it("名字命中时自身的 children 同样参与过滤而非整树保留", () => {
+    const filtered = filterResourceFoldersByQuery(tree, "0910");
+    expect(filtered.map(({ path }) => path)).toEqual(["产出发头"]);
+    // 0910 命中，其子级（大容量/2条）名字不命中 → 子级被清空，避免误展开无关层级。
+    expect(filtered[0].children[0].children).toEqual([]);
+    expect(filtered[0].children.map(({ path }) => path)).toEqual(["产出发头/0910"]);
+  });
+
+  it("大小写不敏感匹配", () => {
+    const latin = [folder("Scripts", [folder("Scripts/AI Cut", [], 2)])];
+    expect(filterResourceFoldersByQuery(latin, "ai cut").map(({ path }) => path)).toEqual([
+      "Scripts",
+    ]);
+    expect(filterResourceFoldersByQuery(latin, "AI CUT")[0].children[0].path).toBe(
+      "Scripts/AI Cut",
+    );
+  });
+
+  it("空白关键词等价于不过滤", () => {
+    expect(filterResourceFoldersByQuery(tree, "  ")).toEqual(tree);
+  });
+
+  it("无命中返回空数组", () => {
+    expect(filterResourceFoldersByQuery(tree, "不存在")).toEqual([]);
+  });
+});
+
+describe("collectResourceFolderParentPaths", () => {
+  it("收集所有有子级的分组路径（含中间层级），叶子与无子级分组不出现", () => {
+    expect(collectResourceFolderParentPaths(tree)).toEqual([
+      "产出发头",
+      "产出发头/0910",
+    ]);
+  });
+
+  it("无子级的树返回空数组", () => {
+    expect(collectResourceFolderParentPaths([folder("人物抠图", [], 5)])).toEqual([]);
+    expect(collectResourceFolderParentPaths([])).toEqual([]);
   });
 });

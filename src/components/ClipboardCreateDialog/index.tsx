@@ -19,7 +19,13 @@ import { resolveStashEditSource } from "../../domain/preview";
 import { WindowResizeHandles } from "../WindowResizeHandles";
 import { usePersistWindowSize } from "../../hooks/usePersistWindowSize";
 import type { ClipboardStorageMode, ResourceFolder } from "../../types";
-import { flattenResourceFoldersVisible } from "../../domain/groups";
+import {
+  collectResourceFolderParentPaths,
+  filterResourceFoldersByQuery,
+  flattenResourceFolders,
+  flattenResourceFoldersVisible,
+} from "../../domain/groups";
+import { HighlightText } from "../HighlightText";
 import { parseResourceSaveError } from "../../utils/resourceSaveError";
 import {
   getResourceTitle,
@@ -76,8 +82,15 @@ export default function ClipboardCreateDialog() {
   const [resourceName, setResourceName] = useState("");
   const [resourceGroups, setResourceGroups] = useState<ResourceFolder[]>([]);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
-  // 分组下拉的子分组折叠状态：对话框存活期内记忆。
+  // 分组下拉的子分组折叠状态：对话框存活期内记忆。默认全折叠（只显示
+  // 顶层），上下文唤起时播种，用户按需自行展开。
   const [collapsedGroupPaths, setCollapsedGroupPaths] = useState<string[]>([]);
+  // 分组搜索（本地过滤，不走后端）与新建分组内联表单态。
+  const [groupSearch, setGroupSearch] = useState("");
+  const [groupCreateForm, setGroupCreateForm] = useState<{ parentPath: string | null } | null>(null);
+  const [groupCreateName, setGroupCreateName] = useState("");
+  const [groupCreateError, setGroupCreateError] = useState<string | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const [loadingRecords, setLoadingRecords] = useState(true);
   const [loadingRecordId, setLoadingRecordId] = useState<string | null>(null);
   // 「已有内容」搜索（资源模式）：输入即时回显，防抖后按关键字重拉列表。
@@ -208,10 +221,15 @@ export default function ClipboardCreateDialog() {
   }, [loadStashRecords]);
 
   // 目标分组列表（后端首个节点为未分组），失败时保底仅剩「未分组」可选。
-  const loadResourceGroups = useCallback(async () => {
+  // resetExpansion：播种为默认全折叠（只显示顶层）。上下文唤起=新一次
+  // 打开走默认口径；菜单展开时的增量刷新与裸唤起保留用户展开记忆。
+  const loadResourceGroups = useCallback(async (resetExpansion = false) => {
     try {
       const groups = await invoke<ResourceFolder[]>("list_resource_groups");
       setResourceGroups(groups);
+      if (resetExpansion) {
+        setCollapsedGroupPaths(collectResourceFolderParentPaths(groups));
+      }
     } catch (e) {
       console.error("Failed to load resource groups:", e);
     }
@@ -219,8 +237,21 @@ export default function ClipboardCreateDialog() {
 
   // 拍平分组树为缩进行（支持子分组折叠，对话框存活期内记忆）；未分组
   // （path 为空）由后端固定放在首位，加载失败时至少保留该项可选。
+  // 搜索态：过滤树（命中项连同祖先链保留）强制全展开渲染——祖先链展开
+  // 是派生结果，不写入折叠集合，清词即恢复用户的折叠记忆。
   const collapsedGroupSet = useMemo(() => new Set(collapsedGroupPaths), [collapsedGroupPaths]);
+  const trimmedGroupSearch = groupSearch.trim();
+  const groupSearching = trimmedGroupSearch.length > 0;
   const groupRows = useMemo(() => {
+    if (groupSearching) {
+      return flattenResourceFolders(filterResourceFoldersByQuery(resourceGroups, trimmedGroupSearch)).map(
+        ({ folder, depth }) => ({
+          folder,
+          label: folder.name === "" ? t("resources.ungrouped") : folder.name,
+          depth,
+        }),
+      );
+    }
     const rows = flattenResourceFoldersVisible(resourceGroups, collapsedGroupSet).map(
       ({ folder, depth }) => ({
         folder,
@@ -232,7 +263,7 @@ export default function ClipboardCreateDialog() {
       rows.push({ folder: { name: "", path: "", count: 0, children: [] }, label: t("resources.ungrouped"), depth: 0 });
     }
     return rows;
-  }, [collapsedGroupSet, resourceGroups, t]);
+  }, [collapsedGroupSet, groupSearching, resourceGroups, t, trimmedGroupSearch]);
 
   const toggleGroupCollapsed = useCallback((path: string) => {
     setCollapsedGroupPaths((current) => (
@@ -241,6 +272,53 @@ export default function ClipboardCreateDialog() {
         : [...current, path]
     ));
   }, []);
+
+  // 就地新建分组：parentPath=null 建顶层（footer 入口），否则为该行下的
+  // 子分组（行尾 + 入口）。表单开启期间菜单保持展开，创建成功后新组
+  // 直接成为保存目标。
+  const openGroupCreateForm = useCallback((parentPath: string | null) => {
+    setGroupCreateForm({ parentPath });
+    setGroupCreateName("");
+    setGroupCreateError(null);
+  }, []);
+
+  const closeGroupCreateForm = useCallback(() => {
+    setGroupCreateForm(null);
+    setGroupCreateName("");
+    setGroupCreateError(null);
+  }, []);
+
+  const submitGroupCreate = useCallback(async () => {
+    if (!groupCreateForm || creatingGroup) return;
+    const name = groupCreateName.trim();
+    if (!name) return;
+    setCreatingGroup(true);
+    setGroupCreateError(null);
+    const parentPath = groupCreateForm.parentPath;
+    const fullPath = parentPath ? `${parentPath}/${name}` : name;
+    try {
+      await invoke("create_resource_group", { name: fullPath });
+      // 重拉树（保留折叠记忆）→ 新组选中为保存目标 → 展开其祖先链，
+      // 让用户在树里看得见新组落在哪。
+      const groups = await invoke<ResourceFolder[]>("list_resource_groups");
+      setResourceGroups(groups);
+      setResourceGroupName(fullPath);
+      const ancestors: string[] = [];
+      let cursor = parentPath;
+      while (cursor) {
+        ancestors.push(cursor);
+        cursor = cursor.includes("/") ? cursor.slice(0, cursor.lastIndexOf("/")) : "";
+      }
+      setCollapsedGroupPaths((paths) => paths.filter((path) => !ancestors.includes(path)));
+      closeGroupCreateForm();
+    } catch (e) {
+      // 后端错误（重名/非法名/层级超限）原样内联呈现，表单不关——
+      // 用户改个名就能重试。
+      setGroupCreateError(typeof e === "string" && e.trim() ? e : e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreatingGroup(false);
+    }
+  }, [groupCreateForm, groupCreateName, creatingGroup, closeGroupCreateForm]);
 
   // 初始化：主题 + 语言 + 事件监听
   useEffect(() => {
@@ -298,22 +376,31 @@ export default function ClipboardCreateDialog() {
         // 上下文唤起只预设保存目标分组（列表恒为全库，见 loadStashRecords）。
         setResourceGroupName(mode === "resource" ? e.payload.group_name || "" : "");
         loadStashRecords(mode);
+        // 新一次打开：分组树播种为默认全折叠，展开状态不跨唤起残留。
+        void loadResourceGroups(true);
       } else {
         // 保留草稿：「已有内容」列表按当前保存位置刷新（镜像 ref 读当前态）。
         loadStashRecords(storageModeRef.current);
+        void loadResourceGroups(false);
       }
-      void loadResourceGroups();
       setTimeout(() => editorRef.current?.focus(), 50);
     }).then((fn) => { unlistenShow = fn; });
 
+    // 分组树在别的窗口被增删时同步刷新（后端 create/update/delete 均广播
+    // 此事件）；重拉不重置折叠记忆。
+    let unlistenGroupsChanged: UnlistenFn | undefined;
+    listen("resource-groups-changed", () => { void loadResourceGroups(false); })
+      .then((fn) => { unlistenGroupsChanged = fn; });
+
     loadStashRecords("database", true);
-    void loadResourceGroups();
+    void loadResourceGroups(true);
 
     return () => {
       offSystemTheme();
       if (unlistenTheme) unlistenTheme();
       if (unlistenLang) unlistenLang();
       if (unlistenShow) unlistenShow();
+      if (unlistenGroupsChanged) unlistenGroupsChanged();
     };
   }, [cancelResizeSave, loadResourceGroups, loadStashRecords, resetDraft]);
 
@@ -506,6 +593,34 @@ export default function ClipboardCreateDialog() {
     loadStashRecords(mode);
   }, [loadStashRecords, storageMode]);
 
+  // 分组菜单收起即清空搜索与建组表单：与主窗口/径向菜单「换视图不留
+  // 残留」同口径，重开菜单总是干净的默认态。
+  useEffect(() => {
+    if (groupMenuOpen) return;
+    setGroupSearch("");
+    setGroupCreateForm(null);
+    setGroupCreateName("");
+    setGroupCreateError(null);
+  }, [groupMenuOpen]);
+
+  // 资源模式拖入/插入文件且正文无实文时，用首个文件（其次视频）名主干
+  // 预填资源名称：纯附件记录落库即有可检索的名字，而非「content」自动
+  // 名。只填空名称不覆盖用户输入；编辑态有回填名，不干预。
+  useEffect(() => {
+    if (storageMode !== "resource" || editingId !== null) return;
+    const sourcePath = files[0]?.sourcePath || videos[0]?.sourcePath;
+    if (!sourcePath) return;
+    const stripped = content
+      .replace(/\uFFFC/g, "")
+      .replace(/\u200B/g, "")
+      .replace(/\[(?:Image|Video|File) #\d+\]/g, "")
+      .trim();
+    if (stripped) return;
+    setResourceName((current) => (
+      current.trim() ? current : splitResourceFileName(getResourceFileName(sourcePath)).stem
+    ));
+  }, [content, editingId, files, videos, storageMode]);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     // Ctrl+F 开/关查找替换（编辑窗口即编辑态，始终可用）。
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
@@ -522,6 +637,11 @@ export default function ClipboardCreateDialog() {
         return;
       }
       if (groupMenuOpen) {
+        // 建组表单开着先只关表单（改个名重试的路径不被 Esc 连环关掉）。
+        if (groupCreateForm) {
+          closeGroupCreateForm();
+          return;
+        }
         setGroupMenuOpen(false);
         return;
       }
@@ -559,7 +679,7 @@ export default function ClipboardCreateDialog() {
     if (shortcut.shouldSave) {
       handleSave();
     }
-  }, [content, dropdownOpen, groupMenuOpen, hideWindow, handleSave]);
+  }, [content, dropdownOpen, groupMenuOpen, groupCreateForm, closeGroupCreateForm, hideWindow, handleSave]);
 
   // 匹配计数随内容/查询实时刷新。注意：这里绝不能调用 selectMatch——
   // 内容变化（用户正在编辑器里打字）时把选区强制设回匹配处，会不断
@@ -723,7 +843,9 @@ export default function ClipboardCreateDialog() {
                 }}
                 aria-expanded={groupMenuOpen}
                 aria-haspopup="listbox"
-                title={t("resources.targetGroup")}
+                title={resourceGroupName
+                  ? resourceGroupName.split("/").join(" / ")
+                  : t("resources.ungrouped")}
               >
                 <svg className="clipboard-create-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -736,36 +858,144 @@ export default function ClipboardCreateDialog() {
                 </svg>
               </button>
               {groupMenuOpen && (
-                <div className="clipboard-create-stash-menu clipboard-create-group-menu" role="listbox" aria-label={t("resources.targetGroup")}>
-                  {groupRows.map((row) => (
-                    <Fragment key={row.folder.path || "ungrouped"}>
-                      <div
-                        className="resource-group-menu-entry"
-                        style={row.depth > 0 ? { paddingLeft: row.depth * 14 } : undefined}
+                <div className="clipboard-create-stash-menu clipboard-create-group-menu">
+                  <input
+                    type="text"
+                    className="clipboard-create-stash-search"
+                    value={groupSearch}
+                    placeholder={t("resources.searchGroup")}
+                    aria-label={t("resources.searchGroup")}
+                    onChange={(event) => setGroupSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      // Ctrl+F 不开查找替换；Esc 两段式——有词先清词（输入
+                      // 法合成中不拦，留给输入法撤销候选），无词冒泡关菜单。
+                      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+                        event.stopPropagation();
+                        return;
+                      }
+                      if (event.key === "Escape" && groupSearch && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setGroupSearch("");
+                      }
+                    }}
+                  />
+                  <div className="clipboard-create-group-menu-rows" role="listbox" aria-label={t("resources.targetGroup")}>
+                    {groupRows.length === 0 ? (
+                      <div className="clipboard-create-stash-empty">{t("resources.noGroupMatch")}</div>
+                    ) : (
+                      groupRows.map((row) => (
+                        <Fragment key={row.folder.path || "ungrouped"}>
+                          <div
+                            className="resource-group-menu-entry"
+                            style={row.depth > 0 ? { paddingLeft: row.depth * 14 } : undefined}
+                          >
+                            <GroupTwistButton
+                              hasChildren={(row.folder.children ?? []).length > 0}
+                              collapsed={!groupSearching && collapsedGroupPaths.includes(row.folder.path)}
+                              onToggle={() => toggleGroupCollapsed(row.folder.path)}
+                            />
+                            <button
+                              type="button"
+                              className={`clipboard-create-stash-option${resourceGroupName === row.folder.path ? " selected" : ""}`}
+                              onClick={() => handleGroupSelect(row.folder.path)}
+                              role="option"
+                              aria-selected={resourceGroupName === row.folder.path}
+                              title={row.label}
+                            >
+                              <span className="clipboard-create-stash-option-content">
+                                <HighlightText text={row.label} search={groupSearching ? trimmedGroupSearch : undefined} />
+                              </span>
+                              <span className="clipboard-create-group-count">{row.folder.count > 0 ? row.folder.count : ""}</span>
+                              {resourceGroupName === row.folder.path && <span className="clipboard-create-stash-check">✓</span>}
+                            </button>
+                            {row.folder.path !== "" && (
+                              <button
+                                type="button"
+                                className="clipboard-create-group-add"
+                                title={t("resources.newSubgroup")}
+                                aria-label={`${t("resources.newSubgroup")}：${row.label}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openGroupCreateForm(row.folder.path);
+                                }}
+                              >
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                                  <line x1="12" y1="5" x2="12" y2="19" />
+                                  <line x1="5" y1="12" x2="19" y2="12" />
+                                </svg>
+                              </button>
+                            )}
+                          </div>
+                          {row.folder.path === "" && <div className="clipboard-create-group-menu-sep" />}
+                        </Fragment>
+                      ))
+                    )}
+                  </div>
+                  <div className="clipboard-create-group-footer">
+                    {groupCreateForm === null ? (
+                      <button
+                        type="button"
+                        className="clipboard-create-group-footer-new"
+                        onClick={() => openGroupCreateForm(null)}
                       >
-                        <GroupTwistButton
-                          hasChildren={(row.folder.children ?? []).length > 0}
-                          collapsed={collapsedGroupPaths.includes(row.folder.path)}
-                          onToggle={() => toggleGroupCollapsed(row.folder.path)}
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                          <line x1="12" y1="5" x2="12" y2="19" />
+                          <line x1="5" y1="12" x2="19" y2="12" />
+                        </svg>
+                        <span>{t("resources.newGroup")}</span>
+                      </button>
+                    ) : (
+                      <div className="clipboard-create-group-form">
+                        <div className="clipboard-create-group-form-hint">
+                          {groupCreateForm.parentPath
+                            ? t("resources.groupCreateAt", { path: groupCreateForm.parentPath.split("/").join(" / ") })
+                            : t("resources.groupCreateTop")}
+                        </div>
+                        <input
+                          type="text"
+                          className="clipboard-create-group-form-input"
+                          value={groupCreateName}
+                          placeholder={t("resources.groupName")}
+                          autoFocus
+                          disabled={creatingGroup}
+                          maxLength={80}
+                          onChange={(event) => {
+                            setGroupCreateName(event.target.value);
+                            if (groupCreateError) setGroupCreateError(null);
+                          }}
+                          onKeyDown={(event) => {
+                            // 表单键盘事件全部就地消化：Enter 提交（输入法
+                            // 合成中的 Enter 是确认候选不触发）、Esc 关表单、
+                            // 其余按键不冒泡到对话框快捷键链（Ctrl+F/Ctrl+Enter）。
+                            event.stopPropagation();
+                            if (event.nativeEvent.isComposing) return;
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              void submitGroupCreate();
+                            } else if (event.key === "Escape") {
+                              event.preventDefault();
+                              closeGroupCreateForm();
+                            }
+                          }}
                         />
-                        <button
-                          type="button"
-                          className={`clipboard-create-stash-option${resourceGroupName === row.folder.path ? " selected" : ""}`}
-                          onClick={() => handleGroupSelect(row.folder.path)}
-                          role="option"
-                          aria-selected={resourceGroupName === row.folder.path}
-                          title={row.label}
-                        >
-                          <span className="clipboard-create-stash-option-content">
-                            {row.label}
-                          </span>
-                          <span className="clipboard-create-group-count">{row.folder.count > 0 ? row.folder.count : ""}</span>
-                          {resourceGroupName === row.folder.path && <span className="clipboard-create-stash-check">✓</span>}
-                        </button>
+                        {groupCreateError && <div className="clipboard-create-group-form-error" role="alert">{groupCreateError}</div>}
+                        <div className="clipboard-create-group-form-actions">
+                          <button type="button" className="dialog-btn secondary" disabled={creatingGroup} onClick={closeGroupCreateForm}>
+                            {t("common.cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            className="dialog-btn save"
+                            disabled={creatingGroup || !groupCreateName.trim()}
+                            onClick={() => void submitGroupCreate()}
+                          >
+                            {creatingGroup ? t("common.saving") : t("resources.createGroupSubmit")}
+                          </button>
+                        </div>
                       </div>
-                      {row.folder.path === "" && <div className="clipboard-create-group-menu-sep" />}
-                    </Fragment>
-                  ))}
+                    )}
+                  </div>
                 </div>
               )}
             </div>

@@ -37,6 +37,41 @@ export function flattenResourceFoldersVisible(
   ]);
 }
 
+// 按关键词过滤分组树：名字大小写不敏感包含命中的分组保留，其祖先链
+// （未命中但通往命中项的路径）一并保留以维持树形。供新建窗口分组搜索
+// 等本地过滤场景使用——分组树已全量在手，不走后端。
+export function filterResourceFoldersByQuery(
+  folders: ResourceFolder[],
+  query: string,
+): ResourceFolder[] {
+  const keyword = query.trim().toLowerCase();
+  if (!keyword) return folders;
+  const kept: ResourceFolder[] = [];
+  for (const folder of folders) {
+    const children = filterResourceFoldersByQuery(folder.children ?? [], keyword);
+    if (children.length > 0 || folder.name.toLowerCase().includes(keyword)) {
+      kept.push({ ...folder, children });
+    }
+  }
+  return kept;
+}
+
+// 收集所有「有子级」的分组路径（递归），供新建窗口把分组树播种为默认
+// 全折叠——用户按需自行展开，与主窗口「默认全展开」的记忆口径互不影响。
+export function collectResourceFolderParentPaths(folders: ResourceFolder[]): string[] {
+  const paths: string[] = [];
+  const walk = (items: ResourceFolder[]) => {
+    for (const folder of items) {
+      if ((folder.children ?? []).length > 0) {
+        paths.push(folder.path);
+        walk(folder.children ?? []);
+      }
+    }
+  };
+  walk(folders);
+  return paths;
+}
+
 // 求分组树扁平化后的全路径顺序（提交手动排序时按此持久化）。
 export function flattenResourceFolderPaths(folders: ResourceFolder[]): string[] {
   return flattenResourceFolders(folders).map(({ folder }) => folder.path);

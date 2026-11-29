@@ -1279,10 +1279,143 @@
   padding: 6px 8px;
 }
 
-/* 弹出菜单不随 chip 收缩，固定宽度便于展示层级与计数 */
+/* 长分组名会以全名宽度参与 bar-left 的 flex 收缩竞争（basis=auto），
+   把自身压到 60px 图标位下限、文字归零（实测 contentW=0 完全不可见）。
+   给文本封顶让长名走自身 ellipsis，chip 按封顶后的 ~200px 参与收缩，
+   短名外观不变；完整路径由 trigger title 悬浮呈现。 */
+.clipboard-create-group-picker .clipboard-create-chip-content {
+  max-width: 150px;
+}
+
+/* 弹出菜单不随 chip 收缩，固定宽度便于展示层级与计数。
+   三段式覆盖 stash-menu 的整体滚动：搜索行与 footer 常驻，滚动收进
+   树行区——新建分组入口不随列表滚走。 */
 .clipboard-create-group-menu {
   right: auto;
   width: 230px;
+  max-height: 300px;
+  overflow: hidden;
+}
+
+.clipboard-create-group-menu .clipboard-create-stash-search {
+  position: static;
+}
+
+.clipboard-create-group-menu-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+/* 行尾「新建子分组」入口：hover/focus 显现，不占视觉常态。 */
+.clipboard-create-group-add {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+
+.clipboard-create-group-menu .resource-group-menu-entry:hover .clipboard-create-group-add,
+.clipboard-create-group-add:focus-visible {
+  opacity: 1;
+}
+
+.clipboard-create-group-add:hover {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+/* 菜单底部固定区：新建分组入口与内联建组表单。 */
+.clipboard-create-group-footer {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--card-border);
+}
+
+.clipboard-create-group-footer-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.clipboard-create-group-footer-new:hover {
+  background: var(--accent-bg);
+  color: var(--text-primary);
+}
+
+.clipboard-create-group-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.clipboard-create-group-form-hint {
+  padding: 0 2px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.clipboard-create-group-form-input {
+  padding: 6px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+}
+
+.clipboard-create-group-form-input:focus {
+  border-color: var(--accent-border-soft);
+  background: var(--input-focus-bg);
+}
+
+.clipboard-create-group-form-input:disabled {
+  opacity: 0.6;
+}
+
+.clipboard-create-group-form-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+
+.clipboard-create-group-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.clipboard-create-group-form-actions .dialog-btn {
+  padding: 5px 12px;
+  font-size: var(--text-sm);
 }
 
 .clipboard-create-group-count {
@@ -1357,8 +1490,14 @@
     flex-basis: 68px;
   }
 
+  /* group chip 默认 grow=0：basis 钉 60px（换行判定所需，windowChrome
+     守卫钉住该字面量）后永远停在图标位、选中分组名完全不可见（长名
+     场景实测 contentW=0）。放开 grow 让它与「已有内容」chip 分摊剩余
+     空间，文本经 content 封顶（见基础规则）走 ellipsis；假想尺寸仍取
+     basis 60px 不变。 */
   .clipboard-create-bar-left .clipboard-create-group-picker {
     flex-basis: 60px;
+    flex-grow: 1;
   }
 
   .clipboard-create-actions {
