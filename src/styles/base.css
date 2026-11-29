@@ -170,11 +170,24 @@ html, body, #root {
   height: 0;
 }
 
-/* 全局纵向滚动条统一细圆角形态：Windows Chrome 经典滚动条自带箭头
-   按钮，直角轨道会压住下拉/列表容器的圆角（右侧看起来没圆角），且
-   默认宽度粗、与整体视觉不符。统一收窄 + 隐藏按钮 + 圆角拇指（透明
-   边框内缩，拇指不顶到圆角边缘），亮暗两套；个别组件自定义滚动条
-   （ios-select 等）特异性更高不受影响。 */
+/* 全局滚动条统一细形态（标准属性）：新版 Chromium/WebView2（≥121，含
+   fluent 滚动条管线）整体忽略 ::-webkit-scrollbar 自定义——下方 webkit
+   块的计算样式虽然生效但渲染不认（实测箭头按钮照旧、直角压圆角），只有
+   标准属性能进入新渲染管线：thin 收窄且新管线永无箭头按钮，颜色亮暗两
+   套、轨道透明。标准属性与 webkit 伪元素并存时标准优先（规范行为），
+   webkit 块仅作为不支持标准属性的旧引擎回落。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.28) transparent;
+}
+
+[data-theme="dark"] * {
+  scrollbar-color: rgba(255, 255, 255, 0.26) transparent;
+}
+
+/* 全局纵向滚动条（webkit 回退，供不支持标准属性的旧引擎）：隐藏箭头
+   按钮 + 圆角拇指（透明边框内缩，拇指不顶到圆角边缘）；个别组件自定义
+   滚动条（ios-select 等）特异性更高不受影响。 */
 *::-webkit-scrollbar:vertical {
   width: 12px;
 }
