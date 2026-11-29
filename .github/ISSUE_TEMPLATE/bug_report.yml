@@ -1,0 +1,61 @@
+name: 🐞 Bug 报告 / Bug Report
+description: 报告一个可以复现的问题 / Report a reproducible problem
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述遇到了什么问题，最好附上截图或录屏。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从头到尾怎么操作会触发这个问题。
+      placeholder: |
+        1. 打开 …
+        2. 点击 …
+        3. 出现 …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      description: 你认为应该发生什么。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 实际发生了什么。
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - Ubuntu 24.04
+        - 其他 Linux 发行版（请在补充里写明）
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 墨坊版本号
+      description: 主窗口「设置 → 关于」里可以看到，例如 0.1.9。
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 日志、截图、崩溃记录（设置里可打开崩溃日志目录）或其他想说的。
+    validations:
+      required: false

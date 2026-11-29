@@ -1,0 +1,32 @@
+name: 💡 功能建议 / Feature Request
+description: 提议一个新功能或改进 / Suggest a new feature or improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题
+      description: 描述你现在的使用场景和痛点，这比功能本身更重要。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的方案
+      description: 你希望墨坊怎么做。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案
+      description: 有没有想过其他做法，或现在用什么工具凑合。
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 截图、草图、相关链接等。
+    validations:
+      required: false

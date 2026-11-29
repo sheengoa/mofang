@@ -3,7 +3,7 @@
 **把散落的素材，酿成能发布的内容。**
 
 PC 端内容创作工作台 · Windows / Linux
-官网（建设中）：[mofang.sheengo.ai](https://mofang.sheengo.ai) · [English](./README_EN.md)
+官网：[mofang.sheengo.ai](https://mofang.sheengo.ai) · [English](./README_EN.md)
 
 ## 这是什么
 
@@ -114,6 +114,7 @@ flowchart LR
 - 亮色 / 暗色 / 跟随系统主题
 - 中英双语界面（简体中文 / English）
 - 开机自启，Linux 单实例守卫；自动更新通道
+- 崩溃记录本地留存（设置页可开目录查看），匿名错误上报 opt-in 默认关
 - 设置页内置粘贴环境自检（Linux 注入工具依赖与安装指引）
 
 ## 下载安装

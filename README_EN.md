@@ -3,7 +3,7 @@
 **Turn scattered material into publishable content.**
 
 PC content creation workbench · Windows / Linux
-Website (under construction): [mofang.sheengo.ai](https://mofang.sheengo.ai) · [中文](./README.md)
+Website: [mofang.sheengo.ai](https://mofang.sheengo.ai) · [中文](./README.md)
 
 ## What is this
 
@@ -114,6 +114,7 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 - Light / Dark / Follow-system theme
 - Bilingual UI (Simplified Chinese / English)
 - Launch at startup, single-instance guard on Linux; automatic updates
+- Crash records stay on-device (view the folder from Settings); anonymous error reporting is opt-in and off by default
 - Built-in paste-environment diagnostics in Settings (Linux injection tooling and install hints)
 
 ## Download
@@ -207,6 +208,7 @@ pnpm tauri dev     # development mode
 pnpm tauri build   # production build
 
 pnpm test:rust     # Rust lib tests (Windows embeds the manifest via RUSTFLAGS automatically, same as CI)
+pnpm test:e2e      # Browser e2e (Playwright/Chromium; run `pnpm exec playwright install chromium` before the first run)
 pnpm bundle:ctl    # Pre-step for any Linux cargo command: build & place the mofang-ctl controller (tauri-build validates the externalBin path; the bundler does not compile it)
 ```
 
@@ -237,6 +239,7 @@ Source files in the canvas domain (free canvas + project canvas) are capped at 1
 │   ├── src/                # Rust source code (clipboard, resource library, AI generation, canvas, paste, mofang-ctl controller, etc.)
 │   └── Cargo.toml          # Rust dependency config
 ├── public/                 # Static assets
+├── e2e/                    # Playwright browser e2e (radial-menu scroll anchors / search interactions, runs on the dev mock)
 ├── config/media-types.json # Single source for extension lists
 └── scripts/                # Generators and release scripts (incl. mofang-ctl placement, Rust test entry)
 ```
