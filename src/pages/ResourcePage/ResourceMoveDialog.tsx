@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { ResourceFolder } from "../../types";
 import { Icons } from "../../components/Icons";
 import { GroupTwistButton } from "../../components/GroupTwistButton";
-import { flattenResourceFoldersVisible } from "../../domain/groups";
+import { collectResourceFolderParentPaths, flattenResourceFoldersVisible } from "../../domain/groups";
 
 interface ResourceMoveDialogProps {
   open: boolean;
@@ -31,7 +31,9 @@ export default function ResourceMoveDialog({
 }: ResourceMoveDialogProps) {
   const { t } = useTranslation();
   const [target, setTarget] = useState<string | null>(null);
-  // 目标树子分组折叠状态：对话框存活期内记忆。
+  // 目标树子分组折叠状态：打开即播种默认全折叠——每次打开都是干净的
+  // 默认态（与资源页分组下拉/新建窗口同口径）；对话框存活期内用户
+  // 自行展开的记忆保持。
   const [collapsedPaths, setCollapsedPaths] = useState<string[]>([]);
 
   const toggleCollapsed = useCallback((path: string) => {
@@ -43,8 +45,11 @@ export default function ResourceMoveDialog({
   }, []);
 
   useEffect(() => {
-    if (open) setTarget(null);
-  }, [open]);
+    if (open) {
+      setTarget(null);
+      setCollapsedPaths(collectResourceFolderParentPaths(groups));
+    }
+  }, [groups, open]);
 
   const rows = useMemo(() => {
     const topLevel = groups.filter((group) => group.name !== "");

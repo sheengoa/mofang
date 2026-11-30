@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import type { ResourceFolder } from "../../types";
 import {
   buildResourceFolderParentMap,
+  collectResourceFolderParentPaths,
   flattenResourceFolderPaths,
   flattenResourceFoldersVisible,
   getResourceFolderSiblings,
@@ -112,6 +113,14 @@ export function useResourceGroupAdmin({
         : [...current, path]
     ));
   }, []);
+
+  // 管理对话框打开即播种默认全折叠——每次打开都是干净的默认态（与
+  // 资源页分组下拉/新建窗口同口径）；「移动分组」目标树共用同一折叠
+  // 集合，来回打开保持一致的浏览状态。
+  const openResourceGroupManage = useCallback(() => {
+    setCollapsedGroupPaths(collectResourceFolderParentPaths(resourceGroups));
+    setResourceGroupManageOpen(true);
+  }, [resourceGroups]);
 
   const openGroupMove = useCallback((path: string) => {
     setResourceGroupManageOpen(false);
@@ -292,6 +301,7 @@ export function useResourceGroupAdmin({
     // 动作（渲染与其它逻辑消费）
     openNewResourceGroup,
     openRenameResourceGroup,
+    openResourceGroupManage,
     toggleGroupCollapsed,
     openGroupMove,
     handleMoveGroupConfirm,

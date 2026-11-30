@@ -206,8 +206,9 @@ export default function ProjectFilePickerDialog({
   // 当前分组：null=全部文件（不传参），""=未分组（库根），路径=该分组
   // 及其全部子级——与资源页文件视图同一套过滤语义。
   const [group, setGroup] = useState<string | null>(null);
-  // 默认展开全部顶层分组、子级收起；分组树加载失败静默，仅剩「全部
-  // 文件/未分组」两行，选择能力不受影响。
+  // 默认全折叠只列顶级分组，点行逐层展开（与保存目标面板/分组下拉
+  // 同口径）；分组树加载失败静默，仅剩「全部文件/未分组」两行，选择
+  // 能力不受影响。
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
   const [records, setRecords] = useState<ClipboardRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -256,7 +257,6 @@ export default function ProjectFilePickerDialog({
       .then((tree) => {
         if (cancelled || !Array.isArray(tree)) return;
         setGroups(tree);
-        setExpandedPaths(new Set(tree.filter((folder) => folder.path !== "").map((folder) => folder.path)));
       })
       .catch(() => {});
     return () => {
