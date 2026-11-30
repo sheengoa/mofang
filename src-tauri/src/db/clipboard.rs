@@ -231,7 +231,12 @@ pub fn list_clipboard_records(
     category: Option<String>,
     resource_group: Option<String>,
     sort_by: Option<String>,
+    tag: Option<String>,
 ) -> Result<Vec<serde_json::Value>, String> {
+    // 标签过滤是资源域特性：资源分支直达并携带；其余分支无标签可过滤。
+    if category.as_deref() == Some("resources") {
+        return get_resource_records_inner(&app, search, limit, offset, resource_group, sort_by, tag);
+    }
     get_clipboard_records_inner(&app, search, limit, offset, category, resource_group, sort_by)
 }
 
@@ -257,7 +262,7 @@ pub(crate) fn get_clipboard_records_inner<R: Runtime>(
     sort_by: Option<String>,
 ) -> Result<Vec<serde_json::Value>, String> {
     if category.as_deref() == Some("resources") {
-        return get_resource_records_inner(app, search, limit, offset, resource_group, sort_by);
+        return get_resource_records_inner(app, search, limit, offset, resource_group, sort_by, None);
     }
 
     // 资源分组来自文件系统路径；先读取配置，避免持有数据库锁时再次读取设置。

@@ -19,6 +19,8 @@ interface BatchSelectionBarProps {
   /** 可选：批量收藏 / 取消收藏选中内容（防保留期清理，恒定浮顶）。 */
   onPin?: () => void;
   onUnpin?: () => void;
+  /** 可选：批量给选中内容追加标签（资源库多选在用）。 */
+  onTag?: () => void;
 }
 
 export default function BatchSelectionBar({
@@ -35,6 +37,7 @@ export default function BatchSelectionBar({
   onMoveTop,
   onPin,
   onUnpin,
+  onTag,
 }: BatchSelectionBarProps) {
   const { t } = useTranslation();
   const checkboxRef = useRef<HTMLInputElement>(null);
@@ -93,6 +96,16 @@ export default function BatchSelectionBar({
             onClick={onUnpin}
           >
             <span>{t("common.unfavorite")}</span>
+          </button>
+        )}
+        {onTag && (
+          <button
+            className="batch-move-btn"
+            type="button"
+            disabled={selectedCount === 0 || busy}
+            onClick={onTag}
+          >
+            <span>{t("resources.batchTag")}</span>
           </button>
         )}
         {onMove && (

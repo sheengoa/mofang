@@ -36,6 +36,8 @@ export interface RecordView {
    * true = 该记录指向的文件在最近一次对账时已不在磁盘。叶子据此渲染
    * 「文件缺失」角标——脱节当天可见，不再等删除/恢复才暴露。 */
   resourceMissing: boolean;
+  /** 平铺标签（资源域事实字段，透传）：卡片标签行、按标签过滤的展示源。 */
+  tags: string[];
   // —— 判定字段（domain 规则结果，叶子只读不猜）——
   kind: ResourceMediaKind; // 统一内容类型（text/image/video/audio/file；link 折叠为 text）
   fileMediaKind: "video" | "audio" | "image" | null; // file 记录的媒体细分
@@ -93,6 +95,7 @@ export function buildRecordView(
     groupName: record.group_name ?? "",
     pinned: Boolean(record.pinned),
     resourceMissing: Boolean(record.resource_missing),
+    tags: record.tags ?? [],
 
     kind,
     fileMediaKind,

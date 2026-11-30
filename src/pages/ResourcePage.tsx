@@ -10,7 +10,6 @@ import { useMultiSelect } from "../hooks/useMultiSelect";
 import { useArrowKeyNav } from "../hooks/useArrowKeyNav";
 import { useCardColumns } from "../hooks/useCardColumns";
 import { Icons } from "../components/Icons";
-import { IosSelect } from "../components/ui";
 import SearchInput from "../components/SearchInput";
 import BatchSelectionBar from "../components/BatchSelectionBar";
 import { BackToTopButton } from "../components/BackToTop";
@@ -28,6 +27,8 @@ import { ResourceGroupDialogs } from "./ResourcePage/ResourceGroupDialogs";
 import { useResourceMove } from "./ResourcePage/useResourceMove";
 import ResourceGroupChips from "./ResourcePage/ResourceGroupChips";
 import { TrashPanel } from "./ResourcePage/TrashPanel";
+import { ResourceTagDialog } from "./ResourcePage/ResourceTagDialog";
+import { useResourceTagFilter } from "./ResourcePage/useResourceTagFilter";
 import type { ResourceMediaKind as ResourceMediaKindLabel } from "../domain/mediaKind";
 import { RESOURCE_MEDIA_KIND_LABEL_KEYS } from "../domain/mediaKind";
 import { ResourceCard } from "./ResourcePage/ResourceCard";
@@ -40,22 +41,12 @@ import {
 import { packResourceColumnsForViews } from "./ResourcePage/resourceColumnPacking";
 import { findResourceFolder, getResourceFolderRoot } from "../domain/groups";
 import { matchesResourceType } from "../domain/mediaKind";
+import type { ResourcePageTypeFilter } from "./ResourcePage/resourceTypeFilters";
+import { ResourceFilterRow } from "./ResourcePage/ResourceFilterRow";
 import ProjectView from "./ResourcePage/ProjectView";
 import ProjectViewSwitch from "./ResourcePage/ProjectViewSwitch";
 import ProjectSearchResults from "./ResourcePage/ProjectSearchResults";
 import { isResourceRecord } from "../domain/records";
-
-const RESOURCE_TYPE_FILTERS: ResourceTypeFilter[] = [
-  "all",
-  "text",
-  "image",
-  "video",
-  "audio",
-  "file",
-];
-
-/** 页面级类型筛选：标准媒体类型 + 「缺失」伪筛选（按 resource_missing 事实字段）。 */
-type ResourcePageTypeFilter = ResourceTypeFilter | "missing";
 
 export default function ResourcePage() {
   const { t } = useTranslation();
@@ -210,6 +201,17 @@ export default function ResourcePage() {
     // 视图键：分组/筛选/搜索/排序任一变化即视为视图切换，条目锚点作废。
     scrollViewKey: [resourceGroup ?? "", typeFilter, search, sortOrderLocal].join("|"),
   });
+
+  // 标签过滤子系统（目录/过滤态/批量打标对话框）收口于 useResourceTagFilter，
+  // 在 useResourceDetail 之后调用（批量修补依赖 setDetailRecord）。
+  const {
+    resourceTag,
+    tagFilterOptions,
+    handleSelectTag,
+    handleBatchTagsApplied,
+    tagDialogIds,
+    setTagDialogIds,
+  } = useResourceTagFilter({ setDetailRecord });
 
   // 分组列表加载/库修订号对账/资源库路径子系统收口于 useResourceGroupSync；
   // 分组数据与库路径状态自持，浏览态（resourceGroup）与列表重载经参数注入。
@@ -507,6 +509,7 @@ export default function ResourcePage() {
     setActiveGroupRowWidth,
     openNewResourceGroup,
     openRenameResourceGroup,
+    openResourceGroupManage,
     toggleGroupCollapsed,
     collapsedGroupPaths,
     openGroupMove,
@@ -651,7 +654,7 @@ export default function ResourcePage() {
               onReorderGroups={handleReorderTopGroups}
               onManageGroups={() => {
                 setResourceGroupsError(null);
-                setResourceGroupManageOpen(true);
+                openResourceGroupManage();
               }}
             />
           )}
@@ -718,43 +721,19 @@ export default function ResourcePage() {
 
       {!trashOpen && projectView === "file" && (
         <>
-      <div className="resource-filter-row">
-        <span className="resource-filter-label">{t("resources.filterByType")}</span>
-        <div className="resource-filter-options">
-          {RESOURCE_TYPE_FILTERS.map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              className={`resource-filter-chip${typeFilter === filter ? " active" : ""}`}
-              onClick={() => handleSelectType(filter)}
-            >
-              {typeFilterLabel(filter)}
-            </button>
-          ))}
-          {missingAllCount > 0 && (
-            <button
-              type="button"
-              className={`resource-filter-chip is-missing${typeFilter === "missing" ? " active" : ""}`}
-              onClick={() => handleSelectType("missing")}
-              aria-pressed={typeFilter === "missing"}
-            >
-              <span aria-hidden="true">⚠</span>
-              {t("resources.missingFilterChip", { count: missingAllCount })}
-            </button>
-          )}
-        </div>
-        {/* 「全部」视图按内容排序偏好展示，最新/最旧仅分组浏览有意义。 */}
-        {resourceGroup !== null && (
-          <div className="resource-sort-control">
-            <span>{t("resources.sort")}</span>
-            <IosSelect
-              value={sortOrderLocal}
-              options={sortOptions}
-              onChange={(value) => setSortOrderLocal(value as "newest" | "oldest")}
-            />
-          </div>
-        )}
-      </div>
+      <ResourceFilterRow
+        typeFilter={typeFilter}
+        handleSelectType={handleSelectType}
+        typeFilterLabel={typeFilterLabel}
+        missingAllCount={missingAllCount}
+        resourceTag={resourceTag}
+        tagFilterOptions={tagFilterOptions}
+        handleSelectTag={handleSelectTag}
+        resourceGroup={resourceGroup}
+        sortOrderLocal={sortOrderLocal}
+        sortOptions={sortOptions}
+        setSortOrderLocal={setSortOrderLocal}
+      />
 
       {isSelecting && (
         <BatchSelectionBar
@@ -767,6 +746,15 @@ export default function ResourcePage() {
           busy={selectingAll || deletingSelected}
           busyLabel={deletingSelected ? t("common.deleting") : t("common.loading")}
           onMove={() => openResourceMove([...selectedIds])}
+          onTag={() => setTagDialogIds([...selectedIds])}
+        />
+      )}
+
+      {tagDialogIds && (
+        <ResourceTagDialog
+          ids={tagDialogIds}
+          onClose={() => setTagDialogIds(null)}
+          onApplied={handleBatchTagsApplied}
         />
       )}
 
@@ -825,6 +813,7 @@ export default function ResourcePage() {
           setActiveGroupRowWidth,
           openNewResourceGroup,
           openRenameResourceGroup,
+          openResourceGroupManage,
           toggleGroupCollapsed,
           openGroupMove,
           handleMoveGroupConfirm,
@@ -947,6 +936,7 @@ export default function ResourcePage() {
                         onToggleSelected={toggleSelected}
                         onMove={handleMoveCard}
                         onTrace={handleTraceCard}
+                        onTagClick={handleSelectTag}
                       />
                     </div>
                     );

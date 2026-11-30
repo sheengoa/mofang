@@ -162,6 +162,7 @@ mod project;
 mod resource;
 mod scheduled;
 mod settings;
+mod tags;
 mod text_version;
 mod trash;
 mod trash_backend;
@@ -177,6 +178,7 @@ pub(crate) use project::*;
 pub(crate) use resource::*;
 pub(crate) use scheduled::*;
 pub(crate) use settings::*;
+pub(crate) use tags::*;
 pub(crate) use text_version::*;
 pub(crate) use trash::*;
 
@@ -1242,6 +1244,28 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
         CREATE INDEX IF NOT EXISTS idx_text_versions_record
             ON resource_text_versions(record_id);
 
+        /* 资源标签：平铺多挂（分组管「放在哪」，标签管「是什么」）。
+           名字 COLLATE NOCASE 全库唯一——「待整理」和「待整理 」（大小写/
+           空白差异）视为同一标签，归一化由 tags.rs 收口。外键双向级联——
+           记录删除时链接随之清理，记录 id 改写（重命名/外部目录重定向/
+           启动纠偏）时链接自动随迁（与标注/文本版本同一策略）。 */
+        CREATE TABLE IF NOT EXISTS tags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS record_tags (
+            record_id TEXT NOT NULL,
+            tag_id INTEGER NOT NULL,
+            PRIMARY KEY (record_id, tag_id),
+            FOREIGN KEY (record_id) REFERENCES clipboard_records(id)
+                ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_record_tags_tag ON record_tags(tag_id);
+
         CREATE INDEX IF NOT EXISTS idx_trash_trashed_ms ON trash_items(trashed_ms);
 
         /* 定时粘贴任务：内容在创建时快照（payload_json），调度器线程
@@ -1331,6 +1355,9 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
     prune_legacy_thumb_records(conn);
     prune_temporary_resource_records(conn);
     normalize_file_backed_text_records(conn);
+    // 标签孤儿清扫：链接指向已删记录、标签失去全部引用（FK 级联覆盖
+    // 常规 DELETE，迁移期 FK OFF 的搬行路径由此兜底）。
+    tags::sweep_tag_orphans(conn);
 
     // 剪切板全文索引（存在性与漂移自愈，见函数注释）；自持幂等守卫，
     // 不随版本门控。
@@ -1909,5 +1936,7 @@ fn move_rows_to_top(conn: &Connection, table: &str, ids: &[String]) -> Result<()
 
 #[cfg(test)]
 mod benchmark;
+#[cfg(test)]
+mod tag_tests;
 #[cfg(test)]
 mod tests;

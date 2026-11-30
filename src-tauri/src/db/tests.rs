@@ -724,6 +724,19 @@ mod resource_command_tests {
                  record_id TEXT PRIMARY KEY,
                  label TEXT DEFAULT ''
              );
+             /* 标签域最小结构：资源列表查询无条件合并标签映射，
+                与生产 schema 同名同形（省略 FK——本库其余表同样
+                不带外键声明）。 */
+             CREATE TABLE IF NOT EXISTS tags (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                 created_at TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS record_tags (
+                 record_id TEXT NOT NULL,
+                 tag_id INTEGER NOT NULL,
+                 PRIMARY KEY (record_id, tag_id)
+             );
              INSERT INTO settings (key, value) VALUES ('resource_library_path', '');",
         )
         .unwrap();

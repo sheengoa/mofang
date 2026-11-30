@@ -609,3 +609,35 @@
   max-height: 100%;
   object-fit: contain;
 }
+
+/* ── 资源卡片 · 标签行（最多三枚 + 溢出计数，点击按标签过滤列表） ── */
+
+.resource-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.resource-card-tags .tag-chip {
+  padding: 1px 7px;
+  border: none;
+  background: var(--accent-bg, rgba(0, 122, 255, 0.1));
+  color: var(--text-secondary);
+  font-size: calc(var(--text-xs) * var(--card-scale, 1) * 0.92);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.resource-card-tags .tag-chip:hover {
+  background: var(--accent-bg-strong, rgba(0, 122, 255, 0.2));
+  color: var(--text-primary);
+}
+
+.resource-card-tags-more {
+  color: var(--text-secondary);
+  font-size: calc(var(--text-xs) * var(--card-scale, 1) * 0.92);
+  opacity: 0.8;
+}

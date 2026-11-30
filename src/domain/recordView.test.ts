@@ -96,3 +96,15 @@ describe("recordTextEditable（原 RecordView.editableText 判定）", () => {
     expect(recordTextEditable(asRecord({ type: "file", content: "/tmp/a.pdf" }))).toBe(false);
   });
 });
+
+describe("buildRecordView tags（资源标签事实字段透传）", () => {
+  it("后端随行 tags 透传为视图模型数组", () => {
+    const view = buildRecordView({ ...baseRecord, tags: ["灵感", "蓝色调"] });
+    expect(view.tags).toEqual(["灵感", "蓝色调"]);
+  });
+
+  it("无标签记录（剪切板域/旧载荷）降级为空数组，不产生 undefined", () => {
+    expect(buildRecordView(baseRecord).tags).toEqual([]);
+    expect(buildRecordView({ ...baseRecord, tags: undefined }).tags).toEqual([]);
+  });
+});

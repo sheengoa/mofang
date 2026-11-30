@@ -591,6 +591,19 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
     case "import_resource_file":
       return { file_path: "scripts/第一集剧本.txt", kind: "text", name: "第一集剧本.txt" };
 
+    // ── 资源标签（no-op：mock 库不持久标签，详情编辑与批量打标返回
+    // 空集——界面走「还没有标签」空态，不放大为崩溃路径故障）──
+    case "list_all_tags":
+      return [];
+    case "get_record_tags":
+    case "set_record_tags":
+    case "add_record_tags":
+    case "remove_record_tag":
+      return [];
+    case "rename_tag":
+    case "delete_tag":
+      return null;
+
     // ── 视频预览授权（编辑器未保存视频走媒体服务白名单）：浏览器无媒体
     // 服务（资产经 vite 直出），授权登记即无操作。
     case "canvas_authorize_media":

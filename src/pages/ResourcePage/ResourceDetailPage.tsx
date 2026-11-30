@@ -18,6 +18,7 @@ import { buildResourceGroupCrumbs, formatResourceBitrate, formatResourceDuration
 import { textVersionSourceKey } from "../../domain/textVersions";
 import { useResourceVersionHistory } from "./useResourceVersionHistory";
 import { useResourceDetailNoteRename } from "./useResourceDetailNoteRename";
+import { useResourceDetailTags } from "./useResourceDetailTags";
 import { DetailInfoPanel } from "./DetailInfoPanel";
 import { ResourceFileTextBody } from "./ResourceFileTextBody";
 import { ResourceMarkdownEditor } from "./ResourceMarkdownEditor";
@@ -108,6 +109,19 @@ export default function ResourceDetailPage({
     cancelRename,
     commitRename,
   } = useResourceDetailNoteRename({ record, onRecordUpdated, updateResourceNote });
+  // 标签编辑子系统：草稿/增摘/联想收口于 useResourceDetailTags，
+  // 保存后经 updateResourceTags 同步列表与详情。
+  const updateResourceTags = useResourceStore((state) => state.updateResourceTags);
+  const {
+    tags,
+    tagInput,
+    setTagInput,
+    tagSuggestions,
+    tagBusy,
+    tagError,
+    addTag,
+    removeTag,
+  } = useResourceDetailTags({ record, updateResourceTags });
   const [savedContent, setSavedContent] = useState("");
   // 正文保存失败的后端原因（超 1 MB、文件被外部替换等），null=无错误；
   // 空串表示拿不到具体原因，展示时回退泛化文案。版本还原与正文保存共享置空。
@@ -835,6 +849,14 @@ export default function ResourceDetailPage({
           clearAllAnnotations={clearAllAnnotations}
           onMoveRecord={onMoveRecord}
           hideResourceOps={hideResourceOps}
+          tags={tags}
+          tagInput={tagInput}
+          setTagInput={setTagInput}
+          tagSuggestions={tagSuggestions}
+          tagBusy={tagBusy}
+          tagError={tagError}
+          addTag={addTag}
+          removeTag={removeTag}
           noteDraft={noteDraft}
           setNoteDraft={setNoteDraft}
           noteDirty={noteDirty}

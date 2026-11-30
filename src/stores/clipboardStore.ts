@@ -106,15 +106,19 @@ interface ClipboardState {
   category: ClipType;
   initialized: boolean;
   resourceGroup: string | null;
+  /** 按标签过滤（资源域）：null = 不过滤。与 resourceGroup 同层的后端过滤参数。 */
+  resourceTag: string | null;
 
   init: (categoryOverride?: ClipType) => void;
   setSearch: (s: string) => void;
   setCategory: (c: ClipType) => void;
   setResourceGroup: (group: string | null) => void;
+  setResourceTag: (tag: string | null) => void;
   loadRecords: (
     append?: boolean,
     categoryOverride?: ClipType,
     resourceGroup?: string | null,
+    resourceTag?: string | null,
   ) => Promise<void>;
   loadAllRecords: (
     categoryOverride?: ClipType,
@@ -124,6 +128,8 @@ interface ClipboardState {
   reloadLoadedWindow: () => Promise<void>;
   updateRecordLabel: (id: string, label: ApiKeyLabel) => void;
   updateResourceNote: (id: string, note: string) => void;
+  /** 本地修补一条记录的标签（详情编辑/批量打标后同步列表与详情，免重载）。 */
+  updateResourceTags: (id: string, tags: string[]) => void;
   deleteRecords: (ids: string[]) => Promise<DeleteRecordsSummary>;
   deleteRecord: (id: string) => Promise<DeleteRecordsSummary>;
   pasteRecord: (record: ClipboardRecord) => Promise<boolean>;
@@ -222,13 +228,14 @@ export function createRecordsStore() {
     category: "all",
     initialized: false,
     resourceGroup: null,
+    resourceTag: null,
 
     init: (categoryOverride?: ClipType) => {
       const initialized = get().initialized;
       const previousCategory = get().category;
       if (categoryOverride && previousCategory !== categoryOverride) {
         recordsLoadGeneration++;
-        set({ category: categoryOverride, resourceGroup: null });
+        set({ category: categoryOverride, resourceGroup: null, resourceTag: null });
       }
       if (initialized) {
         if (categoryOverride) {
@@ -244,6 +251,12 @@ export function createRecordsStore() {
           // Skip if record with same ID already exists (prevents loadRecords race)
           if (state.records.some((r) => r.id === newRecord.id)) return state;
           if (!recordMatchesCategory(newRecord, state.category, state.resourceGroup)) return state;
+          // 标签过滤下的新记录插队：新记录必无标签，按过滤语义跳过
+          // （重载时会由后端按同一口径补齐）。
+          if (state.category === "resources" && state.resourceTag
+            && !(newRecord.tags ?? []).some((t) => t.toLowerCase() === state.resourceTag!.toLowerCase())) {
+            return state;
+          }
           if (!recordMatchesSearch(newRecord, state.search)) return state;
           return { records: [newRecord, ...state.records].slice(0, 2000) };
         });
@@ -317,11 +330,16 @@ export function createRecordsStore() {
       recordsLoadGeneration++;
       set({ resourceGroup: group });
     },
+    setResourceTag: (tag) => {
+      recordsLoadGeneration++;
+      set({ resourceTag: tag });
+    },
 
     loadRecords: async (
       append = false,
       categoryOverride?: ClipType,
       resourceGroup?: string | null,
+      resourceTag?: string | null,
     ) => {
       const request = ++recordsLoadGeneration;
       set({ loading: true, loadError: null });
@@ -333,6 +351,9 @@ export function createRecordsStore() {
         const activeResourceGroup = activeCategory === "resources"
           ? resourceGroup !== undefined ? resourceGroup : state.resourceGroup
           : null;
+        const activeResourceTag = activeCategory === "resources"
+          ? resourceTag !== undefined ? resourceTag : state.resourceTag
+          : null;
         const offset = append ? state.records.length : 0;
         const requestArgs = {
           search: s,
@@ -343,6 +364,9 @@ export function createRecordsStore() {
           ...(activeCategory === "resources" && activeResourceGroup !== null
             ? { resourceGroup: activeResourceGroup }
             : {}),
+          ...(activeCategory === "resources" && activeResourceTag
+            ? { tag: activeResourceTag }
+            : {}),
         };
         const records = await invoke<ClipboardRecord[]>("list_clipboard_records", requestArgs);
         if (request !== recordsLoadGeneration) return;
@@ -352,6 +376,7 @@ export function createRecordsStore() {
             hasMore: records.length >= PAGE_SIZE,
             category: activeCategory,
             resourceGroup: activeResourceGroup,
+            resourceTag: activeResourceTag,
             loadError: null,
           }));
         } else {
@@ -360,6 +385,7 @@ export function createRecordsStore() {
             hasMore: records.length >= PAGE_SIZE,
             category: activeCategory,
             resourceGroup: activeResourceGroup,
+            resourceTag: activeResourceTag,
             loadError: null,
           });
         }
@@ -396,6 +422,9 @@ export function createRecordsStore() {
           ...contentSortArg(activeCategory, activeResourceGroup),
           ...(activeCategory === "resources" && activeResourceGroup !== null
             ? { resourceGroup: activeResourceGroup }
+            : {}),
+          ...(activeCategory === "resources" && state.resourceTag
+            ? { tag: state.resourceTag }
             : {}),
         });
         if (request !== recordsLoadGeneration) return;
@@ -474,6 +503,11 @@ export function createRecordsStore() {
             ...(activeCategory === "resources" && activeResourceGroup !== null
               ? { resourceGroup: activeResourceGroup }
               : {}),
+            // 批量选择取的是「当前视图」全集：标签过滤同样参与口径，
+            // 否则跨页全选会选中过滤语义之外的内容。
+            ...(activeCategory === "resources" && state.resourceTag
+              ? { tag: state.resourceTag }
+              : {}),
           };
           const page = await invoke<ClipboardRecord[]>("list_clipboard_records", requestArgs);
           if (request !== recordsLoadGeneration) return null;
@@ -525,6 +559,15 @@ export function createRecordsStore() {
         if (idx === -1) return state;
         const updated = [...state.records];
         updated[idx] = { ...updated[idx], resource_note: note };
+        return { records: updated };
+      }),
+
+    updateResourceTags: (id: string, tags: string[]) =>
+      set((state) => {
+        const idx = state.records.findIndex((r) => r.id === id);
+        if (idx === -1) return state;
+        const updated = [...state.records];
+        updated[idx] = { ...updated[idx], tags };
         return { records: updated };
       }),
 

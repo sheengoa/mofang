@@ -43,6 +43,8 @@ interface ResourceCardProps {
   onMove?: (view: RecordView) => void;
   /** 追溯文件（缺失记录的菜单项）；与详情页共用同一入口语义（守卫规则 23）。 */
   onTrace?: (view: RecordView) => void;
+  /** 点击卡片标签行中的标签 → 按该标签过滤列表（未传则纯展示）。 */
+  onTagClick?: (tag: string) => void;
 }
 
 function ResourceCardInner({
@@ -59,6 +61,7 @@ function ResourceCardInner({
   onToggleSelected,
   onMove,
   onTrace,
+  onTagClick,
 }: ResourceCardProps) {
   const { t } = useTranslation();
   const kind = view.kind;
@@ -192,6 +195,28 @@ function ResourceCardInner({
             <span className="resource-card-missing">{t("resources.fileMissing")}</span>
           )}
         </div>
+        {/* 标签行：最多前三枚，其余并入「+N」。点击即按标签过滤列表。 */}
+        {view.tags.length > 0 && (
+          <div className="resource-card-tags">
+            {view.tags.slice(0, 3).map((name) => (
+              <button
+                type="button"
+                key={name}
+                className="tag-chip is-card"
+                title={name}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTagClick?.(name);
+                }}
+              >
+                {name}
+              </button>
+            ))}
+            {view.tags.length > 3 && (
+              <span className="resource-card-tags-more">+{view.tags.length - 3}</span>
+            )}
+          </div>
+        )}
         <div className="resource-card-meta">
           {showGroupTag && view.resourceGroup && (
             <span className="resource-card-group-tag" title={view.resourceGroup}>

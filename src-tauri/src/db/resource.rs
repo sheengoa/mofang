@@ -1183,6 +1183,9 @@ pub(crate) struct ResourceRow {
     resource_external: i64,
     pinned: i64,
     resource_missing: i64,
+    /// 平铺标签（名称列表，NOCASE 排序）。查询时从 record_tags 一次性
+    /// 合并（见 get_resource_records_inner），构造行时置空。
+    tags: Vec<String>,
 }
 
 pub(crate) fn resource_record_value(
@@ -1328,6 +1331,15 @@ pub(crate) fn resource_row_matches_query(record: &ResourceRow, query: &str) -> b
     {
         return true;
     }
+    // 标签名参与匹配：搜「灵感」能命中挂着「灵感」标签的资源。标签
+    // 已随行在内存，零额外开销，排在正文 IO 之前。
+    if record
+        .tags
+        .iter()
+        .any(|tag| tag.to_lowercase().contains(query))
+    {
+        return true;
+    }
     // 四字段未命中才读正文：已命中的记录不付 IO。仅文本扩展名文件参与
     // （图片/音视频没有可搜正文）；正文按当前文件内容实时匹配，检索结果
     // 不存在索引过期问题。
@@ -1346,6 +1358,7 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
     offset: Option<u32>,
     resource_group: Option<String>,
     sort_by: Option<String>,
+    tag: Option<String>,
 ) -> Result<Vec<serde_json::Value>, String> {
     let resource_root = get_resource_library_dir(app);
     let normalized_folder = resource_group
@@ -1432,17 +1445,34 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
                     resource_external,
                     pinned,
                     resource_missing,
+                    tags: Vec::new(),
                 })
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?
+        // 标签合并：全库映射一次读出，按 id 贴回（同持锁块内完成，
+        // 不为标签二次拿锁）。无标签记录不进映射，保持空 Vec。
+        let mut records: Vec<ResourceRow> = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let mut tags_map = crate::db::tags::record_tags_map(&conn)?;
+        for record in &mut records {
+            if let Some(tags) = tags_map.remove(&record.id) {
+                record.tags = tags;
+            }
+        }
+        records
     };
 
     let query = search
         .as_deref()
         .map(str::trim)
         .filter(|query| !query.is_empty())
+        .map(str::to_lowercase);
+    // 标签过滤：精确匹配（大小写不敏感）。与分组/搜索同层后端过滤。
+    let tag_lower = tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty())
         .map(str::to_lowercase);
     let mut matches: Vec<ResourceRow> = database_records
         .into_iter()
@@ -1462,6 +1492,15 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
             });
             if !matches_folder {
                 return false;
+            }
+            if let Some(tag) = tag_lower.as_deref() {
+                if !record
+                    .tags
+                    .iter()
+                    .any(|name| name.to_lowercase() == tag)
+                {
+                    return false;
+                }
             }
             query
                 .as_deref()
@@ -1535,6 +1574,9 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
             value["resource_note"] = serde_json::Value::String(record.resource_note);
             // 缺失事实字段：对账/监听结算时持久化，卡片只做渲染分支。
             value["resource_missing"] = serde_json::Value::Bool(record.resource_missing != 0);
+            value["tags"] = serde_json::Value::Array(
+                record.tags.into_iter().map(serde_json::Value::String).collect(),
+            );
             value
         })
         .collect())

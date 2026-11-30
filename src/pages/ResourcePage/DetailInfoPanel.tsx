@@ -30,6 +30,14 @@ export function DetailInfoPanel({
   clearAllAnnotations,
   onMoveRecord,
   hideResourceOps,
+  tags,
+  tagInput,
+  setTagInput,
+  tagSuggestions,
+  tagBusy,
+  tagError,
+  addTag,
+  removeTag,
   noteDraft,
   setNoteDraft,
   noteDirty,
@@ -53,6 +61,14 @@ export function DetailInfoPanel({
   clearAllAnnotations: () => void;
   onMoveRecord?: (record: ClipboardRecord) => void;
   hideResourceOps: boolean;
+  tags: string[];
+  tagInput: string;
+  setTagInput: (value: string) => void;
+  tagSuggestions: string[];
+  tagBusy: boolean;
+  tagError: string | null;
+  addTag: (raw?: string) => void;
+  removeTag: (name: string) => void;
   noteDraft: string;
   setNoteDraft: (draft: string) => void;
   noteDirty: boolean;
@@ -211,6 +227,72 @@ export function DetailInfoPanel({
         </div>
       )}
       {!hideResourceOps && (
+      <>
+      <div className="resource-tags-block">
+        <span className="resource-tags-label">{t("resources.tagsLabel")}</span>
+        <div className="resource-tags-chips">
+          {tags.length === 0 && (
+            <span className="resource-tags-empty">{t("resources.tagsEmpty")}</span>
+          )}
+          {tags.map((name) => (
+            <span className="tag-chip" key={name}>
+              <span className="tag-chip-name">{name}</span>
+              <button
+                type="button"
+                className="tag-chip-remove"
+                title={t("resources.tagRemove")}
+                disabled={tagBusy}
+                onClick={() => removeTag(name)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="resource-tags-editor">
+          <input
+            type="text"
+            className="resource-tags-input"
+            value={tagInput}
+            maxLength={32}
+            placeholder={t("resources.tagsAddPlaceholder")}
+            disabled={tagBusy}
+            onChange={(event) => setTagInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                addTag();
+              }
+            }}
+          />
+          {tagInput.trim() && (
+            <button
+              type="button"
+              className="ui-btn"
+              disabled={tagBusy}
+              onClick={() => addTag()}
+            >
+              {t("resources.tagsAdd")}
+            </button>
+          )}
+        </div>
+        {tagSuggestions.length > 0 && (
+          <div className="resource-tags-suggestions">
+            {tagSuggestions.map((name) => (
+              <button
+                type="button"
+                key={name}
+                className="tag-chip is-suggestion"
+                disabled={tagBusy}
+                onClick={() => addTag(name)}
+              >
+                + {name}
+              </button>
+            ))}
+          </div>
+        )}
+        {tagError && <span className="resource-tags-error" role="alert">{tagError}</span>}
+      </div>
       <div className="resource-note-block">
         <label className="resource-note-label" htmlFor="resource-note-input">
           {t("resources.note")}
@@ -242,6 +324,7 @@ export function DetailInfoPanel({
           )}
         </div>
       </div>
+      </>
       )}
     </aside>
   );

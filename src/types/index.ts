@@ -35,6 +35,9 @@ export interface ClipboardRecord {
   resource_modified?: number;
   resource_managed?: boolean;
   resource_note?: string | null;
+  /** 平铺标签（资源域）：多归属分类，与层级分组互补。后端资源列表随行
+   *  返回（NOCASE 排序）；详情编辑走 set_record_tags。 */
+  tags?: string[];
   /** 资源文件缺失事实：对账/监听结算时按磁盘现状持久化的标志（查询零
    *  stat）。true = 最近一次对账时该记录指向的文件已不在磁盘。 */
   resource_missing?: boolean;
