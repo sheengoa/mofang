@@ -1120,7 +1120,9 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
             use_count INTEGER DEFAULT 0,
             touched_ms INTEGER DEFAULT 0,
             pinned INTEGER NOT NULL DEFAULT 0,
-            resource_missing INTEGER NOT NULL DEFAULT 0
+            resource_missing INTEGER NOT NULL DEFAULT 0,
+            ocr_text TEXT DEFAULT '',
+            ocr_state INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE INDEX IF NOT EXISTS idx_clipboard_created_at
@@ -1369,6 +1371,15 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
         conn,
         "clipboard_records",
         "resource_missing",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 图片 OCR 检索：图内文字（ocr_text）与提取状态机（ocr_state：
+    // 0 待提取/1 已处理/2 失败跳过——语义见 ocr.rs 模块注释）。
+    ensure_column(conn, "clipboard_records", "ocr_text", "TEXT DEFAULT ''");
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "ocr_state",
         "INTEGER NOT NULL DEFAULT 0",
     );
     // 纠偏 resource-file 形态 id 与 resource_path 的错位（历史版本的

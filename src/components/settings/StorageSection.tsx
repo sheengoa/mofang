@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { InfoTip } from "../ui";
+import { InfoTip, Toggle } from "../ui";
 
 interface StorageSectionProps {
   storagePath: string;
@@ -16,6 +17,8 @@ export function StorageSection({
   setStoragePath,
 }: StorageSectionProps) {
   const { t } = useTranslation();
+  const ocrSearchEnabled = useSettingsStore((s) => s.ocrSearchEnabled);
+  const setOcrSearchEnabled = useSettingsStore((s) => s.setOcrSearchEnabled);
   const [needRestart, setNeedRestart] = useState(false);
   // 迁移确认走应用内 ConfirmDialog：WebView 禁用 window.confirm（恒返回
   // false），此前「迁移」分支在 Windows 上用户永远无法触达，只会静默
@@ -82,6 +85,20 @@ export function StorageSection({
               </button>
             </div>
           )}
+        </div>
+
+        {/* 图片文字检索（OCR）：本地引擎后台提取资源图片的图内文字进搜索。
+            开关即时生效（后台线程每轮重读），已提取文本保留。 */}
+        <div className="settings-row">
+          <div className="settings-row-label">
+            {t("settings.ocrSearch")}
+            <InfoTip text={t("settings.ocrSearchHint")} />
+          </div>
+          <Toggle
+            checked={ocrSearchEnabled}
+            onChange={(next) => void setOcrSearchEnabled(next)}
+            ariaLabel={t("settings.ocrSearch")}
+          />
         </div>
       </div>
 

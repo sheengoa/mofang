@@ -77,6 +77,8 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 - Version history: record, compare, and restore past versions of text and files
 - Missing-file tracing: review, relink, or clean up external files that were moved or deleted
 - Notes participate in search; images, audio, and video play inline
+- Image text search: a local engine extracts text inside images in the background (Windows.Media.Ocr / tesseract, fully local, zero upload) so keywords visible in screenshots become searchable
+- Tags: flat many-to-many tags complement hierarchical groups, with card/detail/batch entry points; tag names join every search path
 - Restorable trash; whole-library backup export / import (data + assets)
 
 ### Quick input

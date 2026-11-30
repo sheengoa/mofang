@@ -158,6 +158,9 @@ interface SettingsState {
   errorReportingEnabled: boolean;
   /** 自动下载更新：开启时 App 启动静默检查并下载安装，就绪后 toast 提示重启。 */
   autoUpdateEnabled: boolean;
+  /** 图片文字检索（OCR，默认开）：本地引擎后台提取资源图片的图内文字
+   *  进搜索（ocr.rs）；关闭后后台回填停轮，已提取文本保留。 */
+  ocrSearchEnabled: boolean;
   /** 每周自动备份：后台线程整库打包到用户目录并轮换保留 N 份。 */
   autoBackupEnabled: boolean;
   /** 自动备份目录（空 = 未配置，后台线程跳过执行）。 */
@@ -200,6 +203,7 @@ interface SettingsState {
   setResourceCardSize: (size: number) => Promise<void>;
   setAutoHideOnBlur: (enabled: boolean) => Promise<void>;
   setErrorReportingEnabled: (enabled: boolean) => Promise<void>;
+  setOcrSearchEnabled: (enabled: boolean) => Promise<void>;
   setAutoUpdateEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupDir: (dir: string) => Promise<void>;
@@ -268,6 +272,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   autoHideOnBlur: false,
   errorReportingEnabled: false,
   autoUpdateEnabled: false,
+  ocrSearchEnabled: true,
   autoBackupEnabled: false,
   autoBackupDir: "",
   autoBackupKeepCount: AUTO_BACKUP_KEEP_DEFAULT,
@@ -338,6 +343,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         autoHideOnBlur: settings.auto_hide_on_blur === "1",
         errorReportingEnabled: settings.error_reporting_enabled === "1",
         autoUpdateEnabled: settings.auto_update_enabled === "1",
+        ocrSearchEnabled: settings.ocr_search_enabled !== "0",
         autoBackupEnabled: settings.auto_backup_enabled === "1",
         autoBackupDir: settings.auto_backup_dir || "",
         autoBackupKeepCount: parseAutoBackupKeepCount(settings.auto_backup_keep_count),
@@ -485,6 +491,17 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
     } catch (e) {
       console.error("Failed to save error reporting setting:", e);
+    }
+  },
+
+  // 图片文字检索（OCR）：即时持久化；后台回填线程每轮重读开关，关闭
+  // 即停轮（已提取文本保留），重开继续。默认开（本地引擎零上传）。
+  setOcrSearchEnabled: async (enabled) => {
+    set({ ocrSearchEnabled: enabled });
+    try {
+      await invoke("set_setting", { key: "ocr_search_enabled", value: enabled ? "1" : "0" });
+    } catch (e) {
+      console.error("Failed to save OCR search setting:", e);
     }
   },
 

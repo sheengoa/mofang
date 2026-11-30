@@ -15,6 +15,7 @@ mod ipc;
 mod media_kind;
 mod media_server;
 mod media_types_generated;
+mod ocr;
 mod paste;
 mod radial_drag;
 mod radial_window;
@@ -377,6 +378,10 @@ pub fn run() {
             // 错误上报启动扫描（opt-in）：延迟 10s 让开启动 IO 高峰，
             // 把上次运行遗留的未上报崩溃记录补传一轮（error_report.rs）。
             error_report::spawn_startup_scan(app.handle());
+
+            // 图片 OCR 回填线程：资源域图片的图内文字提取进检索
+            // （ocr.rs；平台原生引擎全本地，延迟 10s 同上惯例）。
+            ocr::spawn(app.handle());
 
             // ── 主窗口渲染层自愈看门狗 ──
             // 透明窗口的 WebView2 合成表面一旦死亡（GPU 设备丢失、整页重载

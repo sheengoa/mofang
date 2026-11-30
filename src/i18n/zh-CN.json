@@ -68,6 +68,8 @@
     "storage": "存储",
     "storagePath": "数据存储位置",
     "storagePathHint": "修改文件位置，重启后生效",
+    "ocrSearch": "图片文字检索",
+    "ocrSearchHint": "后台用本地引擎提取资源图片里的文字，让图内的关键词也能搜到。完全本地处理、不联网不上传；大图库首启会逐张后台提取，期间不影响使用。",
     "restartHint": "存储路径已更改，需要重启应用生效",
     "backupMissingFilesHint": "恢复完成；有 {{count}} 条资源记录指向的文件不在磁盘上，已在资源列表中以「文件缺失」标记",
     "restartNow": "立即重启",

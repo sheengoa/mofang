@@ -1186,6 +1186,9 @@ pub(crate) struct ResourceRow {
     /// 平铺标签（名称列表，NOCASE 排序）。查询时从 record_tags 一次性
     /// 合并（见 get_resource_records_inner），构造行时置空。
     tags: Vec<String>,
+    /// 图内文字（OCR 提取，ocr.rs 后台回填）：参与搜索命中，不进列表
+    /// 载荷（纯检索维度，卡片与详情不展示）。
+    ocr_text: String,
 }
 
 pub(crate) fn resource_record_value(
@@ -1325,6 +1328,7 @@ pub(crate) fn resource_row_matches_query(record: &ResourceRow, query: &str) -> b
         record.resource_path.as_str(),
         record.relative_path.as_deref().unwrap_or_default(),
         record.resource_note.as_str(),
+        record.ocr_text.as_str(),
     ]
     .iter()
     .any(|value| value.to_lowercase().contains(query))
@@ -1385,7 +1389,8 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
                         COALESCE(last_used_at, ''),
                         CAST(COALESCE(resource_external, 0) AS INTEGER),
                         CAST(COALESCE(pinned, 0) AS INTEGER),
-                        CAST(COALESCE(resource_missing, 0) AS INTEGER)
+                        CAST(COALESCE(resource_missing, 0) AS INTEGER),
+                        COALESCE(ocr_text, '')
                  FROM clipboard_records
                  WHERE storage_mode = 'resource'",
             )
@@ -1410,6 +1415,7 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
                 let resource_external = row.get::<_, i64>(15)?;
                 let pinned = row.get::<_, i64>(16)?;
                 let resource_missing = row.get::<_, i64>(17)?;
+                let ocr_text = row.get::<_, String>(18)?;
 
                 let path = if resource_path.is_empty() {
                     None
@@ -1446,6 +1452,7 @@ pub(crate) fn get_resource_records_inner<R: Runtime>(
                     pinned,
                     resource_missing,
                     tags: Vec::new(),
+                    ocr_text,
                 })
             })
             .map_err(|e| e.to_string())?;

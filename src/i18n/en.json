@@ -68,6 +68,8 @@
     "storage": "Storage",
     "storagePath": "Data Storage Location",
     "storagePathHint": "Changing file location takes effect after restart",
+    "ocrSearch": "Image text search (OCR)",
+    "ocrSearchHint": "Extracts text inside resource images with a local engine in the background, so keywords visible in screenshots become searchable. Fully local — nothing leaves your machine; on first launch a large library is processed gradually in the background.",
     "restartHint": "Storage path changed, restart required to take effect",
     "backupMissingFilesHint": "Restore finished; {{count}} resource records point to files missing from disk, now marked \"Missing\" in the resource list",
     "restartNow": "Restart Now",

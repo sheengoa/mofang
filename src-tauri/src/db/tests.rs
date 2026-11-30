@@ -707,7 +707,9 @@ mod resource_command_tests {
                  use_count INTEGER DEFAULT 0,
                  touched_ms INTEGER DEFAULT 0,
                  pinned INTEGER NOT NULL DEFAULT 0,
-                 resource_missing INTEGER NOT NULL DEFAULT 0
+                 resource_missing INTEGER NOT NULL DEFAULT 0,
+                 ocr_text TEXT DEFAULT '',
+                 ocr_state INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE IF NOT EXISTS trash_items (
                  id TEXT PRIMARY KEY,

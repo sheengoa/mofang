@@ -519,3 +519,26 @@ describe("listAiModels 模型清单拉取（2026-11-18「获取模型列表」�
     await expect(useSettingsStore.getState().listAiModels("ch-x")).rejects.toThrow("渠道不存在");
   });
 });
+
+describe("setOcrSearchEnabled（图片文字检索开关）", () => {
+  it("默认开、双向往返落库、不触发任何额外命令", async () => {
+    // 默认态：settings 未带 ocr_search_enabled 时视为开启（本地引擎零上传）。
+    expect(useSettingsStore.getState().ocrSearchEnabled).toBe(true);
+
+    await useSettingsStore.getState().setOcrSearchEnabled(false);
+    expect(useSettingsStore.getState().ocrSearchEnabled).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "ocr_search_enabled",
+      value: "0",
+    });
+
+    invokeMock.mockClear();
+    await useSettingsStore.getState().setOcrSearchEnabled(true);
+    expect(useSettingsStore.getState().ocrSearchEnabled).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "ocr_search_enabled",
+      value: "1",
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("upload_pending_error_reports");
+  });
+});
