@@ -246,6 +246,17 @@ pub(crate) fn rename_tag_conn(
     }
     let old_id = find_tag_id(conn, old)?.ok_or("标签不存在")?;
     let new_id = ensure_tag_id(conn, new)?;
+    if old_id == new_id {
+        // 重命名为自己的大小写变体：NOCASE 下查到同一 id，合并 SQL 会
+        // 反向自删（链接先复制到自己→清旧→删标签全部落空）；此处语义
+        // 退化为更新显示大小写，链接原样保留。
+        conn.execute(
+            "UPDATE tags SET name = ?1 WHERE id = ?2",
+            params![new, old_id],
+        )
+        .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     // 逐条搬运并跳过重复（同一记录两边都挂时 PK 冲突），而非
     // UPDATE record_tags SET tag_id——那会撞 PRIMARY KEY 中断整批。

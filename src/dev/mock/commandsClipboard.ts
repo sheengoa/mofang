@@ -61,14 +61,14 @@ const mockGroupsTree = () => [
 // 详情页内联编辑的内存补丁：update_clipboard_record_content 写这里，
 // list_clipboard_records / get_clipboard_record_content 读取时应用。
 const clipboardContentPatches = new Map<string, string>();
-// 资源标签内存态（recordId → 标签名）：种子只挂剧本文件——批量深滚
-// 资源必须保持无标签（滚动锚点 e2e 依赖「批量卡同构等高、整列高度
-// 首帧确定」的前提，异构标签行会破坏锚点基准）；过滤/详情/批量三条
-// 标签 e2e 链路以剧本记录与新打标签覆盖。目录计数由映射实时推导
-// （list_all_tags case 处）。
+// 资源标签内存态（recordId → 标签名）：种子挂库根的视频记录——刻意不碰
+// scripts 分组（滚动锚点 e2e 依赖「组内卡片同构等高、整列高度首帧确定」
+// 的前提，异构标签行会把渲染化残差尾部推过容差线，实测 error=102.6 vs
+// ±100px），也不碰批量深滚卡（同前提）。过滤/详情/批量三条标签 e2e 链路
+// 以该记录与新打标签覆盖。目录计数由映射实时推导（list_all_tags case 处）。
 const mockRecordTags = new Map<string, string[]>();
-const mockTagCatalog = new Set<string>(["剧本"]);
-mockRecordTags.set("rec-script-1", ["剧本"]);
+const mockTagCatalog = new Set<string>(["素材"]);
+mockRecordTags.set("rec-video-1", ["素材"]);
 // 标签输入归一化（trim / 去空 / 小写键去重），非法输入回 null。
 function normalizeMockTags(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null;

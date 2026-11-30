@@ -27,14 +27,17 @@ export function useResourceDetailTags({
   // 失败回滚的快照：并发连点时始终回退到最近一次成功态。
   const savedTagsRef = useRef<string[]>(record.tags ?? []);
 
-  // 记录切换重置草稿与联想（标签绑定单条记录）。
+  // 记录切换重置草稿与联想（标签绑定单条记录）。依赖用拼接键而非
+  // 数组身份：无关修补（备注保存等）会重建 record 对象，数组身份随
+  // 之变化，按身份比较会在输入中途无谓清空草稿。
+  const tagListKey = record.tags?.join("\u{1f}") ?? "";
   useEffect(() => {
-    const next = record.tags ?? [];
+    const next = tagListKey ? tagListKey.split("\u{1f}") : [];
     setTags(next);
     savedTagsRef.current = next;
     setTagInput("");
     setTagError(null);
-  }, [record.id, record.tags]);
+  }, [record.id, tagListKey]);
 
   // 联想数据：挂载与记录切换时拉一次全库标签清单（含计数，本处只用名）；
   // 批量打标/其他详情编辑广播 resource-tags-changed 后同步刷新。

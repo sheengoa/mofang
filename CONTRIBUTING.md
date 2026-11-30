@@ -39,7 +39,7 @@ CI（`.github/workflows/ci.yml`）在 push/PR 时跑同一套，另有 Windows �
 
 1. **语言领地**：UI 只用 TypeScript（`src/`），系统层只用 Rust（`src-tauri/`），样式只用纯 CSS（`src/styles/`，不引预处理器），工具链脚本只用 Node ESM（`scripts/*.mjs`）。
 2. **扩展名单一配置源**：媒体扩展名只改 `config/media-types.json`，然后 `pnpm gen:media-types` 重新生成 TS/Rust 代码并一并提交生成物。
-3. **领域规则全局共享**：`src/testing/architectureGuard.test.ts` 固化了 29 条规则（扩展名唯一源、domain 层依赖方向、画布域与热点文件 1000 行上限、命令面三方对齐等）。新增例外必须修改守卫测试本身——这是刻意的「强制过评审」。
+3. **领域规则全局共享**：`src/testing/architectureGuard.test.ts` 固化了 31 条规则（扩展名唯一源、domain 层依赖方向、行数上限——画布域 1000 行 + 前端全域 1600 行 + Rust 2000 行、命令面三方对齐等）。新增例外必须修改守卫测试本身——这是刻意的「强制过评审」。
 4. **画布/热点文件行数上限**：源文件超 1000 行会红，拆分模式参考 `src/pages/CanvasPage/`（nodes/engine/layers）与 `src/pages/ResourcePage/`（hooks + 叶子组件）。
 5. **新增 IPC 命令**：前端 invoke 字面量、`src/dev/mock` case、`lib.rs` generate_handler 清单三方必须对齐（守卫规则 28）；dev mock 命令实现参考 `src/dev/mock/commandsClipboard.ts`。
 6. **i18n**：界面文案中英双语（`src/i18n/zh-CN.json` / `en.json` 平行结构），domain 层不依赖 i18n。

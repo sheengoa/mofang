@@ -504,11 +504,6 @@ pub fn spawn(app: &AppHandle) {
 }
 
 #[cfg(test)]
-pub(crate) fn normalize_for_test(raw: &str) -> String {
-    normalize_ocr_text(raw)
-}
-
-#[cfg(test)]
 mod tests {
     use std::io::Write;
 
@@ -559,16 +554,16 @@ mod tests {
 
     #[test]
     fn normalize_collapses_whitespace_and_caps_length() {
-        assert_eq!(normalize_for_test("  行一 \r\n\r\n  行二\t词  "), "行一 行二词");
+        assert_eq!(normalize_ocr_text("  行一 \r\n\r\n  行二\t词  "), "行一 行二词");
         let long = "字".repeat(OCR_TEXT_MAX_CHARS + 100);
-        assert_eq!(normalize_for_test(&long).chars().count(), OCR_TEXT_MAX_CHARS);
-        assert_eq!(normalize_for_test("   "), "");
+        assert_eq!(normalize_ocr_text(&long).chars().count(), OCR_TEXT_MAX_CHARS);
+        assert_eq!(normalize_ocr_text("   "), "");
 
         // CJK 字间空白丢弃：Windows OCR 把中文按字切开，保留空格会让
         // contains 检索永远落空；英文单词间空格与中英边界空格保留。
-        assert_eq!(normalize_for_test("剪 切 板 · 设 置"), "剪切板 · 设置");
-        assert_eq!(normalize_for_test("settings 剪切板 快捷键"), "settings 剪切板快捷键");
-        assert_eq!(normalize_for_test("EN 最 多 使 用"), "EN 最多使用");
+        assert_eq!(normalize_ocr_text("剪 切 板 · 设 置"), "剪切板 · 设置");
+        assert_eq!(normalize_ocr_text("settings 剪切板 快捷键"), "settings 剪切板快捷键");
+        assert_eq!(normalize_ocr_text("EN 最 多 使 用"), "EN 最多使用");
     }
 
     #[test]

@@ -102,6 +102,16 @@ fn rename_merges_into_existing_target() {
     );
     assert!(rename_tag_conn(&conn, "no-such", "x").is_err());
     assert!(rename_tag_conn(&conn, "深色", "  ").is_err());
+
+    // 重命名为自己的大小写变体（NOCASE 查到同一 id）：不得清空链接，
+    // 语义为更新显示大小写（回归锚点：旧实现走合并 SQL 反向操作，
+    // 会把该标签的全部链接删光）。
+    set_record_tags_conn(&conn, "r1", &["Color".into()]).unwrap();
+    set_record_tags_conn(&conn, "r2", &["color".into()]).unwrap();
+    rename_tag_conn(&conn, "Color", "COLOR").unwrap();
+    assert_eq!(get_record_tags_conn(&conn, "r1").unwrap(), vec!["COLOR"]);
+    assert_eq!(get_record_tags_conn(&conn, "r2").unwrap(), vec!["COLOR"]);
+    assert_eq!(list_all_tags_conn(&conn).unwrap().len(), 1);
 }
 
 #[test]
