@@ -871,4 +871,69 @@ describe("架构守卫：领域规则必须全局共享", () => {
       "domain 不得 import stores（依赖方向自上而下）：类型上移 domain，store 反向 import",
     ).toEqual([]);
   });
+
+  it("规则 30：前端全域源文件行数上限 1600（防下一个 DetailWindow 回潮）", () => {
+    // 2026-11-30 扩域：规则 27 的千行清单只护画布域与少数热点，守卫外
+    // 已长出 StashEditor 1551 / DetailWindow 1511 / projectStore 1389 等
+    // 巨头。本规则给前端全域兜底（非测试 .ts/.tsx 一律 ≤1600 行）；
+    // 现有存量全部低于阈值，豁免清单为零起步——新增例外必须修改本清单
+    // （= 强制过评审），且清单只减不增：拆完即删行。
+    const limit = 1600;
+    const exempted = new Set<string>([]);
+    const offenders = allSources
+      .map((file) => toPosix(file.replace(frontRoot, "")).replace(/^\//, ""))
+      .filter((file) => !exempted.has(file))
+      .filter((file) => readFileSync(join(frontRoot, file), "utf8").split("\n").length > limit);
+    expect(
+      offenders,
+      `前端源文件不得超过 ${limit} 行：按既有模式拆 hooks/叶子组件（参考 ResourcePage 与 CanvasPage 的拆分结构）`,
+    ).toEqual([]);
+    // 豁免清单防陈旧：条目指向的文件必须真实存在（拆分改名后同步删行）。
+    const missing = [...exempted].filter(
+      (file) => !existsSync(join(frontRoot, file)),
+    );
+    expect(missing, "豁免清单存在陈旧条目（文件已不存在）：拆分完成后删除对应豁免行").toEqual([]);
+  });
+
+  it("规则 31：Rust 源文件行数上限 2000（存量豁免冻结，只减不增）", () => {
+    // 2026-11-30 扩域：Rust 侧巨头（resource.rs 3635 / project.rs 3099 /
+    // paste.rs 2534 / clipboard.rs 2127）与 db 测试拆分存量
+    // （resource_command_tests.rs 4217）冻结在豁免清单；2000 行以下的新
+    // 代码自由生长，越线即红。测试文件（*_tests.rs）与生产文件同限。
+    const limit = 2000;
+    const exempted = new Set<string>([
+      "src-tauri/src/db/resource.rs",
+      "src-tauri/src/db/project.rs",
+      "src-tauri/src/paste.rs",
+      "src-tauri/src/clipboard.rs",
+      "src-tauri/src/db/tests/resource_command_tests.rs",
+    ]);
+    const rustRoot = resolve(projectRoot, "src-tauri", "src");
+    const rustSources: string[] = [];
+    const walkRust = (dir: string): void => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) {
+          walkRust(full);
+        } else if (entry.endsWith(".rs")) {
+          rustSources.push(toPosix(full).replace(toPosix(rustRoot) + "/", "src-tauri/src/"));
+        }
+      }
+    };
+    walkRust(rustRoot);
+    const offenders = rustSources
+      .filter((file) => !exempted.has(file))
+      .filter(
+        (file) =>
+          readFileSync(resolve(projectRoot, file), "utf8").split("\n").length > limit,
+      );
+    expect(
+      offenders,
+      `Rust 源文件不得超过 ${limit} 行：按域拆子模块（参考 db/ 与 db/tests/ 的拆分结构）`,
+    ).toEqual([]);
+    const missing = [...exempted].filter(
+      (file) => !existsSync(resolve(projectRoot, file)),
+    );
+    expect(missing, "豁免清单存在陈旧条目（文件已不存在）：拆分完成后删除对应豁免行").toEqual([]);
+  });
 });
