@@ -69,7 +69,7 @@
     "clipboard-manager": null,
     "global-shortcut": null,
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDMyQjhEQkQyQzBCODM2RjgKUldUNE5yakEwdHU0TXB0bUtzOGY5Y3BaejF1bTEraFZJd1pVYmVpTnNDT3VKSWdPS2EwM01oMlYK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2RTA5QzIxMDNFOTNDMzAKUldRd1BPa0RJWnpnMW90VDVhZzBQcjdpQWZ6TGNlMFhBYVE5REpMN2M2dzRZM0d4WnA1c2hlRWkK",
       "endpoints": [
         "https://github.com/sheengoa/mofang/releases/latest/download/latest.json"
       ]

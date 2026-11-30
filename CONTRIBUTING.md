@@ -1,0 +1,57 @@
+# 贡献指南
+
+感谢关注墨坊！本文档帮你把本地跑起来、看懂工程约定、顺利提交第一个 PR。
+
+> English summary: pnpm + Rust toolchain, `pnpm tauri dev` to run, `pnpm lint && pnpm typecheck && pnpm test && pnpm test:rust` must pass before a PR. Architecture rules are enforced by tests — see README's「语言版图与分工」and `src/domain/README.md`. Please open issues with the templates before large changes.
+
+## 环境准备
+
+- Node.js 18+、pnpm（仓库强制 pnpm，`preinstall` 会拦截 npm/yarn）、Rust stable、Tauri CLI
+- Windows：Visual Studio Build Tools（MSVC）；若 VS 装在非默认位置，见 README「本地开发」的启动脚本提示
+- Linux（Ubuntu 24.04）：
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev libxdo-dev xdotool xclip
+```
+
+## 本地开发
+
+```bash
+pnpm install
+pnpm tauri dev      # 开发模式
+pnpm tauri build    # 生产构建
+```
+
+## 提交前必须全绿
+
+| 命令 | 检查内容 |
+|:---|:---|
+| `pnpm lint` | ESLint |
+| `pnpm typecheck` | TypeScript |
+| `pnpm test` | Vitest（含架构守卫测试，见下） |
+| `pnpm test:rust` | Rust 单测（Windows 自动经 RUSTFLAGS 内嵌 manifest） |
+| `pnpm test:e2e` | Playwright e2e（首跑先 `pnpm exec playwright install chromium`） |
+
+CI（`.github/workflows/ci.yml`）在 push/PR 时跑同一套，另有 Windows 编译检查；打 `v*` 标签的发布构建会先重跑全部门禁。
+
+## 工程约定（违反会被架构守卫测试拦下）
+
+1. **语言领地**：UI 只用 TypeScript（`src/`），系统层只用 Rust（`src-tauri/`），样式只用纯 CSS（`src/styles/`，不引预处理器），工具链脚本只用 Node ESM（`scripts/*.mjs`）。
+2. **扩展名单一配置源**：媒体扩展名只改 `config/media-types.json`，然后 `pnpm gen:media-types` 重新生成 TS/Rust 代码并一并提交生成物。
+3. **领域规则全局共享**：`src/testing/architectureGuard.test.ts` 固化了 29 条规则（扩展名唯一源、domain 层依赖方向、画布域与热点文件 1000 行上限、命令面三方对齐等）。新增例外必须修改守卫测试本身——这是刻意的「强制过评审」。
+4. **画布/热点文件行数上限**：源文件超 1000 行会红，拆分模式参考 `src/pages/CanvasPage/`（nodes/engine/layers）与 `src/pages/ResourcePage/`（hooks + 叶子组件）。
+5. **新增 IPC 命令**：前端 invoke 字面量、`src/dev/mock` case、`lib.rs` generate_handler 清单三方必须对齐（守卫规则 28）；dev mock 命令实现参考 `src/dev/mock/commandsClipboard.ts`。
+6. **i18n**：界面文案中英双语（`src/i18n/zh-CN.json` / `en.json` 平行结构），domain 层不依赖 i18n。
+7. **命名兼容契约**：界面「快捷输入」对应代码 `quick_input`/`phrases`；资源库磁盘约定 `.copy-creator/attachments` 前缀不变（数据兼容）。
+
+## 提交与 Pull Request
+
+- 提交信息用中文、说明「为什么」而不只是「改了什么」——参考 `git log` 现有风格
+- 大改动请先开 issue（模板见 `.github/ISSUE_TEMPLATE/`）讨论方案
+- PR 保持自包含：一个 PR 一件事，测试随代码走
+- 涉及数据形态的改动（schema 迁移、磁盘布局）必须考虑旧库升级路径与回填，测试覆盖升级前后
+
+## 许可证
+
+提交即表示同意代码以 [MIT](LICENSE) 许可证随本项目分发。
