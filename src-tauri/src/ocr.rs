@@ -14,7 +14,6 @@
 //! V1 边界：独立图片文件（type=image，或 file 记录按扩展名判图）参与；
 //! .md 暂存的图片附件不提取（正文文本本身可搜，图内文字暂缺）。
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -369,7 +368,10 @@ fn is_image_path(path: &str) -> bool {
 /// - 图片扩展名 → 返回待提取 (id, path)
 /// - 非图片资源行（含 .md 暂存）→ 置 1（无需提取，永不再扫）
 /// - 图片但文件缺失/超限 → 置 2（跳过终态；复活场景见模块注释）
+/// - 图片刚落盘（<60s）→ 本轮跳过（保持 0）：文件可能仍在写盘，此刻
+///   解码失败会被误判成永久失败；等下一轮（30s 后）再提取。
 fn scan_batch<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Vec<(String, PathBuf)> {
+    const FRESH_FILE_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
     let state = app.state::<DbState>();
     let conn = match state.conn.lock() {
         Ok(conn) => conn,
@@ -395,9 +397,13 @@ fn scan_batch<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Vec<(String, Path
         Ok(rows) => rows,
         Err(_) => return Vec::new(),
     };
+    // 先物化再写库：UPDATE 与 SELECT 同连接交叉（游标未走完就改行）
+    // 在 SQLite 里语义暧昧，物化后游标已关闭，写就是纯写。
+    let scanned: Vec<(String, String, String, String)> = rows
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_default();
     let mut pending = Vec::new();
-    for row in rows.flatten() {
-        let (id, record_type, resource_path, content) = row;
+    for (id, record_type, resource_path, content) in scanned {
         // 图片路径兜底：独立图片记录的 path 字段可能落在 content（历史行）。
         let path_text = if resource_path.is_empty() { content } else { resource_path };
         let image = record_type == "image" || (record_type == "file" && is_image_path(&path_text));
@@ -409,7 +415,19 @@ fn scan_batch<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Vec<(String, Path
         } else {
             match std::fs::metadata(&path) {
                 Ok(meta) if meta.len() > OCR_FILE_MAX_BYTES => Some(OCR_STATE_FAILED),
-                _ => None,
+                Ok(meta) => {
+                    // 刚落盘的文件本轮不碰（可能仍在写盘），保持待提取。
+                    let fresh = meta
+                        .modified()
+                        .ok()
+                        .and_then(|m| m.elapsed().ok())
+                        .is_some_and(|age| age < FRESH_FILE_WINDOW);
+                    if fresh {
+                        continue;
+                    }
+                    None
+                }
+                Err(_) => Some(OCR_STATE_FAILED),
             }
         };
         match verdict {
@@ -492,6 +510,8 @@ pub(crate) fn normalize_for_test(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use rusqlite::Connection;
 
     use super::*;
@@ -556,11 +576,25 @@ mod tests {
         let (app, root) = test_app();
         let handle = app.handle().clone();
         let real_image = root.join("photo.png");
-        std::fs::write(&real_image, b"fake-png-bytes").unwrap();
+        {
+            let mut file = std::fs::File::create(&real_image).unwrap();
+            file.write_all(b"fake-png-bytes").unwrap();
+            // 回拨修改时间躲开「刚落盘跳过」窗口（否则会被当作写盘中跳过本轮）。
+            file.set_times(
+                std::fs::FileTimes::new()
+                    .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120)),
+            )
+            .unwrap();
+        }
         let huge_image = root.join("huge.jpg");
         {
             let file = std::fs::File::create(&huge_image).unwrap();
             file.set_len(OCR_FILE_MAX_BYTES + 1).unwrap();
+            file.set_times(
+                std::fs::FileTimes::new()
+                    .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120)),
+            )
+            .unwrap();
         }
         {
             let state = handle.state::<DbState>();
