@@ -61,6 +61,40 @@ const mockGroupsTree = () => [
 // 详情页内联编辑的内存补丁：update_clipboard_record_content 写这里，
 // list_clipboard_records / get_clipboard_record_content 读取时应用。
 const clipboardContentPatches = new Map<string, string>();
+// 资源标签内存态（recordId → 标签名）：种子只挂剧本文件——批量深滚
+// 资源必须保持无标签（滚动锚点 e2e 依赖「批量卡同构等高、整列高度
+// 首帧确定」的前提，异构标签行会破坏锚点基准）；过滤/详情/批量三条
+// 标签 e2e 链路以剧本记录与新打标签覆盖。目录计数由映射实时推导
+// （list_all_tags case 处）。
+const mockRecordTags = new Map<string, string[]>();
+const mockTagCatalog = new Set<string>(["剧本"]);
+mockRecordTags.set("rec-script-1", ["剧本"]);
+// 标签输入归一化（trim / 去空 / 小写键去重），非法输入回 null。
+function normalizeMockTags(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const name = String(item ?? "").trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(name);
+    }
+  }
+  return out;
+}
+// 清退失去引用的目录项（set/remove 后调用；目录只剩未用种子由 list 侧补零）。
+function pruneMockTagCatalog(): void {
+  const used = new Set<string>();
+  for (const tags of mockRecordTags.values()) {
+    for (const name of tags) used.add(name.toLowerCase());
+  }
+  for (const name of [...mockTagCatalog]) {
+    if (!used.has(name.toLowerCase())) mockTagCatalog.delete(name);
+  }
+}
 // 快捷输入文本短语的正文补丁（详情页内联编辑 → update_phrase）。
 const phraseContentPatches = new Map<string, string>();
 // 新建窗口 save_stash_record 的内存账本：保存的记录 prepend 进列表，
@@ -370,15 +404,24 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 敏感）——新建窗口下拉搜索与浮层的「分组内搜索空态 → 在全部文件
       // 中搜索」兜底都依赖它。文件正文经 mockTextFileBodies 模拟。
       const query = typeof args?.search === "string" ? args.search.trim().toLowerCase() : "";
-      const patched = [...stashSavedRecords, ...stashPromptRecords, ...mockRecords].map((record) =>
-        clipboardContentPatches.has(String(record.id))
+      // 标签过滤（大小写不敏感精确匹配）与后端同语义。
+      const tagFilter = typeof args?.tag === "string" ? args.tag.trim().toLowerCase() : "";
+      const patched = [...stashSavedRecords, ...stashPromptRecords, ...mockRecords].map((record) => {
+        const withPatch = clipboardContentPatches.has(String(record.id))
           ? { ...record, content: clipboardContentPatches.get(String(record.id))! }
-          : record,
-      );
+          : record;
+        return { ...withPatch, tags: mockRecordTags.get(String(record.id)) ?? [] };
+      });
       return patched
         .filter((record) => category === "resources"
           ? record.storage_mode === "resource"
           : record.storage_mode !== "resource")
+        .filter((record) => {
+          if (tagFilter && !(record.tags ?? []).some((name) => name.toLowerCase() === tagFilter)) {
+            return false;
+          }
+          return true;
+        })
         .filter((record) => {
           if (!query) return true;
           return [record.content, record.resource_path ?? "", mockTextFileBody(record.resource_path ?? record.content)]
@@ -591,17 +634,62 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
     case "import_resource_file":
       return { file_path: "scripts/第一集剧本.txt", kind: "text", name: "第一集剧本.txt" };
 
-    // ── 资源标签（no-op：mock 库不持久标签，详情编辑与批量打标返回
-    // 空集——界面走「还没有标签」空态，不放大为崩溃路径故障）──
-    case "list_all_tags":
-      return [];
+    // ── 资源标签（mock 内存态）：recordId → 标签名数组，目录由当前
+    // 映射实时推导计数。种子覆盖三条链路（过滤/详情/批量）：剧本文件
+    // 挂「剧本」、前 10 条批量资源挂「待整理」；写命令真实变更映射，
+    // 标签过滤下拉与详情/批量打标在浏览器里是活的。
+    case "list_all_tags": {
+      const counts = new Map<string, number>();
+      for (const tags of mockRecordTags.values()) {
+        for (const name of tags) counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+      for (const name of mockTagCatalog) {
+        if (!counts.has(name)) counts.set(name, 0);
+      }
+      return [...counts]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, count]) => ({ name, count }));
+    }
     case "get_record_tags":
-    case "set_record_tags":
-    case "add_record_tags":
-    case "remove_record_tag":
-      return [];
+      return mockRecordTags.get(String(args?.recordId ?? "")) ?? [];
+    case "set_record_tags": {
+      const id = String(args?.recordId ?? "");
+      const names = normalizeMockTags(args?.tags);
+      if (names === null) return [];
+      if (names.length > 0) mockRecordTags.set(id, names);
+      else mockRecordTags.delete(id);
+      for (const name of names) mockTagCatalog.add(name);
+      pruneMockTagCatalog();
+      return names;
+    }
+    case "add_record_tags": {
+      const id = String(args?.recordId ?? "");
+      const incoming = normalizeMockTags(args?.tags);
+      if (incoming === null) return [];
+      const merged = [...(mockRecordTags.get(id) ?? [])];
+      for (const name of incoming) {
+        if (!merged.some((existing) => existing.toLowerCase() === name.toLowerCase())) {
+          merged.push(name);
+        }
+      }
+      mockRecordTags.set(id, merged);
+      for (const name of merged) mockTagCatalog.add(name);
+      return merged;
+    }
+    case "remove_record_tag": {
+      const id = String(args?.recordId ?? "");
+      const target = String(args?.tag ?? "").trim().toLowerCase();
+      const remaining = (mockRecordTags.get(id) ?? []).filter(
+        (name) => name.toLowerCase() !== target,
+      );
+      if (remaining.length > 0) mockRecordTags.set(id, remaining);
+      else mockRecordTags.delete(id);
+      pruneMockTagCatalog();
+      return remaining;
+    }
     case "rename_tag":
     case "delete_tag":
+      // 管理面（重命名/删除标签）V1 mock 不支持变更：返回成功但映射不动。
       return null;
 
     // ── 视频预览授权（编辑器未保存视频走媒体服务白名单）：浏览器无媒体
