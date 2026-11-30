@@ -66,6 +66,26 @@
   box-shadow: var(--seg-item-active-shadow);
 }
 
+/* 工程视图 tab 的 Beta 徽标：明示测试版身份——功能仍在完善，完整说明
+   挂在 tab 的 title 上悬停可见（i18n project.view.betaHint）。琥珀色
+   = 未完工语义，亮暗两态共用 base.css 的 --warning 系令牌；整体半透明
+   + 中字重压淡存在感（用户反馈满色太跳），只淡不换语义。 */
+.project-switch .project-switch-beta {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 0.5px solid var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  opacity: 0.65;
+}
+
 /* --- 剧选择器与下拉 --- */
 .project-show-pick-wrap {
   position: relative;

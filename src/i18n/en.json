@@ -551,7 +551,8 @@
     "view": {
       "switchLabel": "Library view",
       "file": "Files",
-      "project": "Project"
+      "project": "Project",
+      "betaHint": "Project view is in beta: still being polished and not yet feature-complete. Feedback is welcome."
     },
     "show": {
       "episodeCount": "{{count}} episodes",

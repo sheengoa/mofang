@@ -108,9 +108,13 @@ export default function ProjectViewSwitch({ children }: { children?: ReactNode }
           role="tab"
           aria-selected={view === "project"}
           className={view === "project" ? "active" : ""}
+          title={t("project.view.betaHint")}
           onClick={() => setView("project")}
         >
           {t("project.view.project")}
+          {/* Beta 徽标：明示工程视图为测试版、仍在完善（完整说明走
+              tab 的 title 悬停可见，详见 i18n project.view.betaHint）。 */}
+          <span className="project-switch-beta" aria-hidden="true">Beta</span>
         </button>
       </div>
       {/* children 为 false（工程视图）时也要有 spacer 把剧选择器推到行尾；

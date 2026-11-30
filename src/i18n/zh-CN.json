@@ -551,7 +551,8 @@
     "view": {
       "switchLabel": "资源页视图",
       "file": "文件视图",
-      "project": "工程视图"
+      "project": "工程视图",
+      "betaHint": "工程视图为 Beta 测试版：功能仍在完善中，尚未达到完整体验，遇到问题欢迎反馈"
     },
     "show": {
       "episodeCount": "共 {{count}} 集",
