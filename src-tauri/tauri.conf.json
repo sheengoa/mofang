@@ -41,6 +41,11 @@
   "bundle": {
     "active": true,
     "targets": ["appimage", "deb", "nsis", "msi"],
+    "publisher": "MoFang (墨坊) Contributors",
+    "category": "Productivity",
+    "copyright": "MIT License, MoFang (墨坊) Contributors",
+    "shortDescription": "PC 内容创作工作台：剪切板、快捷输入、资源库与 AI 分镜画布",
+    "longDescription": "墨坊 MoFang 是面向内容创作者的桌面工作台，覆盖「收集素材 → 管理资产 → AI 创作成片」链路：剪切板历史与全文检索、快捷输入、本地资源库（分组/标注/版本/回收站）、自由画布 AI 生图与工程画布剧集分镜管理。",
     "resources": {
       "resources/ffmpeg": "ffmpeg"
     },

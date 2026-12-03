@@ -400,8 +400,45 @@ writeFileSync(
     changelog.slice(headerEnd + "<!-- 新版本插入位置 -->".length),
 );
 
+// 2.5 Flathub metainfo 发布条目：AppStream <releases> 段自动追加新版本
+// （packaging/flatpak/ai.sheengo.mofang.metainfo.xml，其余字段人工维护）。
+// 文件缺失（历史 checkout / 结构变更）时跳过并提示，不挡发布。
+const metainfoPath = join(repoRoot, "packaging/flatpak/ai.sheengo.mofang.metainfo.xml");
+let metainfoUpdated = false;
+try {
+  const metainfo = readFileSync(metainfoPath, "utf8");
+  if (metainfo.includes(`<release version="${version}"`)) {
+    console.log(`metainfo 已含 ${version} 条目，跳过。`);
+  } else {
+    const releasesMatch = metainfo.match(/[ \t]*<releases>\r?\n/);
+    if (!releasesMatch) {
+      console.error("metainfo 缺少 <releases> 段，请检查 packaging/flatpak/ 结构。");
+      process.exit(1);
+    }
+    const eol = metainfo.includes("\r\n") ? "\r\n" : "\n";
+    const insertAt = releasesMatch.index + releasesMatch[0].length;
+    const entry = `    <release version="${version}" date="${today}"/>${eol}`;
+    writeFileSync(metainfoPath, metainfo.slice(0, insertAt) + entry + metainfo.slice(insertAt));
+    metainfoUpdated = true;
+  }
+} catch (e) {
+  if (e.code === "ENOENT") {
+    console.log("metainfo 不存在，跳过 Flathub 发布条目。");
+  } else {
+    throw e;
+  }
+}
+
 // 3. 提交 + 打 tag。
-run(`git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock CHANGELOG.md`);
+const releaseFiles = [
+  "package.json",
+  "src-tauri/tauri.conf.json",
+  "src-tauri/Cargo.toml",
+  "src-tauri/Cargo.lock",
+  "CHANGELOG.md",
+];
+if (metainfoUpdated) releaseFiles.push("packaging/flatpak/ai.sheengo.mofang.metainfo.xml");
+run(`git add ${releaseFiles.join(" ")}`);
 run(`git commit -m "工程：发布 ${version}，统一四处版本号"`);
 run(`git tag v${version}`);
 console.log(`已同步四处版本号并生成 CHANGELOG 草稿（自 ${lastTag}，${sectionLines.filter((l) => l).length - 3} 条），提交并打标签 v${version}。`);

@@ -5,6 +5,12 @@ name: Build
 # Windows：Rust 编译检查与 lib 测试，Windows 专属代码与分隔符敏感用例只在
 # Windows 上暴露），全部通过后才构建并发布 GitHub Release，最后把安装包
 # 自动同步到官网 mofang.sheengo.ai。
+#
+# 可选开关（均按 Secrets 在场与否自动启用，缺席只打 notice 不失败）：
+# - TAURI_SIGNING_PRIVATE_KEY：更新产物（.sig + latest.json）
+# - WINGET_TOKEN：发版自动向 winget-pkgs 提新版本 PR（winget-submit）
+# - AUR_SSH_KEY：发版自动更新 AUR mofang-bin 包（aur-publish）
+#   后两者的开通步骤见 config/distribution.md
 on:
   workflow_dispatch:
     inputs:
@@ -308,3 +314,49 @@ jobs:
           tar czf - -C site-sync . | ssh -i deploy_key -p 60433 \
             -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
             ao@45.207.222.131
+
+  # winget 自动提交：发版后用官方 wingetcreate 把 NSIS 安装包直链提交 PR
+  # 到 microsoft/winget-pkgs（PackageIdentifier: Sheengo.MoFang）。首次上架
+  # 需人工一次（winget-pkgs 不接受凭空新包，见 config/distribution.md），
+  # 首包合入后的每个 v* tag 自动跟进；token 缺席只打 notice 不失败。
+  winget-submit:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: 提交新版本到 winget-pkgs
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINGET_TOKEN)) {
+            Write-Output "::notice::未配置 WINGET_TOKEN，跳过 winget 提交（开通见 config/distribution.md）"
+            exit 0
+          }
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $url = "https://github.com/sheengoa/mofang/releases/download/$($env:GITHUB_REF_NAME)/MoFang_$($version)_x64-setup.exe"
+          # 提交前探活安装包直链：Release 刚发布，资产可能在同步延迟中。
+          $head = Invoke-WebRequest -Uri $url -Method Head -MaximumRedirection 5
+          if ($head.StatusCode -ne 200) { throw "安装包直链不可达: $url" }
+          Invoke-WebRequest -Uri "https://aka.ms/wingetcreate/latest" -OutFile "$env:RUNNER_TEMP\wingetcreate.exe"
+          & "$env:RUNNER_TEMP\wingetcreate.exe" update Sheengo.MoFang `
+            --version $version --urls $url `
+            --token $env:WINGET_TOKEN --submit-to-winget-pkgs
+
+  # AUR 自动提交：发版后由 publish-aur.mjs 生成 PKGBUILD/.SRCINFO（deb
+  # payload 解包路线），推送 ssh://aur@aur.archlinux.org/mofang-bin.git。
+  # 需 AUR 账号与 SSH key（Secrets.AUR_SSH_KEY，开通见 config/distribution.md）；
+  # key 缺席只打 notice 不失败。
+  aur-publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 提交新版本到 AUR（mofang-bin）
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: node scripts/publish-aur.mjs --tag "$GITHUB_REF_NAME"

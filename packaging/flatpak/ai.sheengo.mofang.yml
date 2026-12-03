@@ -1,0 +1,93 @@
+# 墨坊 MoFang Flathub manifest（草稿：需 Linux flatpak-builder 实测一轮，
+# 见 config/flathub.md 的验证步骤；提交走 Flathub 开发者门户，不走本仓库）。
+#
+# 与 tauri 打包产物的三个对应关系：
+# 1. app-id 同 tauri.conf.json identifier（ai.sheengo.mofang）。
+# 2. ffmpeg 抽帧引擎不随包自带（canvas_media.rs 按「资源目录 → PATH」
+#    解析），沙箱内用 org.freedesktop.Platform.ffmpeg-full 扩展补齐。
+# 3. mofang-ctl 控制器随 deb/AppImage 分发；Flatpak 沙箱里全局快捷键由
+#    窗口内 tauri-plugin-global-shortcut 承担（沙箱无 X11 全局注入），
+#    mofang-ctl 不入包——需另配外部快捷键的用户用 deb/AppImage 渠道。
+id: ai.sheengo.mofang
+runtime: org.freedesktop
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-library-path: true
+command: mofang
+separate-locales: false
+finish-args:
+  # WebView（webkit2gtk）与渲染必需。
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --device=dri
+  # AI 生图渠道请求（OpenAI/Gemini 全转发在 Rust 侧）。
+  - --share=network
+  # 音频内嵌预览播放。
+  - --socket=pulseaudio
+  # 系统通知（自动备份失败、定时粘贴提醒等）。
+  - --talk-name=org.freedesktop.Notifications
+  # 资源库/备份目录用户自定义位置：走 portal 文件选择器授权，
+  # 不默认放开整盘（host 文件系统按需经 xdg-open 主机端处理）。
+  - --filesystem=xdg-documents
+modules:
+  # 前端：沙箱内无 pnpm，用 npm + lockfile 等价物（packageManager 字段
+  # 的 pnpm@11 需要 corepack；如首跑报 lockfile 版本差异，先在本机
+  # `pnpm export-deps-table` 或改用 corepack enable 的 node22 扩展）。
+  - name: mofang-frontend
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/node22/bin
+    build-commands:
+      - corepack enable pnpm
+      - pnpm install --frozen-lockfile
+      - pnpm run build
+      - mv dist /app/dist
+    sources:
+      - type: dir
+        path: ../..
+
+  # 应用本体：cargo 离线构建（flatpak-builder 构建期无网络，依赖走
+  # vendor 目录）。首次实测前需在本机生成 vendor 包并回填 sources：
+  #   cd src-tauri && cargo vendor vendor && cargo vendor vendor > .cargo-vendor-config.toml
+  # 然后把 vendor/ 打 tar 加入 sources（type: tar/Dir），构建命令带
+  # CARGO_NET_OFFLINE=true。
+  - name: mofang
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/mofang/cargo-home
+        CARGO_NET_OFFLINE: "true"
+    build-commands:
+      # 前端产物已就位 /app/dist；tauri.conf.json 的 frontendDist 指向
+      # ../dist，构建时用 config 覆盖对齐沙箱路径。
+      - cd src-tauri && cargo --version && cargo build --release --offline
+      - install -Dm755 src-tauri/target/release/mofang /app/bin/mofang
+      # ffmpeg 资源不打包（沙箱用 ffmpeg-full 扩展，见文件头说明 2）。
+      - install -Dm644 packaging/flatpak/ai.sheengo.mofang.metainfo.xml
+        /app/share/metainfo/ai.sheengo.mofang.metainfo.xml
+      - install -Dm644 src-tauri/icons/128x128.png
+        /app/share/icons/hicolor/128x128/apps/ai.sheengo.mofang.png
+      - install -Dm644 src-tauri/icons/32x32.png
+        /app/share/icons/hicolor/32x32/apps/ai.sheengo.mofang.png
+      # .desktop 由打包命令生成一份最小款（Flathub 不读 deb 的 desktop）。
+      - |
+        install -Dm644 /dev/stdin /app/share/applications/ai.sheengo.mofang.desktop <<'EOF'
+        [Desktop Entry]
+        Type=Application
+        Name=MoFang
+        Exec=mofang
+        Icon=ai.sheengo.mofang
+        Categories=Office;ProjectManagement;
+        EOF
+    sources:
+      - type: dir
+        path: ../..
