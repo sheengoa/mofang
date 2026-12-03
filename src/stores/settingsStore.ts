@@ -167,6 +167,10 @@ interface SettingsState {
   autoBackupDir: string;
   /** 自动备份保留份数（1..=50，默认 8）。 */
   autoBackupKeepCount: number;
+  /** 备份密码（空 = 不加密）：手动导出与每周自动备份共用；密码只存本机
+   *  settings 表不随备份文件走（backup.rs age 全包裹），忘记密码备份
+   *  不可恢复。 */
+  backupPassword: string;
   /** 关于页 Star 横幅关闭记忆（× 后不再展示）。 */
   starBannerDismissed: boolean;
   /** 采集暂停（托盘/设置页可切）：暂停期间复制内容完全不记录。 */
@@ -208,6 +212,7 @@ interface SettingsState {
   setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupDir: (dir: string) => Promise<void>;
   setAutoBackupKeepCount: (count: number) => Promise<void>;
+  setBackupPassword: (password: string) => Promise<void>;
   dismissStarBanner: () => Promise<void>;
   setClipboardPaused: (enabled: boolean) => Promise<void>;
   setLanguage: (lang: string) => Promise<void>;
@@ -276,6 +281,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   autoBackupEnabled: false,
   autoBackupDir: "",
   autoBackupKeepCount: AUTO_BACKUP_KEEP_DEFAULT,
+  backupPassword: "",
   starBannerDismissed: false,
   clipboardPaused: false,
   clipboardMaxRecords: 0,
@@ -347,6 +353,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         autoBackupEnabled: settings.auto_backup_enabled === "1",
         autoBackupDir: settings.auto_backup_dir || "",
         autoBackupKeepCount: parseAutoBackupKeepCount(settings.auto_backup_keep_count),
+        backupPassword: settings.backup_password || "",
         starBannerDismissed: settings.star_banner_dismissed === "1",
         clipboardPaused: settings.clipboard_paused === "1",
         clipboardMaxRecords: parseMaxRecords(settings.clipboard_max_records),
@@ -542,6 +549,17 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       await invoke("set_setting", { key: "auto_backup_keep_count", value: String(value) });
     } catch (e) {
       console.error("Failed to save auto-backup keep count:", e);
+    }
+  },
+
+  // 备份密码：即时持久化（空 = 不加密），导出与每周自动备份共用同一把
+  // （后台线程每轮重读，改动零重启生效）。不做 trim——密码是逐字机密。
+  setBackupPassword: async (password) => {
+    set({ backupPassword: password });
+    try {
+      await invoke("set_setting", { key: "backup_password", value: password });
+    } catch (e) {
+      console.error("Failed to save backup password:", e);
     }
   },
 

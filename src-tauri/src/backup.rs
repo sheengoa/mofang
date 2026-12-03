@@ -1,4 +1,7 @@
-// 数据备份：整库导出为 zip（data.db 快照 + 存储附件 + 可选资源库）。
+// 数据备份：整库导出为 zip（data.db 快照 + 存储附件 + 可选资源库），
+// 可选备份密码加密——zip 落临时件后经 age（passphrase/scrypt + ASCII
+// armor）全包裹：整库含 API Key 与资源文件名（分组名会进库内路径），
+// 包体离开本机（云同步/移动盘）时不可读，文件名也随全包裹一并隐藏。
 // 导入分两步解压：data.db 与存储附件先落暂存目录并完成逐表行数、外键
 // 校验，全部通过后资源库条目才就地落位（临时文件 + 原子改名）——校验
 // 失败不触碰现有库；通过后写 storage_path 由重启链式切换。校验强度对齐
@@ -64,7 +67,7 @@ impl BackupState {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct BackupManifest {
     pub format_version: u32,
     pub app_version: String,
@@ -78,6 +81,21 @@ const FORMAT_VERSION: u32 = 1;
 const MANIFEST_NAME: &str = "manifest.json";
 const DB_NAME: &str = "data.db";
 const LIBRARY_PREFIX: &str = "library/";
+
+/// 备份密码的 settings 键：非空即启用加密（手动导出与每周自动备份共用
+/// 同一把密码）。密码只存本机 settings 表，不随备份文件走——包体单独
+/// 泄露（云同步、丢盘）时不可读；忘记密码则该备份不可恢复，UI 有同款
+/// 提示。
+pub const KEY_BACKUP_PASSWORD: &str = "backup_password";
+
+/// age ASCII armor 文件头（自描述密文：导入嗅探据此分流加/解密路径）。
+const AGE_ARMOR_HEADER: &str = "-----BEGIN AGE ENCRYPTED FILE-----";
+
+/// 备份密码（settings 读取）：空/未设置 = 不加密。不做 trim——密码是
+/// 用户逐字输入的机密，静默去空白属于擅自改写。
+pub fn backup_passphrase<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    crate::db::get_setting_sync(app, KEY_BACKUP_PASSWORD).filter(|v| !v.is_empty())
+}
 
 /// 存储树内不需要备份的条目：db 伴随文件（快照由 VACUUM INTO 生成，
 /// wal/shm/journal 不入包）、缩略图与视频海报缓存（缺失时自动再生）。
@@ -135,6 +153,128 @@ fn zip_file_options() -> SimpleFileOptions {
         .unix_permissions(0o644)
 }
 
+/// 加密备份的最终文件名：原目标名追加 `.age` 后缀（已以 `.age` 结尾则
+/// 原样）。扩展名判定走 Path::extension 口径（规则 8 同款，不写
+/// ends_with 点扩展名字面量）。
+fn append_age_extension(target: &Path) -> PathBuf {
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("backup.zip")
+        .to_string();
+    let already_age = Path::new(&name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map_or(false, |e| e.eq_ignore_ascii_case("age"));
+    let new_name = if already_age { name } else { format!("{name}.age") };
+    target.with_file_name(new_name)
+}
+
+/// age 全包裹加密：源文件（zip 临时件）流式加密到目标路径（ASCII armor
+/// 输出，密文自带 `-----BEGIN AGE ENCRYPTED FILE-----` 头，文本编辑器
+/// 打开即可辨识）。scrypt 工作因子走 age 默认档，纯 Rust 实现零系统依赖。
+fn age_encrypt_file(source: &Path, target: &Path, passphrase: &str) -> Result<(), String> {
+    let input = File::open(source).map_err(|e| format!("读取压缩包失败: {e}"))?;
+    let output = File::create(target).map_err(|e| format!("创建加密备份失败: {e}"))?;
+    let mut armored =
+        age::armor::ArmoredWriter::wrap_output(output, age::armor::Format::AsciiArmor)
+            .map_err(|e| format!("初始化加密失败: {e}"))?;
+    let encryptor = age::Encryptor::with_user_passphrase(age::secrecy::SecretString::from(
+        passphrase.to_string(),
+    ));
+    let mut writer = encryptor
+        .wrap_output(&mut armored)
+        .map_err(|e| format!("初始化加密失败: {e}"))?;
+    std::io::copy(&mut BufReader::new(input), &mut writer)
+        .map_err(|e| format!("写入加密数据失败: {e}"))?;
+    writer.finish().map_err(|e| format!("完成加密失败: {e}"))?;
+    armored.finish().map_err(|e| format!("完成加密失败: {e}"))?;
+    Ok(())
+}
+
+/// age 解密到暂存文件。密码错误在 scrypt 头校验即失败（未写任何数据），
+/// 报错信息区分「密码错误」与「不是加密备份」。
+fn age_decrypt_to_file(source: &Path, target: &Path, passphrase: &str) -> Result<(), String> {
+    let input = File::open(source).map_err(|e| format!("读取备份文件失败: {e}"))?;
+    let armored = age::armor::ArmoredReader::new(input);
+    let decryptor = age::Decryptor::new(armored)
+        .map_err(|_| "此备份已损坏，不是有效的加密备份".to_string())?;
+    let identity = age::scrypt::Identity::new(age::secrecy::SecretString::from(
+        passphrase.to_string(),
+    ));
+    let mut reader = decryptor
+        .decrypt(std::iter::once(&identity as _))
+        .map_err(|_| "备份密码错误，或备份已损坏".to_string())?;
+    let mut output = File::create(target).map_err(|e| format!("创建解密暂存失败: {e}"))?;
+    std::io::copy(&mut reader, &mut output).map_err(|e| format!("解密失败: {e}"))?;
+    Ok(())
+}
+
+/// 打开的备份：zip 归档 + 加密备份的解密暂存文件守卫。暂存文件生命周期
+/// 与归档一致——导入/预览结束（含全部错误路径）自动删除。
+struct OpenedBackup {
+    archive: ZipArchive<BufReader<File>>,
+    temp_decrypted: Option<PathBuf>,
+}
+
+impl Drop for OpenedBackup {
+    fn drop(&mut self) {
+        if let Some(temp) = &self.temp_decrypted {
+            let _ = std::fs::remove_file(temp);
+        }
+    }
+}
+
+/// 打开备份文件：按文件头嗅探分流——age armor 开头走「密码解密 → 暂存
+/// zip」路径（未给密码报「已加密」引导 UI 弹密码框），否则按裸 zip 处理
+/// （密码参数忽略：旧版未加密备份照常导入，向后兼容）。
+fn open_backup_archive(path: &Path, password: Option<&str>) -> Result<OpenedBackup, String> {
+    let mut probe = File::open(path).map_err(|e| format!("打开备份文件失败: {e}"))?;
+    let mut head = vec![0u8; 64];
+    let n = probe
+        .read(&mut head)
+        .map_err(|e| format!("读取备份文件失败: {e}"))?;
+    let is_armored = String::from_utf8_lossy(&head[..n])
+        .trim_start()
+        .starts_with(AGE_ARMOR_HEADER);
+    if !is_armored {
+        let file = File::open(path).map_err(|e| format!("打开备份文件失败: {e}"))?;
+        let archive =
+            ZipArchive::new(BufReader::new(file)).map_err(|e| format!("读取压缩包失败: {e}"))?;
+        return Ok(OpenedBackup {
+            archive,
+            temp_decrypted: None,
+        });
+    }
+    let passphrase = password
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| "此备份已加密，请输入备份密码".to_string())?;
+    let temp = std::env::temp_dir()
+        .join(format!("mofang-backup-decrypt-{}", uuid::Uuid::new_v4()));
+    age_decrypt_to_file(path, &temp, passphrase)?;
+    let file = File::open(&temp).map_err(|e| format!("读取解密暂存失败: {e}"))?;
+    let archive = ZipArchive::new(BufReader::new(file))
+        .map_err(|_| "解密后的内容不是有效的备份包，密码可能不正确".to_string())?;
+    Ok(OpenedBackup {
+        archive,
+        temp_decrypted: Some(temp),
+    })
+}
+
+/// 从已打开的归档读清单（导入与预览共用：加密备份只解密一次）。
+fn manifest_from_archive(
+    archive: &mut ZipArchive<BufReader<File>>,
+) -> Result<BackupManifest, String> {
+    let mut entry = archive
+        .by_name(MANIFEST_NAME)
+        .map_err(|_| "压缩包内没有 manifest.json，不是有效的墨坊 MoFang 备份".to_string())?;
+    let mut json = Vec::new();
+    entry
+        .read_to_end(&mut json)
+        .map_err(|e| format!("读取清单失败: {e}"))?;
+    serde_json::from_slice(&json).map_err(|e| format!("解析清单失败: {e}"))
+}
+
 fn add_dir_to_zip<R: Runtime>(
     app: &AppHandle<R>,
     writer: &mut ZipWriter<File>,
@@ -174,11 +314,13 @@ fn add_dir_to_zip<R: Runtime>(
 
 /// 导出整库为 zip。data.db 用 VACUUM INTO 生成紧凑一致快照；
 /// 存储目录整树打包（缓存黑名单除外）；资源库可选。
+/// `passphrase` 非空时最终产物为 age 加密（目标名追加 `.age`）。
 pub fn export_backup_internal<R: Runtime>(
     app: &AppHandle<R>,
     target_zip: &Path,
     include_library: bool,
     cancel: &AtomicBool,
+    passphrase: Option<&str>,
 ) -> Result<u64, String> {
     if let Some(parent) = target_zip.parent() {
         if !parent.as_os_str().is_empty() {
@@ -207,6 +349,18 @@ pub fn export_backup_internal<R: Runtime>(
             .and_then(|name| name.to_str())
             .unwrap_or("backup.zip")
     ));
+    // 加密导出的最终目标（原目标名 + .age）与其隐藏临时件：同样只在
+    // 最后一步触碰目标路径上的旧文件。
+    let encrypted_target = passphrase.map(|_| append_age_extension(target_zip));
+    let staging_final = encrypted_target.as_ref().map(|final_target| {
+        target_zip.with_file_name(format!(
+            ".mofang-exporting-{}",
+            final_target
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("backup.zip.age")
+        ))
+    });
     let export_result = (|| -> Result<u64, String> {
         let file = File::create(&staging_zip).map_err(|e| format!("创建导出文件失败: {e}"))?;
         let mut writer = ZipWriter::new(file);
@@ -257,10 +411,26 @@ pub fn export_backup_internal<R: Runtime>(
         writer.finish().map_err(|e| format!("完成压缩包失败: {e}"))?;
         // 落位：Windows 不允许 rename 覆盖已存在文件，先移除旧目标；
         // 此前全部写入都发生在临时件上，旧备份在失败路径下完好。
-        if target_zip.exists() {
-            std::fs::remove_file(target_zip).map_err(|e| format!("替换旧备份失败: {e}"))?;
+        // 加密导出：zip 临时件先 age 全包裹到加密临时件，再落位最终名。
+        match (&encrypted_target, &staging_final, passphrase) {
+            (Some(final_target), Some(staging_encrypted), Some(pass)) => {
+                age_encrypt_file(&staging_zip, staging_encrypted, pass)?;
+                if final_target.exists() {
+                    std::fs::remove_file(final_target)
+                        .map_err(|e| format!("替换旧备份失败: {e}"))?;
+                }
+                std::fs::rename(staging_encrypted, final_target)
+                    .map_err(|e| format!("落位备份文件失败: {e}"))?;
+                let _ = std::fs::remove_file(&staging_zip);
+            }
+            _ => {
+                if target_zip.exists() {
+                    std::fs::remove_file(target_zip).map_err(|e| format!("替换旧备份失败: {e}"))?;
+                }
+                std::fs::rename(&staging_zip, target_zip)
+                    .map_err(|e| format!("落位备份文件失败: {e}"))?;
+            }
         }
-        std::fs::rename(&staging_zip, target_zip).map_err(|e| format!("落位备份文件失败: {e}"))?;
         Ok(processed as u64)
     })();
 
@@ -268,23 +438,20 @@ pub fn export_backup_internal<R: Runtime>(
     if export_result.is_err() {
         // 失败/取消只清临时件，目标路径上已有的旧备份保持原样。
         let _ = std::fs::remove_file(&staging_zip);
+        if let Some(staging_encrypted) = &staging_final {
+            let _ = std::fs::remove_file(staging_encrypted);
+        }
     }
     export_result
 }
 
-/// 读取 zip 清单，供导入前向用户展示概要。
-pub fn preview_backup_internal(zip_path: &Path) -> Result<BackupManifest, String> {
-    let file = File::open(zip_path).map_err(|e| format!("打开备份文件失败: {e}"))?;
-    let mut archive =
-        ZipArchive::new(BufReader::new(file)).map_err(|e| format!("读取压缩包失败: {e}"))?;
-    let mut entry = archive
-        .by_name(MANIFEST_NAME)
-        .map_err(|_| "压缩包内没有 manifest.json，不是有效的墨坊 MoFang 备份".to_string())?;
-    let mut json = Vec::new();
-    entry
-        .read_to_end(&mut json)
-        .map_err(|e| format!("读取清单失败: {e}"))?;
-    serde_json::from_slice(&json).map_err(|e| format!("解析清单失败: {e}"))
+/// 读取备份清单，供导入前向用户展示概要。加密备份须给对密码。
+pub fn preview_backup_internal(
+    zip_path: &Path,
+    password: Option<&str>,
+) -> Result<BackupManifest, String> {
+    let mut opened = open_backup_archive(zip_path, password)?;
+    manifest_from_archive(&mut opened.archive)
 }
 
 fn open_connection(path: &Path) -> Result<rusqlite::Connection, String> {
@@ -304,10 +471,14 @@ fn open_connection(path: &Path) -> Result<rusqlite::Connection, String> {
 pub fn import_backup_internal<R: Runtime>(
     app: &AppHandle<R>,
     zip_path: &Path,
+    password: Option<&str>,
     restore_library_to: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<serde_json::Value, String> {
-    let manifest = preview_backup_internal(zip_path)?;
+    // 打开一次（加密备份只解密一次），清单与两步解压共用同一归档；
+    // OpenedBackup drop 时自动清理解密暂存文件（含错误路径）。
+    let mut opened = open_backup_archive(zip_path, password)?;
+    let manifest = manifest_from_archive(&mut opened.archive)?;
     if manifest.format_version > FORMAT_VERSION {
         return Err(format!(
             "备份格式版本过新（{} > {}），请先升级应用",
@@ -345,17 +516,14 @@ pub fn import_backup_internal<R: Runtime>(
     }
 
     let extract_result = (|| -> Result<(), String> {
-        let file = File::open(zip_path).map_err(|e| format!("打开备份文件失败: {e}"))?;
-        let mut archive = ZipArchive::new(BufReader::new(file))
-            .map_err(|e| format!("读取压缩包失败: {e}"))?;
         // 第一步：data.db 与存储附件落暂存目录，随后立即校验。库文件是
         // 就地覆盖式恢复，绝不能在校验之前落位——否则行数/外键校验失败
         // 时，用户的现有库已被部分覆盖且无法回滚。
-        extract_main_entries(app, &mut archive, &restore_dir, cancel)?;
+        extract_main_entries(app, &mut opened.archive, &restore_dir, cancel)?;
         validate_staged_db(&restore_dir.join(DB_NAME), &manifest)?;
         // 第二步：全部校验通过后，库条目才解压到恢复位置。
         if let Some(dir) = &library_dir {
-            extract_library_entries(app, &mut archive, dir, cancel)?;
+            extract_library_entries(app, &mut opened.archive, dir, cancel)?;
         }
         Ok(())
     })();
@@ -604,8 +772,17 @@ pub async fn export_backup(
     let cancel_for_cleanup = cancel.clone();
     let app_for_cleanup = app.clone();
     let target = PathBuf::from(&target_zip);
+    // 备份密码在命令边界读一次（settings 表，见 backup_passphrase）：
+    // 非空即走 age 加密导出，与自动备份共用同一把密码。
+    let passphrase = backup_passphrase(&app);
     let result = tokio::task::spawn_blocking(move || {
-        export_backup_internal(&app, &target, include_library, &cancel)
+        export_backup_internal(
+            &app,
+            &target,
+            include_library,
+            &cancel,
+            passphrase.as_deref(),
+        )
     })
     .await
     .map_err(|e| format!("导出任务失败: {e}"))
@@ -622,12 +799,13 @@ pub fn cancel_backup_export(app: AppHandle) -> bool {
     app.state::<BackupState>().cancel_export()
 }
 
-/// 选择备份导出位置（保存对话框，默认文件名带时间戳）。
+/// 选择备份导出位置（保存对话框，默认文件名带时间戳；zip 与加密备份
+/// age 双扩展名）。
 #[tauri::command]
 pub async fn select_backup_save_path(app: AppHandle) -> Result<String, String> {
     crate::dialog::dialog_path(&app, |dialog, tx| {
         dialog
-            .add_filter("Zip", &["zip"])
+            .add_filter("备份文件", &["zip", "age"])
             .set_file_name(
                 chrono::Local::now().format("mofang-backup-%Y%m%d-%H%M%S.zip").to_string(),
             )
@@ -638,34 +816,48 @@ pub async fn select_backup_save_path(app: AppHandle) -> Result<String, String> {
     .await
 }
 
-/// 选择要导入的备份 zip 文件。
+/// 选择要导入的备份文件（zip 与加密备份 age 双扩展名）。
 #[tauri::command]
 pub async fn select_backup_zip_path(app: AppHandle) -> Result<String, String> {
     crate::dialog::dialog_path(&app, |dialog, tx| {
-        dialog.add_filter("Zip", &["zip"]).pick_file(move |path| {
-            let _ = tx.send(path);
-        });
+        dialog
+            .add_filter("备份文件", &["zip", "age"])
+            .pick_file(move |path| {
+                let _ = tx.send(path);
+            });
     })
     .await
 }
 
 #[tauri::command]
-pub async fn preview_backup(zip_path: String) -> Result<BackupManifest, String> {
-    tokio::task::spawn_blocking(move || preview_backup_internal(Path::new(&zip_path)))
-        .await
-        .map_err(|e| format!("读取任务失败: {e}"))?
+pub async fn preview_backup(
+    zip_path: String,
+    password: Option<String>,
+) -> Result<BackupManifest, String> {
+    tokio::task::spawn_blocking(move || {
+        preview_backup_internal(Path::new(&zip_path), password.as_deref())
+    })
+    .await
+    .map_err(|e| format!("读取任务失败: {e}"))?
 }
 
 #[tauri::command]
 pub async fn import_backup(
     app: AppHandle,
     zip_path: String,
+    password: Option<String>,
     restore_library_to: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let path = PathBuf::from(&zip_path);
     tokio::task::spawn_blocking(move || {
-        import_backup_internal(&app, &path, restore_library_to.as_deref(), &cancel)
+        import_backup_internal(
+            &app,
+            &path,
+            password.as_deref(),
+            restore_library_to.as_deref(),
+            &cancel,
+        )
     })
     .await
     .map_err(|e| format!("导入任务失败: {e}"))?
@@ -819,9 +1011,9 @@ mod tests {
         let handle = app.handle().clone();
 
         let zip_path = work.join("backup.zip");
-        export_backup_internal(&handle, &zip_path, false, &AtomicBool::new(false)).unwrap();
+        export_backup_internal(&handle, &zip_path, false, &AtomicBool::new(false), None).unwrap();
 
-        let manifest = preview_backup_internal(&zip_path).unwrap();
+        let manifest = preview_backup_internal(&zip_path, None).unwrap();
         assert_eq!(manifest.table_counts.get("clipboard_records"), Some(&1));
 
         // 导出后当前库被改乱：记录被删。
@@ -838,6 +1030,7 @@ mod tests {
             import_backup_internal(
                 &handle,
                 &zip_path,
+                None,
                 Some(nested.to_string_lossy().as_ref()),
                 &AtomicBool::new(false),
             )
@@ -846,7 +1039,7 @@ mod tests {
         );
 
         let summary =
-            import_backup_internal(&handle, &zip_path, None, &AtomicBool::new(false)).unwrap();
+            import_backup_internal(&handle, &zip_path, None, None, &AtomicBool::new(false)).unwrap();
         let restore_dir = summary["restore_dir"].as_str().unwrap().to_string();
         // 当前库 storage_path 已指向暂存目录，重启后 db_path 链式跟随。
         {
@@ -988,6 +1181,7 @@ mod tests {
         let error = import_backup_internal(
             &handle,
             &zip_path,
+            None,
             Some(target.to_string_lossy().as_ref()),
             &AtomicBool::new(false),
         )
@@ -1043,6 +1237,7 @@ mod tests {
             app.handle(),
             &zip_path,
             None,
+            None,
             &AtomicBool::new(false),
         )
         .unwrap_err();
@@ -1091,7 +1286,7 @@ mod tests {
         let handle = app.handle().clone();
 
         let zip_path = work.join("nolib.zip");
-        export_backup_internal(&handle, &zip_path, false, &AtomicBool::new(false)).unwrap();
+        export_backup_internal(&handle, &zip_path, false, &AtomicBool::new(false), None).unwrap();
 
         // 模拟导入方的本机设置与备份创建机器不同。
         {
@@ -1104,7 +1299,7 @@ mod tests {
             .unwrap();
         }
         let summary =
-            import_backup_internal(&handle, &zip_path, None, &AtomicBool::new(false)).unwrap();
+            import_backup_internal(&handle, &zip_path, None, None, &AtomicBool::new(false)).unwrap();
         let restore_dir = summary["restore_dir"].as_str().unwrap().to_string();
         let staged = open_connection(Path::new(&restore_dir).join(DB_NAME).as_path()).unwrap();
         let lib: String = staged
@@ -1123,7 +1318,7 @@ mod tests {
 
         // 本机未自定义（键删除）时回落空值（默认目录语义）。
         let zip_path2 = work.join("nolib2.zip");
-        export_backup_internal(&handle, &zip_path2, false, &AtomicBool::new(false)).unwrap();
+        export_backup_internal(&handle, &zip_path2, false, &AtomicBool::new(false), None).unwrap();
         {
             let state = handle.state::<DbState>();
             let conn = state.conn.lock().unwrap();
@@ -1131,7 +1326,7 @@ mod tests {
                 .unwrap();
         }
         let summary2 =
-            import_backup_internal(&handle, &zip_path2, None, &AtomicBool::new(false)).unwrap();
+            import_backup_internal(&handle, &zip_path2, None, None, &AtomicBool::new(false)).unwrap();
         let staged2 = open_connection(
             Path::new(summary2["restore_dir"].as_str().unwrap())
                 .join(DB_NAME)
@@ -1186,12 +1381,12 @@ mod tests {
         std::fs::write(work.join("storage").join("a.png"), b"png").unwrap();
 
         let zip_path = work.join("backup.zip");
-        export_backup_internal(&handle, &zip_path, false, &AtomicBool::new(false)).unwrap();
+        export_backup_internal(&handle, &zip_path, false, &AtomicBool::new(false), None).unwrap();
         let original = std::fs::read(&zip_path).unwrap();
 
         let cancel = AtomicBool::new(true);
         assert!(
-            export_backup_internal(&handle, &zip_path, false, &cancel).is_err(),
+            export_backup_internal(&handle, &zip_path, false, &cancel, None).is_err(),
             "预置取消标志的导出应当失败"
         );
         assert_eq!(
@@ -1210,6 +1405,183 @@ mod tests {
             })
             .collect();
         assert!(leftovers.is_empty(), "失败的导出残留了临时文件");
+
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
+    /// 加密目标名：追加 .age 后缀，已带 .age 原样（幂等——自动备份与
+    /// 手动导出共享同一条命名规则，重跑不叠加后缀）。
+    #[test]
+    fn append_age_extension_appends_once() {
+        assert_eq!(
+            append_age_extension(Path::new("/tmp/backup.zip")),
+            PathBuf::from("/tmp/backup.zip.age")
+        );
+        assert_eq!(
+            append_age_extension(Path::new("/tmp/backup.zip.age")),
+            PathBuf::from("/tmp/backup.zip.age")
+        );
+        assert_eq!(
+            append_age_extension(Path::new("mofang-auto-backup-20260101-000000.zip")),
+            PathBuf::from("mofang-auto-backup-20260101-000000.zip.age")
+        );
+    }
+
+    /// 加密导出/导入全链路：无密码导出是裸 zip（PK 魔数、名字不变）；
+    /// 带密码导出产出 `<名>.zip.age`（armor 自描述头、原 .zip 路径不落
+    /// 盘）；预览与导入按密码三分支（缺密码报「已加密」/ 密码错报
+    /// 「密码错误」/ 密码对则清单可读、数据还原）。
+    #[test]
+    fn encrypted_export_import_roundtrip_and_password_errors() {
+        use crate::db::{ensure_schema, DbState};
+        use std::sync::Mutex;
+        use tauri::Manager;
+
+        let _io = BACKUP_IO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let app = tauri::test::mock_app();
+        let work = std::env::temp_dir().join(format!(
+            "mofang-backup-enc-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&work).unwrap();
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        ensure_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO clipboard_records (id, type, content, created_at)
+             VALUES ('r1', 'text', '加密往返', '2026-09-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('storage_path', ?1)",
+            rusqlite::params![work.join("storage").to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        app.manage(DbState {
+            conn: Mutex::new(conn),
+        });
+        let handle = app.handle().clone();
+
+        let pass = "back-up-pass-123";
+        // 无密码导出：裸 zip，文件头是 PK 魔数，目标名不带 .age。
+        let plain_path = work.join("plain.zip");
+        export_backup_internal(&handle, &plain_path, false, &AtomicBool::new(false), None)
+            .unwrap();
+        assert!(plain_path.exists());
+        assert!(std::fs::read(&plain_path).unwrap().starts_with(b"PK"));
+
+        // 带密码导出：目标改名 .zip.age，原 .zip 路径不落盘，内容是 armor。
+        let enc_target = work.join("enc.zip");
+        export_backup_internal(
+            &handle,
+            &enc_target,
+            false,
+            &AtomicBool::new(false),
+            Some(pass),
+        )
+        .unwrap();
+        let enc_path = work.join("enc.zip.age");
+        assert!(!enc_target.exists(), "加密导出不应留下裸 zip");
+        assert!(enc_path.exists(), "加密导出应落盘为 .zip.age");
+        let head = std::fs::read(&enc_path).unwrap();
+        let head_text = String::from_utf8_lossy(&head[..head.len().min(64)]);
+        assert!(
+            head_text.starts_with(AGE_ARMOR_HEADER),
+            "加密备份应以 age armor 头开头，实际: {head_text:?}"
+        );
+
+        // 预览三分支：不给密码 / 密码错 / 密码对。
+        let err = preview_backup_internal(&enc_path, None).unwrap_err();
+        assert!(err.contains("已加密"), "实际错误: {err}");
+        let err = preview_backup_internal(&enc_path, Some("wrong-pass")).unwrap_err();
+        assert!(err.contains("密码错误"), "实际错误: {err}");
+        let manifest = preview_backup_internal(&enc_path, Some(pass)).unwrap();
+        assert_eq!(manifest.table_counts.get("clipboard_records"), Some(&1));
+
+        // 带密码导入：数据还原。
+        let summary =
+            import_backup_internal(&handle, &enc_path, Some(pass), None, &AtomicBool::new(false))
+                .unwrap();
+        let restore_dir = summary["restore_dir"].as_str().unwrap().to_string();
+        let staged = open_connection(Path::new(&restore_dir).join(DB_NAME).as_path()).unwrap();
+        let content: String = staged
+            .query_row(
+                "SELECT content FROM clipboard_records WHERE id = 'r1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(content, "加密往返");
+        drop(staged);
+        // 导入成功保留暂存目录（重启切换语义），测试自行清理。
+        let _ = std::fs::remove_dir_all(&restore_dir);
+
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
+    /// 加密导出失败（预置取消）不得留下 .age 临时件，也不得触碰同名
+    /// 加密备份已有的旧文件。
+    #[test]
+    fn failed_encrypted_export_preserves_existing_backup() {
+        use crate::db::{ensure_schema, DbState};
+        use std::sync::Mutex;
+        use tauri::Manager;
+
+        let app = tauri::test::mock_app();
+        let work = std::env::temp_dir().join(format!(
+            "mofang-backup-encfail-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&work).unwrap();
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        ensure_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('storage_path', ?1)",
+            rusqlite::params![work.join("storage").to_string_lossy().as_ref()],
+        )
+        .unwrap();
+        app.manage(DbState {
+            conn: Mutex::new(conn),
+        });
+        let handle = app.handle().clone();
+
+        std::fs::create_dir_all(work.join("storage")).unwrap();
+        std::fs::write(work.join("storage").join("a.png"), b"png").unwrap();
+
+        let target = work.join("backup.zip.age");
+        export_backup_internal(
+            &handle,
+            &target,
+            false,
+            &AtomicBool::new(false),
+            Some("pass-1"),
+        )
+        .unwrap();
+        let original = std::fs::read(&target).unwrap();
+
+        let cancel = AtomicBool::new(true);
+        assert!(
+            export_backup_internal(&handle, &target, false, &cancel, Some("pass-1")).is_err(),
+            "预置取消标志的加密导出应当失败"
+        );
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            original,
+            "加密导出失败摧毁了目标路径上已有的旧备份"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&work)
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".mofang-exporting-")
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "失败的加密导出残留了临时文件");
 
         let _ = std::fs::remove_dir_all(&work);
     }

@@ -163,6 +163,23 @@ describe("settingsStore 主题与隐私设置 wiring", () => {
     });
   });
 
+  it("setBackupPassword 原样落库（不做 trim——密码是逐字机密；空串即不加密）", async () => {
+    useSettingsStore.setState({ backupPassword: "" });
+    await useSettingsStore.getState().setBackupPassword("pass phrase ");
+    expect(invokeMock).toHaveBeenLastCalledWith("set_setting", {
+      key: "backup_password",
+      value: "pass phrase ",
+    });
+    expect(useSettingsStore.getState().backupPassword).toBe("pass phrase ");
+
+    await useSettingsStore.getState().setBackupPassword("");
+    expect(invokeMock).toHaveBeenLastCalledWith("set_setting", {
+      key: "backup_password",
+      value: "",
+    });
+    expect(useSettingsStore.getState().backupPassword).toBe("");
+  });
+
   it("dismissStarBanner 置位并持久化（关于页横幅关闭记忆）", async () => {
     useSettingsStore.setState({ starBannerDismissed: false });
     await useSettingsStore.getState().dismissStarBanner();

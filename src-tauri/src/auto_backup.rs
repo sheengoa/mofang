@@ -10,11 +10,14 @@
 // - auto_backup_dir        备份目录（未选则整功能停摆）
 // - auto_backup_keep_count 保留份数（默认 8，钳 1..=50）
 // - auto_backup_last_at    上次成功备份的 Unix 毫秒（本模块写、前端只读）
+// - backup_password        备份密码（backup.rs 共用，非空即加密导出，
+//                          产物为 <名>.zip.age，见 backup.rs age 全包裹）
 //
-// 文件名 mofang-auto-backup-{本地时间}.zip 与手动导出的
-// mofang-backup-{本地时间}.zip 前缀区分：轮换只删自动前缀的 zip，手动
-// 备份与自动备份同目录共存互不清理（时间戳本地时间口径同 backup.rs
-// 手动导出先例，文件名字典序即时间序）。
+// 文件名 mofang-auto-backup-{本地时间}.zip（加密时追加 .age 后缀）与
+// 手动导出的 mofang-backup-{本地时间}.zip 前缀区分：轮换只删自动前缀的
+// 备份（裸 zip 与加密 zip.age 都算），手动备份与自动备份同目录共存互不
+// 清理（时间戳本地时间口径同 backup.rs 手动导出先例，文件名字典序即
+// 时间序）。
 //
 // 时机语义（clock.rs 调度口径 Unix 毫秒）：距上次成功备份 ≥ 7 天即到期；
 // last_at 缺失/零值（首次开启）视为到期，下一个 tick（≤10 分钟）即跑
@@ -63,26 +66,42 @@ fn parse_keep_count(raw: Option<String>) -> usize {
         .clamp(MIN_KEEP, MAX_KEEP)
 }
 
-/// zip 判定走 Path::extension，不写「ends_with + 点扩展名」形态的字面量
-/// ——架构守卫规则 8 对该形态做全文扫描（含注释，本轮即被拦），扩展名
-/// 知识只能进 config/media-types.json。
-fn is_zip_name(name: &str) -> bool {
-    Path::new(name)
+/// 备份文件判定走 Path::extension，不写「ends_with + 点扩展名」形态的
+/// 字面量——架构守卫规则 8 对该形态做全文扫描（含注释，本轮即被拦），
+/// 扩展名知识只能进 config/media-types.json。裸 zip 与加密备份（外层
+/// .age、内层必须仍是 .zip，防无关 .age 文件被误轮换）都参与轮换。
+fn is_backup_name(name: &str) -> bool {
+    let path = Path::new(name);
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    if ext.eq_ignore_ascii_case("zip") {
+        return true;
+    }
+    if !ext.eq_ignore_ascii_case("age") {
+        return false;
+    }
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Path::new(&stem)
         .extension()
-        .and_then(|e| e.to_str())
-        .map_or(false, |e| e.eq_ignore_ascii_case("zip"))
+        .and_then(|inner| inner.to_str())
+        .map_or(false, |inner| inner.eq_ignore_ascii_case("zip"))
 }
 
-/// 轮换：目录内同前缀 .zip 按文件名字典序（即本地时间戳序）新→旧排序，
-/// 删除 keep 份之外最旧的；返回被删文件名清单（日志用）。非本前缀文件
-/// （手动备份、无关文件）与同前缀非 zip 文件一律不动。
+/// 轮换：目录内同前缀备份（裸 zip 与加密 zip.age）按文件名字典序（即
+/// 本地时间戳序）新→旧排序，删除 keep 份之外最旧的；返回被删文件名
+/// 清单（日志用）。非本前缀文件（手动备份、无关文件）与同前缀非备份
+/// 文件一律不动。
 fn rotate_backups(dir: &Path, prefix: &str, keep: usize) -> Result<Vec<String>, String> {
     let keep = keep.clamp(MIN_KEEP, MAX_KEEP);
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| format!("读取备份目录失败: {e}"))?
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.file_name().to_string_lossy().to_string())
-        .filter(|name| name.starts_with(prefix) && is_zip_name(name))
+        .filter(|name| name.starts_with(prefix) && is_backup_name(name))
         .collect();
     names.sort_by(|a, b| b.cmp(a));
     let mut removed = Vec::new();
@@ -140,10 +159,18 @@ fn run_auto_backup<R: Runtime>(
             chrono::Local::now().format("%Y%m%d-%H%M%S.zip")
         ));
         // v1 无取消入口：标记恒 false，参数位留给未来（并发互斥已由
-        // AUTO_RUNNING 与手动导出检查承担）。
+        // AUTO_RUNNING 与手动导出检查承担）。备份密码每轮重读（与手动
+        // 导出同一把，backup.rs），非空即加密导出（产物 .zip.age）。
         let cancel = AtomicBool::new(false);
-        let files = crate::backup::export_backup_internal(app, &target, true, &cancel)
-            .map_err(AutoBackupError::Failed)?;
+        let passphrase = crate::backup::backup_passphrase(app);
+        let files = crate::backup::export_backup_internal(
+            app,
+            &target,
+            true,
+            &cancel,
+            passphrase.as_deref(),
+        )
+        .map_err(AutoBackupError::Failed)?;
         crate::db::set_setting_inner(app, KEY_LAST_AT, &clock::now_ms().to_string())
             .map_err(AutoBackupError::Failed)?;
         // 轮换失败不回滚本次备份（数据已安全落盘），下轮重试清理。
@@ -342,6 +369,37 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         assert!(rotate_backups(&empty, FILE_PREFIX, 2).unwrap().is_empty());
         assert!(rotate_backups(Path::new(&dir).join("missing").as_path(), FILE_PREFIX, 2).is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 加密备份（.zip.age）与裸 zip 同池轮换：两种形态一起按新旧排序，
+    /// 老的加密备份照样淘汰；无关 .age（内层不是 .zip）不动。
+    #[test]
+    fn rotation_covers_encrypted_and_plain_backups_together() {
+        let dir = std::env::temp_dir().join(format!(
+            "mofang-auto-backup-enc-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let touch = |name: &str| {
+            File::create(dir.join(name)).unwrap();
+        };
+        touch(&format!("{FILE_PREFIX}20260101-000000.zip"));
+        touch(&format!("{FILE_PREFIX}20260108-000000.zip.age"));
+        touch(&format!("{FILE_PREFIX}20260115-000000.zip"));
+        touch(&format!("{FILE_PREFIX}20260122-000000.zip.age"));
+        // 无关 .age 文件（内层不是 .zip）：不属于备份，轮换不碰。
+        touch(&format!("{FILE_PREFIX}20260129-000000.md.age"));
+
+        let removed = rotate_backups(&dir, FILE_PREFIX, 2).unwrap();
+        // 老的两份（裸 + 加密各一）被淘汰，无关 .age 不在内。
+        assert_eq!(removed.len(), 2);
+        assert!(removed.contains(&format!("{FILE_PREFIX}20260101-000000.zip")));
+        assert!(removed.contains(&format!("{FILE_PREFIX}20260108-000000.zip.age")));
+        assert!(dir.join(format!("{FILE_PREFIX}20260115-000000.zip")).exists());
+        assert!(dir.join(format!("{FILE_PREFIX}20260122-000000.zip.age")).exists());
+        assert!(dir.join(format!("{FILE_PREFIX}20260129-000000.md.age")).exists());
 
         std::fs::remove_dir_all(&dir).ok();
     }

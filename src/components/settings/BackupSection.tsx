@@ -23,6 +23,9 @@ type ImportSelection = {
   zipPath: string;
   manifest: BackupManifestView;
   libraryTarget: string | null;
+  /** 加密备份的解密密码（裸 zip 为 null）：只在本组件内存里流转，
+   *  不进 settingsStore——导入密码是「这一次」的凭据，不持久化。 */
+  password: string | null;
 };
 
 export function BackupSection() {
@@ -37,6 +40,10 @@ export function BackupSection() {
   // 导入后巡检出的「记录在、文件无」条数（后端只读核对返回）。
   const [missingFilesCount, setMissingFilesCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 加密备份导入：预览失败报「已加密」时弹出密码输入（未解密前无概要
+  // 卡），重读成功才进入正式选择态。
+  const [pendingEncryptedZip, setPendingEncryptedZip] = useState<string | null>(null);
+  const [importPassword, setImportPassword] = useState("");
 
   // ── 自动备份（auto_backup.rs）：配置在 settingsStore，本卡只做交互 ──
   const autoBackupEnabled = useSettingsStore((s) => s.autoBackupEnabled);
@@ -45,6 +52,11 @@ export function BackupSection() {
   const setAutoBackupEnabled = useSettingsStore((s) => s.setAutoBackupEnabled);
   const setAutoBackupDir = useSettingsStore((s) => s.setAutoBackupDir);
   const setAutoBackupKeepCount = useSettingsStore((s) => s.setAutoBackupKeepCount);
+  // 备份密码（导出与自动备份共用）：输入态在本组件（避免逐键落库），
+  // 失焦/切字段才持久化。
+  const backupPassword = useSettingsStore((s) => s.backupPassword);
+  const setBackupPassword = useSettingsStore((s) => s.setBackupPassword);
+  const [exportPasswordDraft, setExportPasswordDraft] = useState<string | null>(null);
   const [autoRunning, setAutoRunning] = useState(false);
   // 上次成功备份时间：Rust 写 auto_backup_last_at，本组件经 get_setting
   // 读取（装载后取一次 + 每轮完成广播 auto-backup-changed 时刷新）。
@@ -155,6 +167,15 @@ export function BackupSection() {
     }
   };
 
+  // 备份密码失焦持久化：空串 = 不加密（后端按空值跳过加密分支）。
+  const commitExportPassword = () => {
+    if (exportPasswordDraft === null) return;
+    setExportPasswordDraft(null);
+    if (exportPasswordDraft !== backupPassword) {
+      void setBackupPassword(exportPasswordDraft);
+    }
+  };
+
   const handleCancelExport = async () => {
     try {
       await invoke("cancel_backup_export");
@@ -168,12 +189,48 @@ export function BackupSection() {
     try {
       const zipPath = await invokeNativeDialog<string>("select_backup_zip_path");
       if (!zipPath) return;
-      const manifest = await invoke<BackupManifestView>("preview_backup", { zipPath });
+      try {
+        const manifest = await invoke<BackupManifestView>("preview_backup", {
+          zipPath,
+          password: null,
+        });
+        setSelection({
+          zipPath,
+          manifest,
+          libraryTarget: manifest.includes_library ? manifest.library_path : null,
+          password: null,
+        });
+      } catch (previewError) {
+        // 加密备份未给密码：预览走不下去，转密码输入态（非报错）——
+        // 用户在密码卡里输入后经 handleDecryptPreview 重读。
+        if (String(previewError).includes("已加密")) {
+          setPendingEncryptedZip(zipPath);
+          setImportPassword("");
+          return;
+        }
+        throw previewError;
+      }
+    } catch (e) {
+      guard(e);
+    }
+  };
+
+  const handleDecryptPreview = async () => {
+    if (!pendingEncryptedZip) return;
+    setError(null);
+    try {
+      const manifest = await invoke<BackupManifestView>("preview_backup", {
+        zipPath: pendingEncryptedZip,
+        password: importPassword,
+      });
       setSelection({
-        zipPath,
+        zipPath: pendingEncryptedZip,
         manifest,
         libraryTarget: manifest.includes_library ? manifest.library_path : null,
+        password: importPassword,
       });
+      setPendingEncryptedZip(null);
+      setImportPassword("");
     } catch (e) {
       guard(e);
     }
@@ -198,6 +255,7 @@ export function BackupSection() {
     try {
       const result = await invoke<{ missing_files: string[] }>("import_backup", {
         zipPath: selection.zipPath,
+        password: selection.password,
         restoreLibraryTo: selection.libraryTarget,
       });
       setMissingFilesCount(result.missing_files?.length ?? 0);
@@ -252,6 +310,22 @@ export function BackupSection() {
             />
             <span>{t("settings.backupIncludeLibrary")}</span>
           </div>
+          <div className="settings-row-label">
+            {t("settings.backupPasswordLabel")}
+            <InfoTip text={t("settings.backupPasswordHint")} />
+          </div>
+          <input
+            className="settings-input"
+            type="password"
+            value={exportPasswordDraft ?? backupPassword}
+            placeholder={t("settings.backupPasswordPlaceholder")}
+            autoComplete="new-password"
+            onChange={(e) => setExportPasswordDraft(e.target.value)}
+            onBlur={commitExportPassword}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitExportPassword();
+            }}
+          />
         </div>
 
         <div className="settings-row vertical">
@@ -343,6 +417,33 @@ export function BackupSection() {
           </div>
         )}
       </div>
+
+      {pendingEncryptedZip !== null && (
+        <div className="settings-card">
+          <div className="settings-row vertical">
+            <div className="settings-row-label">{t("settings.backupImportPasswordTitle")}</div>
+            <input
+              className="settings-input"
+              type="password"
+              value={importPassword}
+              placeholder={t("settings.backupImportPasswordPlaceholder")}
+              autoFocus
+              onChange={(e) => setImportPassword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void handleDecryptPreview();
+              }}
+            />
+            <div className="settings-storage-row">
+              <button className="ui-btn" onClick={() => void handleDecryptPreview()}>
+                {t("settings.backupImportPasswordRetry")}
+              </button>
+              <button className="ui-btn" onClick={() => setPendingEncryptedZip(null)}>
+                {t("common.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {selection !== null && (
         <div className="settings-card">
