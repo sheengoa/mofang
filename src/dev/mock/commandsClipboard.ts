@@ -400,9 +400,10 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // category 分流与后端同语义：resources=仅资源记录，其余=仅非资源
       // （此前 mock 恒回全量混合载荷，靠前端二次过滤兜底）。
       const category = typeof args?.category === "string" ? args.category : "all";
-      // 关键词过滤与后端同语义（正文/路径/备注/文件正文子串，大小写不
-      // 敏感）——新建窗口下拉搜索与浮层的「分组内搜索空态 → 在全部文件
-      // 中搜索」兜底都依赖它。文件正文经 mockTextFileBodies 模拟。
+      // 关键词过滤与后端同语义（正文/路径/文件正文/标签名子串，大小写
+      // 不敏感——标签名进搜索与真实后端 resource_row_matches_query 对齐，
+      // 资源页/径向菜单/Ctrl+K 三入口的「按标签命中」e2e 都依赖它）。
+      // 文件正文经 mockTextFileBodies 模拟。
       const query = typeof args?.search === "string" ? args.search.trim().toLowerCase() : "";
       // 标签过滤（大小写不敏感精确匹配）与后端同语义。
       const tagFilter = typeof args?.tag === "string" ? args.tag.trim().toLowerCase() : "";
@@ -424,8 +425,12 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
         })
         .filter((record) => {
           if (!query) return true;
-          return [record.content, record.resource_path ?? "", mockTextFileBody(record.resource_path ?? record.content)]
-            .some((field) => field.toLowerCase().includes(query));
+          const tagHit = (record.tags ?? []).some((name) => name.toLowerCase().includes(query));
+          return (
+            tagHit ||
+            [record.content, record.resource_path ?? "", mockTextFileBody(record.resource_path ?? record.content)]
+              .some((field) => field.toLowerCase().includes(query))
+          );
         })
         .filter((record) => {
           if (group === null) return true;
@@ -491,6 +496,30 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
     case "select_backup_folder":
       // 浏览器无原生目录对话框：回固定演示路径（真机走系统对话框）。
       return "/mock/mofang-backups";
+    case "select_backup_save_path":
+    case "select_backup_zip_path":
+      // 浏览器无原生保存/选择对话框：回固定演示文件路径（含 .age 形态
+      // 的入参对 mock 无意义——预览/导入分支直接返回成功样例）。
+      return "/mock/mofang-backup.zip";
+    case "export_backup":
+      // 导出：回打包条数（真机加密与否对前端契约无差别——文件名 .age
+      // 追加发生在后端内部）。
+      return 3;
+    case "preview_backup":
+      // 概要：与真机 BackupManifest 同构；password 参数（加密备份解密）
+      // 在 mock 里无实际密文可验，直接出清单。
+      return {
+        format_version: 1,
+        app_version: "0.1.10",
+        exported_at: new Date().toISOString(),
+        includes_library: false,
+        library_path: "",
+        table_counts: { clipboard_records: 15, phrases: 4, phrase_groups: 2 },
+      };
+    case "import_backup":
+      // 导入：回「无缺失文件」的巡检结果（BackupSection 依赖 missing_files
+      // 数组长度展示提示），与真机成功路径同构。
+      return { restore_dir: "/mock/restore-1", library_restored_to: null, missing_files: [] };
     case "open_backup_folder":
       // 浏览器无文件管理器可开：干净兑现为 no-op。
       return null;
@@ -635,9 +664,9 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       return { file_path: "scripts/第一集剧本.txt", kind: "text", name: "第一集剧本.txt" };
 
     // ── 资源标签（mock 内存态）：recordId → 标签名数组，目录由当前
-    // 映射实时推导计数。种子覆盖三条链路（过滤/详情/批量）：剧本文件
-    // 挂「剧本」、前 10 条批量资源挂「待整理」；写命令真实变更映射，
-    // 标签过滤下拉与详情/批量打标在浏览器里是活的。
+    // 映射实时推导计数。种子只挂库根视频记录（rec-video-1 →「素材」，见
+    // 文件头 mockRecordTags 声明处的滚动锚点前提说明）；写命令真实变更
+    // 映射，标签过滤下拉与详情/批量打标在浏览器里是活的。
     case "list_all_tags": {
       const counts = new Map<string, number>();
       for (const tags of mockRecordTags.values()) {

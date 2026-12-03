@@ -126,9 +126,13 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 - Windows 10 or later, or Ubuntu 24.04 / compatible Linux distribution
 - Linux requires Wayland (recommended) or X11 display server
 
+> **Upgrade notice (0.1.9 and earlier)**: 0.1.10 rotated the update signing key, so older versions cannot auto-update — please download and install once from [Releases](https://github.com/sheengoa/mofang/releases); from 0.1.10 onward auto-update works normally.
+
 ### Windows
 
 Download and run `MoFang_x64-setup.exe` (NSIS installer) or `MoFang_x64_zh-CN.msi` from [Releases](https://github.com/sheengoa/mofang/releases). Global shortcuts are registered by the app automatically.
+
+> This is an open-source project without a code-signing certificate: if SmartScreen shows "Windows protected your PC" on first launch, click "More info → Run anyway". All installers are built from source by GitHub Actions and published on the Releases page.
 
 ### Linux
 

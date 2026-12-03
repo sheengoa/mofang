@@ -126,9 +126,13 @@ flowchart LR
 - Windows 10 及以上，或 Ubuntu 24.04 等兼容的 Linux 发行版
 - Linux 侧需要 Wayland（推荐）或 X11 显示服务
 
+> **升级须知（0.1.9 及更早版本）**：0.1.10 更换了更新签名密钥，旧版无法自动升级——请到 [Releases](https://github.com/sheengoa/mofang/releases) 手动下载安装一次；装好 0.1.10 之后即可一直自动更新。
+
 ### Windows
 
 前往 [Releases](https://github.com/sheengoa/mofang/releases) 下载并运行 `MoFang_x64-setup.exe`（NSIS 安装包）或 `MoFang_x64_zh-CN.msi`。全局快捷键由应用内自动注册，无需手动配置。
+
+> 本项目为开源软件、未购买代码签名证书，首次运行时若 SmartScreen 弹出「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可；安装包均由 GitHub Actions 从源码构建并在 Release 页发布，可自行核对。
 
 ### Linux
 
