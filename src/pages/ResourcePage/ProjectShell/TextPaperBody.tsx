@@ -1,12 +1,11 @@
-// 文本纸片内容（读资源文本头部，组件内自持请求；自 ProjectCanvas.tsx
-// 零改动搬运，2026-11-03 引擎拆分阶段 11a）。
+// 文本纸片正文（读资源文本头部，组件内自持请求）。盒子（.pc-info-script）
+// 自身是滚动容器并承担全部盒样式，这里只输出正文段落；文件名由节点头栏
+// 展示、不在盒内重复（用户定案：盒语言对齐提示词纸片）。
 
 import { useEffect, useState } from "react";
-import { Icons } from "../../../components/Icons";
 import { readResourceTextPreview } from "../../../domain/mediaAssets";
 
-/** 文本纸片内容（读资源文本头部，组件内自持请求）。 */
-export function TextPaperBody({ path, name, lines, adaptive = false }: { path: string; name: string; lines?: number; adaptive?: boolean }) {
+export function TextPaperBody({ path }: { path: string }) {
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -21,13 +20,6 @@ export function TextPaperBody({ path, name, lines, adaptive = false }: { path: s
       cancelled = true;
     };
   }, [path]);
-  return (
-    <div className="pc-paper">
-      <h5>
-        {Icons.file}
-        <span>{name}</span>
-      </h5>
-      <p style={lines && !adaptive ? { WebkitLineClamp: lines } : undefined}>{preview === null ? "…" : preview}</p>
-    </div>
-  );
+  if (preview === null) return <p>…</p>;
+  return <p>{preview}</p>;
 }

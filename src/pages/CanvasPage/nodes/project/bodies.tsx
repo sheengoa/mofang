@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icons } from "../../../../components/Icons";
+import { MediaRefLightbox, type MediaRefPreview } from "../../../../components/MediaRefLightbox";
 import type { CanvasNode } from "../../../../stores/canvasStore";
 import { joinLibraryPath, characterAvatarInitial } from "../../../../domain/projectView";
 import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../../../ResourcePage/ResourceMedia";
@@ -7,6 +9,7 @@ import type { EntityPhKind } from "../../../ResourcePage/ProjectShell/types";
 import { TextPaperBody } from "../../../ResourcePage/ProjectShell/TextPaperBody";
 import { useProjectCanvas } from "./projectContext";
 import { NodeHint } from "../NodeHint";
+import { WheelGate } from "../WheelGate";
 import type { NodeProps } from "../types";
 
 // 工程节点内容层（工程视图节点化 2026-11-05 阶段 B）：八类节点的渲染体
@@ -15,7 +18,7 @@ import type { NodeProps } from "../types";
 // 纯组件模块（def 与渲染体分文件，对齐自由画布 genImage/GenImageBody
 // 惯例，满足 react-refresh 组件文件纯组件导出约定）。
 
-type EntityLike = { id: string; name: string; avatar_path?: string; ref_path?: string };
+type EntityLike = { id: string; name: string; avatar_path?: string; ref_path?: string; reference_paths?: string; image_bindings?: string };
 
 /** 实体解析（集关联为主、全局库兜底——与组自愈规则同源）。 */
 function entityOf(ctx: ReturnType<typeof useProjectCanvas>, kind: EntityPhKind, id: string): EntityLike | undefined {
@@ -25,28 +28,86 @@ function entityOf(ctx: ReturnType<typeof useProjectCanvas>, kind: EntityPhKind, 
   return (episodeList.find((e) => e.id === id) ?? globalList.find((e) => e.id === id)) as EntityLike | undefined;
 }
 
-/** 节点预览图（用户定案「节点预览图跟随挂的图走，只改这一个节点，别
- *  的节点头像不变」）：节点挂载集首张优先；没挂过回退头像/主图。 */
-function nodePreviewOf(ctx: ReturnType<typeof useProjectCanvas>, nodeKey: string, fallback: string): string {
-  return ctx.nodeFaces?.[nodeKey]?.[0] ?? fallback;
+/** JSON 数组安全解析（非法/缺省按空，与详情窗 parseRefs 同口径）。 */
+function parseRefs(raw: string | undefined): string[] {
+  try {
+    const list = JSON.parse(raw ?? "[]") as unknown;
+    return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
-/** 实体参考图卡：定框 + 虚影 + 主图 contain（用户定案「节点里限制一个
- *  具体的框，保持比例完整展示，多余空间上下虚影」，头像/主图切换同规）。
- *  无图 = 类型色淡底首字占位（同一卡片形态）。 */
-function PhotoMain({ name, refPath }: { name: string; refPath: string }) {
+/** 形象绑定图的 path 列表（image_bindings：[{path,...}]，非法按空）。 */
+function parseBindingPaths(raw: string | undefined): string[] {
+  try {
+    const parsed = JSON.parse(raw ?? "[]") as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const paths: string[] = [];
+    for (const item of parsed) {
+      const p = (item as { path?: unknown } | null)?.path;
+      if (item && typeof item === "object" && typeof p === "string") paths.push(p);
+    }
+    return paths;
+  } catch {
+    return [];
+  }
+}
+
+/** 节点照片清单（堆叠预览数据源，用户定案「不论哪种挂图方式都成堆」）：
+ *  全源合并去重——① 节点挂载集（当前视角多选，首张即预览主图，「跟随挂
+ *  的图走，只改这一个节点」）；② 实体主图/头像；③ 参考图集
+ *  （reference_paths）；④ 形象绑定图（image_bindings）。任一来源有图即
+ *  进堆，单一来源只挂一张也能被其余来源补成沓。 */
+function nodePhotoStackOf(ctx: ReturnType<typeof useProjectCanvas>, nodeKey: string, kind: EntityPhKind, entity: EntityLike | undefined): string[] {
+  const photos: string[] = [];
+  const push = (path: string | undefined | null) => {
+    if (path && !photos.includes(path)) photos.push(path);
+  };
+  (ctx.nodeFaces?.[nodeKey] ?? []).forEach(push);
+  if (entity) {
+    push(kind === "character" ? entity.avatar_path : entity.ref_path);
+    parseRefs(entity.reference_paths).forEach(push);
+    parseBindingPaths(entity.image_bindings).forEach(push);
+  }
+  return photos;
+}
+
+/** 实体照片堆叠卡（用户定案 R2「一沓照片 + 张数徽标」）：主卡 contain
+ *  完整展示（虚影铺底同既有口径），后层与主卡同大、从右缘逐级探出窄
+ *  竖边（相纸描边 + 层间投影，最多露 2 张），右下角张数徽标。无图 =
+ *  类型色淡底首字占位（同一卡片形态）。 */
+function PhotoDeck({ name, photos }: { name: string; photos: string[] }) {
   const { t } = useTranslation();
   const libraryRoot = useProjectCanvas().libraryRoot;
-  return refPath ? (
-    <>
-      <ResourceImage path={joinLibraryPath(libraryRoot, refPath)} alt="" className="pc-photo-ghost" />
-      <ResourceImage path={joinLibraryPath(libraryRoot, refPath)} alt={name} className="pc-photo-img" />
-    </>
-  ) : (
-    <>
-      <span className="pc-photo-init">{characterAvatarInitial(name)}</span>
-      <span className="pc-photo-sub">{t("project.canvas.noRefImage")}</span>
-    </>
+  const [main, ...rest] = photos;
+  return (
+    <div className={`pc-photo${rest.length > 0 ? " has-stack" : ""}`}>
+      {rest.slice(0, 2).map((path, index) => (
+        <span key={path} className={`pc-photo-layer l${index + 1}`}>
+          <ResourceImage path={joinLibraryPath(libraryRoot, path)} alt="" className="pc-photo-img" />
+        </span>
+      ))}
+      <div className={`pc-photo-main${main ? "" : " pc-photo-empty"}`}>
+        {main ? (
+          <>
+            <ResourceImage path={joinLibraryPath(libraryRoot, main)} alt="" className="pc-photo-ghost" />
+            <ResourceImage path={joinLibraryPath(libraryRoot, main)} alt={name} className="pc-photo-img" />
+          </>
+        ) : (
+          <>
+            <span className="pc-photo-init">{characterAvatarInitial(name)}</span>
+            <span className="pc-photo-sub">{t("project.canvas.noRefImage")}</span>
+          </>
+        )}
+      </div>
+      {rest.length > 0 && (
+        <span className="pc-photo-count" title={t("project.canvas.photoCount", { count: photos.length })}>
+          {Icons.image}
+          {photos.length}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -66,14 +127,9 @@ export function EntityBody({ node }: NodeProps) {
     const loadedId = ph?.entityId;
     if (loadedId) {
       const entity = entityOf(ctx, kind, loadedId);
-      const refPath = nodePreviewOf(ctx, key, entity ? (kind === "character" ? entity.avatar_path : entity.ref_path) ?? "" : "");
       return (
         <div className="pc-info-body">
-          <div className="pc-photo">
-            <div className={`pc-photo-main${refPath ? "" : " pc-photo-empty"}`}>
-              <PhotoMain name={entity?.name ?? node.title} refPath={refPath ?? ""} />
-            </div>
-          </div>
+          <PhotoDeck name={entity?.name ?? node.title} photos={nodePhotoStackOf(ctx, key, kind, entity)} />
         </div>
       );
     }
@@ -85,7 +141,8 @@ export function EntityBody({ node }: NodeProps) {
     );
   }
 
-  // 组节点：照片堆放——首位成员大图在上，其余成员图边向右堆（上限 2）。
+  // 组节点：照片堆放——首位成员大图在上，其余成员图右缘探边（同一
+  // 「一沓照片」语言），徽标计有图成员数。
   if (key.startsWith("grp:")) {
     const members = (ctx.infoGroups.find((g) => `grp:${g.id}` === key)?.members ?? [])
       .map((id) => {
@@ -96,22 +153,11 @@ export function EntityBody({ node }: NodeProps) {
       })
       .filter((m): m is { id: string; name: string; ref: string } => m !== null);
     const main = members[0];
-    const stack = members.slice(1, 3);
     if (!main) return null;
+    const photos = members.map((m) => m.ref).filter((p): p is string => !!p);
     return (
       <div className="pc-info-body">
-        <div className={`pc-photo${stack.length > 0 ? " has-stack" : ""}`}>
-          {stack.map((member, index) => (
-            <span key={member.id} className={`pc-photo-layer l${index + 1}`}>
-              {member.ref ? (
-                <ResourceImage path={joinLibraryPath(ctx.libraryRoot, member.ref)} alt="" className="pc-photo-img" />
-              ) : null}
-            </span>
-          ))}
-          <div className={`pc-photo-main${main.ref ? "" : " pc-photo-empty"}`}>
-            <PhotoMain name={main.name} refPath={main.ref} />
-          </div>
-        </div>
+        <PhotoDeck name={main.name} photos={photos} />
       </div>
     );
   }
@@ -119,14 +165,9 @@ export function EntityBody({ node }: NodeProps) {
   // 单实体：集关联默认节点（参考图 = 角色头像 / 场景道具参考图）。
   const id = key.slice(key.indexOf(":") + 1);
   const entity = entityOf(ctx, kind, id);
-  const refPath = nodePreviewOf(ctx, key, entity ? (kind === "character" ? entity.avatar_path : entity.ref_path) ?? "" : "");
   return (
     <div className="pc-info-body">
-      <div className="pc-photo">
-        <div className={`pc-photo-main${refPath ? "" : " pc-photo-empty"}`}>
-          <PhotoMain name={entity?.name ?? node.title} refPath={refPath ?? ""} />
-        </div>
-      </div>
+      <PhotoDeck name={entity?.name ?? node.title} photos={nodePhotoStackOf(ctx, key, kind, entity)} />
     </div>
   );
 }
@@ -252,24 +293,45 @@ export function ShotTools({ node }: { node: CanvasNode }) {
 export function SegmentBody({ node }: NodeProps) {
   const ctx = useProjectCanvas();
   const { t } = useTranslation();
+  const [preview, setPreview] = useState<MediaRefPreview | null>(null);
   const segmentId = node.id.slice(8);
   const index = ctx.segments.findIndex((s) => s.id === segmentId);
   const segment = ctx.segments[index];
+  const asset = segment?.asset;
   if (!segment) return null;
-  return segment.asset ? (
-    <button
-      type="button"
-      className={`pc-seg-thumb${segment.asset.missing ? " is-missing" : ""}`}
-      title={segment.asset.missing ? t("project.asset.fileMissing") : segment.asset.name}
-      data-asset={segment.asset.id}
-    >
-      <ResourceVideoPoster
-        path={joinLibraryPath(ctx.libraryRoot, segment.asset.file_path)}
-        version={segment.asset.updated_at}
-        fallbackLabel={segment.asset.name || segment.asset.file_path}
-      />
-      <span className="pc-thumb-play">{Icons.play}</span>
-    </button>
+  return asset ? (
+    <>
+      <div
+        className={`pc-seg-thumb${asset.missing ? " is-missing" : ""}`}
+        title={asset.missing ? t("project.asset.fileMissing") : asset.name}
+        data-asset={asset.id}
+      >
+        <ResourceVideoPoster
+          path={joinLibraryPath(ctx.libraryRoot, asset.file_path)}
+          version={asset.updated_at}
+          fallbackLabel={asset.name || asset.file_path}
+        />
+        {/* 播放钮独立于封面（用户定案「双击进详情，点击视频播放」）：
+            单击徽标 = 灯箱播放；封面其他区域不响应单击，双击仍由节点
+            壳接去片段详情窗——徽标吞掉 pointerdown 与 dblclick，两个
+            手势互不惊动。 */}
+        <button
+          type="button"
+          className="pc-thumb-play"
+          aria-label={t("project.canvas.playOutput")}
+          disabled={asset.missing}
+          onPointerDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            setPreview({ kind: "video", path: joinLibraryPath(ctx.libraryRoot, asset.file_path), name: asset.name || asset.file_path });
+          }}
+        >
+          {Icons.play}
+        </button>
+      </div>
+      <MediaRefLightbox preview={preview} onClose={() => setPreview(null)} />
+    </>
   ) : (
     <div className="pc-seg-empty">
       {Icons.link}
@@ -316,12 +378,13 @@ export function ScriptPaperBody({ node }: NodeProps) {
   const key = node.id;
   // 主剧本：路径来自集；纸片：路径来自 scriptPhs。
   const textPath = key === "script" ? (ctx.overview?.episode.script_path ?? "") : (ctx.scriptPhs.find((ph) => `script:${ph.id}` === key)?.path ?? "");
-  const resized = node.height != null;
   if (textPath) {
+    // WheelGate 充当纸片盒：盒自身滚动（滚动条贴盒边），滚轮 = 滚正文
+    // 不缩放画布。
     return (
-      <div className="pc-info-script">
-        <TextPaperBody path={joinLibraryPath(ctx.libraryRoot, textPath)} name={node.title} lines={5} adaptive={resized} />
-      </div>
+      <WheelGate className="pc-info-script">
+        <TextPaperBody path={joinLibraryPath(ctx.libraryRoot, textPath)} />
+      </WheelGate>
     );
   }
   return (
@@ -341,7 +404,8 @@ export function PromptPaperBody({ node }: NodeProps) {
   if (!ph) return null;
   const prompt = ctx.prompts.find((item) => item.id === ph.promptId);
   if (prompt) {
-    return <div className="pc-prompt-text">{prompt.content}</div>;
+    // WheelGate 充当正文盒：滚轮 = 上下滚动全文，滚到底不带动画布缩放。
+    return <WheelGate className="pc-prompt-text">{prompt.content}</WheelGate>;
   }
   return (
     <div className="pc-info-body pc-eph-body">

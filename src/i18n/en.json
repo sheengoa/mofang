@@ -684,6 +684,8 @@
       "ephTitle": "Empty",
       "ephHint": "Double-click to load",
       "noRefImage": "No reference image",
+      "playOutput": "Play output video",
+      "photoCount": "{{count}} reference images attached",
       "memberPickTitle": "Load into {{kind}}",
       "memberPickConfirm": "Load {{count}} item(s)",
       "addNodeKbdSelect": "Select",

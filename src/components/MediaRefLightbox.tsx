@@ -181,7 +181,22 @@ export function MediaRefLightbox({
         <LightboxImage path={preview.path} alt={preview.alt} />
       ) : preview.kind === "video" ? (
         <div className="media-ref-preview-video" onClick={(event) => event.stopPropagation()}>
-          <div className="media-ref-preview-video-name">{name}</div>
+          {/* 标题行自带关闭叉（用户反馈屏角关闭钮不显眼）；吞掉点击防误关整层 */}
+          <div className="media-ref-preview-video-head">
+            <div className="media-ref-preview-video-name">{name}</div>
+            <button
+              type="button"
+              className="media-ref-preview-video-close"
+              aria-label={t("resources.closeImagePreview")}
+              title={t("resources.closeImagePreview")}
+              onClick={(event) => {
+                event.stopPropagation();
+                onClose();
+              }}
+            >
+              ×
+            </button>
+          </div>
           <ResourceMediaPlayer kind="video" path={preview.path} />
         </div>
       ) : (

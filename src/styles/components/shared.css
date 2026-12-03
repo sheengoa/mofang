@@ -652,7 +652,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: min(860px, 92vw);
+  /* 卡片宽度跟随视频自适应（用户定案「播放器尽量大」）：竖屏视频长高、
+     横屏视频变宽，比例恒真；上限 92vw 防溢出。 */
+  width: auto;
   max-width: 92vw;
   padding: 14px;
   border-radius: 12px;
@@ -661,13 +663,55 @@
   cursor: default;
 }
 
+.media-ref-preview-video .resource-media-video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(92vw - 28px);
+  max-height: 78vh;
+  border-radius: 8px;
+  background: #000;
+}
+
+.media-ref-preview-video-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .media-ref-preview-video-name {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 播放器卡片上的显著关闭叉（用户反馈「没有叉号」——屏角关闭钮太远
+   不显眼）；尺寸对齐 image-lightbox-close，配色用主题变量适配亮暗。 */
+.media-ref-preview-video-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--chip-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.media-ref-preview-video-close:hover,
+.media-ref-preview-video-close:focus-visible {
+  background: var(--chip-hover-bg, var(--chip-bg));
 }
 
 .media-ref-preview-file {

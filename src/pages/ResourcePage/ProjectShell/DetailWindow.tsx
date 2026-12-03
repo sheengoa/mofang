@@ -18,6 +18,7 @@ import { readResourceTextPreview } from "../../../domain/mediaAssets";
 // 音频选取白名单与画布媒体节点同源（此前手写 wav/mp3/flac/ogg 四项，
 // 已与共享清单漂移——m4a/aac/opus 在画布可载、此处对话框却筛掉）。
 import { AUDIO_EXTS } from "../../CanvasPage/nodes/exts";
+import { MediaRefLightbox, type MediaRefPreview } from "../../../components/MediaRefLightbox";
 import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../ResourceMedia";
 import type { EntityPhKind, PendingLink, PromptPh, ScriptPh } from "./types";
 import { MediaPlayback } from "../../../components/MediaPlayback";
@@ -1284,6 +1285,35 @@ function AttachPicker({ segmentId, ops, onClose }: { segmentId: string; ops: Det
   );
 }
 
+/** 可点击的视频产出预览（片段/成片详情共用）：封面 contain 完整显示，
+ *  点击开灯箱播放器（portal document.body，Esc/遮罩关闭）——详情窗里
+ *  不再只能看封面（用户定案「双击进片段后，点击视频播放观看」）。 */
+function ClickableVideoOutput({ path, version, name }: { path: string; version?: string; name: string }) {
+  const [preview, setPreview] = useState<MediaRefPreview | null>(null);
+  const open = () => setPreview({ kind: "video", path, name });
+  return (
+    <>
+      <div
+        className="pdetail-output is-clickable"
+        role="button"
+        tabIndex={0}
+        aria-label={name}
+        onClick={open}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open();
+          }
+        }}
+      >
+        <ResourceVideoPoster path={path} version={version} fallbackLabel={name} />
+        <span className="pdetail-output-name">{name}</span>
+      </div>
+      <MediaRefLightbox preview={preview} onClose={() => setPreview(null)} />
+    </>
+  );
+}
+
 /** 片段详情体：产出常显第一屏 + 输入按口分组 + 批量挂靠（动作区钉底）。 */
 function SegmentDetail({ segmentId, ops }: { segmentId: string; ops: DetailWindowOps }) {
   const { t } = useTranslation();
@@ -1310,14 +1340,11 @@ function SegmentDetail({ segmentId, ops }: { segmentId: string; ops: DetailWindo
     >
       <DetailSection label={t("project.detail.output")} count={segment.asset ? "" : t("project.detail.outputEmpty")}>
         {segment.asset ? (
-          <div className="pdetail-output">
-            <ResourceVideoPoster
-              path={joinLibraryPath(ops.libraryRoot, segment.asset.file_path)}
-              version={segment.asset.updated_at}
-              fallbackLabel={segment.asset.name || segment.asset.file_path}
-            />
-            <span className="pdetail-output-name">{segment.asset.name || segment.asset.file_path}</span>
-          </div>
+          <ClickableVideoOutput
+            path={joinLibraryPath(ops.libraryRoot, segment.asset.file_path)}
+            version={segment.asset.updated_at}
+            name={segment.asset.name || segment.asset.file_path}
+          />
         ) : (
           <div className="pdetail-empty">{Icons.link}{t("project.detail.segOutputEmpty")}</div>
         )}
@@ -1457,14 +1484,11 @@ function OutputDetail({ ops }: { ops: DetailWindowOps }) {
     >
       <DetailSection label={t("project.detail.output")} count={asset ? "" : t("project.detail.outputEmpty")}>
         {asset ? (
-          <div className="pdetail-output">
-            <ResourceVideoPoster
-              path={joinLibraryPath(ops.libraryRoot, asset.file_path)}
-              version={asset.updated_at}
-              fallbackLabel={asset.name || asset.file_path}
-            />
-            <span className="pdetail-output-name">{asset.name || asset.file_path}</span>
-          </div>
+          <ClickableVideoOutput
+            path={joinLibraryPath(ops.libraryRoot, asset.file_path)}
+            version={asset.updated_at}
+            name={asset.name || asset.file_path}
+          />
         ) : (
           <div className="pdetail-empty">{Icons.clapperboard}{t("project.detail.outputEmptyHint")}</div>
         )}

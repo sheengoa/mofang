@@ -341,11 +341,14 @@
   bottom: calc(var(--window-shadow-margin, 0px) + 18px);
 }
 
-/* --- 全屏图片灯箱：主窗口内查看大图的统一出口 --- */
+/* --- 全屏图片灯箱：主窗口内查看大图的统一出口 ---
+   z 96：需盖过工程详情窗（pdetail z90）与弹窗遮罩（z95）——片段/成片
+   详情窗里点封面开灯箱时不得被窗体压住（回归审查实测压住）。999/9000
+   系其他页面的拖拽 chip/右键菜单，与本灯箱无共存场景。 */
 .image-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 96;
   display: flex;
   align-items: center;
   justify-content: center;

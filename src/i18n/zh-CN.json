@@ -684,6 +684,8 @@
       "ephTitle": "未加载",
       "ephHint": "双击加载",
       "noRefImage": "无参考图",
+      "playOutput": "播放产出视频",
+      "photoCount": "已挂 {{count}} 张参考图",
       "memberPickTitle": "装入{{kind}}",
       "memberPickConfirm": "装入 {{count}} 项",
       "addNodeKbdSelect": "选择",

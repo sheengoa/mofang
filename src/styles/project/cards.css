@@ -47,6 +47,18 @@
 .pc-thumb-play {
   position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; border-radius: 50%;
   background: rgba(20, 20, 26, 0.55); color: #fff; display: flex; align-items: center; justify-content: center;
+  /* 片段产出播放钮（button 元素）：重置原生控件外观，镜头卡的 span 徽标不受影响 */
+  appearance: none; -webkit-appearance: none; border: none; padding: 0; cursor: pointer;
+}
+.pc-thumb-play:disabled { cursor: default; opacity: 0.6; }
+/* 片段节点的播放钮钉右下角（不用居中）：画布统一双击判定会跳过 button
+   （控件自己的事），徽标居中会把「双击封面进详情窗」的落点整块吃掉
+   （回归审查实测）；挪到角上把封面中央还给节点双击手势。 */
+.pc-seg-thumb .pc-thumb-play {
+  inset: auto;
+  right: 6px;
+  bottom: 6px;
+  margin: 0;
 }
 .pc-thumb-play svg { width: 10px; height: 10px; }
 .pc-thumb-miss {
@@ -86,19 +98,51 @@
   height: 109px;
   align-self: stretch;
 }
-/* 组节点：其余成员的图边向右堆放（层数上限 2），右侧留出堆边空间 */
-.pc-photo.has-stack { margin-right: 14px; }
+/* 多图堆叠（用户定案 R2「一沓照片 + 张数徽标」，2026-12 按实拍参考重做）：
+   后层与主卡同大，从右缘逐级探出窄竖边；每层相纸描边（亮=近白/暗=半透
+   白）+ 层间投影，卡缝分明。错位用固定像素（不用角度张角）——节点拉伸
+   放大后探边量恒定，不会随宽度放大失控（实测 2°/4° 在拉宽节点上整层
+   顶出主卡）。容器右侧留出探边空间，主卡同步描边。 */
+.pc-photo.has-stack {
+  --pc-deck-frame: rgba(255, 255, 255, 0.92);
+  margin-right: 24px;
+}
+[data-theme="dark"] .pc-photo.has-stack { --pc-deck-frame: rgba(255, 255, 255, 0.3); }
+.pc-photo.has-stack .pc-photo-main { border: 2px solid var(--pc-deck-frame); }
 .pc-photo-layer {
   position: absolute;
   inset: 0;
   border-radius: 10px;
   overflow: hidden;
   background: color-mix(in srgb, var(--node-accent, var(--text-secondary)) 14%, var(--chip-bg));
-  border: 1px solid var(--separator);
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.1);
+  border: 2px solid var(--pc-deck-frame, var(--separator));
+  box-shadow: -3px 2px 8px rgba(0, 0, 0, 0.22);
 }
-.pc-photo-layer.l1 { transform: translate(7px, 2px); }
-.pc-photo-layer.l2 { transform: translate(14px, 4px); }
+.pc-photo-layer.l1 { transform: translate(9px, 2px); }
+.pc-photo-layer.l2 { transform: translate(18px, 4px); }
+/* 缝里露后层图片内容（cover 裁切——探边只显示局部即可） */
+.pc-photo-layer .pc-photo-img { object-fit: cover; }
+/* 张数徽标（R2）：半透明胶囊贴主卡右下，一眼知道这沓有几张 */
+.pc-photo-count {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  z-index: 4;
+  height: 17px;
+  min-width: 17px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(20, 20, 26, 0.62);
+  color: #fff;
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.pc-photo-count svg { width: 9px; height: 9px; }
 .pc-photo-ghost {
   position: absolute;
   inset: 0;
@@ -152,23 +196,35 @@
 }
 .pc-eph-body svg { width: 18px; height: 18px; opacity: 0.55; }
 
-/* 剧本：同系列纸片卡（描边 + 圆角对齐照片卡） */
+/* 剧本：同系列纸片卡（描边 + 圆角对齐照片卡）。盒自身滚动（用户定案
+   「滚动条贴盒边、与正文留间隙」——内层元素滚动会让滚动条悬在盒中，
+   且非合成层走系统经典粗条；结构对齐提示词纸片后走 fluent 细条）。
+   滚轮经 WheelGate 隔离：滚正文不缩放画布、滚到底不带动画布。标题由
+   节点头栏承担，盒内只放正文；排版与提示词纸片一致（12px/1.55）。 */
 .pc-info-script {
-  width: 100%;
+  width: auto;
+  align-self: stretch;
   height: 109px;
+  margin: 0 10px 10px;
   border: 1px solid var(--separator);
   border-radius: 10px;
   background: color-mix(in srgb, var(--text-primary) 3%, transparent);
-  padding: 8px 10px 0;
-  overflow: hidden;
+  padding: 8px 10px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
-.pc-info-script .pc-paper { padding: 0; background: transparent; }
-.pc-info-script .pc-paper p { -webkit-line-clamp: 4; }
+.pc-info-script p { margin: 0; }
 
-/* 提示词纸片：正文预览（多行截断），与剧本纸片同版式语言 */
+/* 提示词纸片：正文预览窗（默认 ~6 行定窗高，超出滚动；滚轮同剧本纸
+   片走 WheelGate 隔离），与剧本纸片同版式语言 */
 .pc-prompt-text {
   flex: 1 1 auto;
   min-height: 0;
+  max-height: calc(6 * 1.55em + 18px);
   margin: 0 10px 10px;
   padding: 8px 10px;
   border: 1px solid var(--separator);
@@ -179,12 +235,9 @@
   color: var(--text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  overflow: auto;
 }
-.pc-node.pc-resized .pc-prompt-text { overflow: auto; -webkit-line-clamp: unset; }
+.pc-node.pc-resized .pc-prompt-text { max-height: none; }
 /* 详情窗里的提示词全文 */
 /* 提示词选择弹窗：搜索 + 分类列表，选中即写入纸片（遮罩复用 PortalMask
    的 pc-dialog-mask fixed z95，组件已 portal body）。 */

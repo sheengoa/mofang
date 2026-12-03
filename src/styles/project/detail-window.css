@@ -380,7 +380,10 @@
   background: var(--chip-bg);
 }
 .pdetail-output video,
-.pdetail-output img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pdetail-output img { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* 可点击预览（片段/成片详情共用）：点封面开灯箱播放器 */
+.pdetail-output.is-clickable { cursor: pointer; }
+.pdetail-output.is-clickable:hover { outline: 1.5px solid var(--card-glow); outline-offset: -1.5px; }
 .pdetail-output-name {
   position: absolute;
   left: 8px;

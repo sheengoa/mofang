@@ -153,17 +153,10 @@
      已分别设置 overflow，内容裁剪不依赖节点外壳。 */
   overflow: visible;
 }
-.pc-node.pc-resized .pc-paper,
 .pc-node.pc-resized .pc-info-body,
 .pc-node.pc-resized .pc-outnode-body {
   flex: 1 1 auto;
   min-height: 0;
-}
-.pc-node.pc-resized .pc-paper { overflow: hidden; }
-.pc-node.pc-resized .pc-paper p {
-  display: block;
-  overflow: auto;
-  -webkit-line-clamp: unset;
 }
 .pc-node.pc-resized .pc-shot-grid {
   flex: 1 1 auto;
@@ -184,6 +177,10 @@
   flex: 1 1 auto;
 }
 .pc-node.pc-resized .pc-photo { width: 100%; }
+/* 拉伸态堆叠卡：width:100% + margin-right(堆叠边预留) 会被
+   .pc-info-body 的 overflow:hidden 裁掉探边（DOM 实测 18px 只剩 9px），
+   显式扣除预留宽度，探边完整可见。 */
+.pc-node.pc-resized .pc-photo.has-stack { width: calc(100% - 24px); }
 .pc-node:active { cursor: grabbing; }
 /* hover 只负责把节点提到同级之上（浮起阴影由共享配方的常态阴影承担）。 */
 .pc-node:hover { z-index: 12; }
@@ -217,34 +214,6 @@
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-primary);
-}
-/* 文本纸片（节点内：贴满卡体，无内层边框） */
-.pc-paper {
-  border-radius: 0 0 14px 14px;
-  background: transparent;
-  padding: 12px 14px;
-}
-.pc-paper h5 {
-  font-size: 12px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 7px;
-  color: var(--text-primary);
-}
-.pc-paper h5 svg { width: 12px; height: 12px; flex: none; }
-.pc-paper h5 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-paper p {
-  font-size: 10.5px;
-  line-height: 1.7;
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin: 0;
 }
 /* 节点工具条：选中驱动（非 hover）——点选/框选的节点常显工具条，
    点空白或改选其他节点即消失；hover 显示会让工具条随鼠标离开节点
