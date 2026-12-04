@@ -1,0 +1,24 @@
+{
+  "$comment": "ffmpeg 固定版本（唯一来源）。由 scripts/fetch-ffmpeg.mjs 读取：按当前平台下载 asset、校验 sha256（压缩包）与 binarySha256（解出的可执行文件）、只取 member 落位到 src-tauri/resources/ffmpeg/output。升级步骤见脚本头部注释；sha256 取 GitHub 资产接口的 digest 字段，binarySha256 用 sha256sum 实算。",
+  "source": "https://github.com/BtbN/FFmpeg-Builds",
+  "tag": "autobuild-2026-11-30-12-45",
+  "version": "N-129410-g7deb6639f9",
+  "license": "LGPL-3.0-or-later（BtbN 的 *-lgpl 变体，不含 GPL 组件）",
+  "baseUrl": "https://github.com/BtbN/FFmpeg-Builds/releases/download",
+  "targets": {
+    "win32-x64": {
+      "asset": "ffmpeg-N-129410-g7deb6639f9-win64-lgpl.zip",
+      "sha256": "b63089a6e0f4f5d15f5e7f84b230277dedbe1d5db23f0ab0b21200589ce58237",
+      "member": "ffmpeg-N-129410-g7deb6639f9-win64-lgpl/bin/ffmpeg.exe",
+      "binarySha256": "b129fd21a9a826c4dfc1c01327cf36b50cb4b7aca026f15a1cfb32573c2fa8f5",
+      "output": "ffmpeg.exe"
+    },
+    "linux-x64": {
+      "asset": "ffmpeg-N-129410-g7deb6639f9-linux64-lgpl.tar.xz",
+      "sha256": "0b657db17dd40917b19e8cf79a5c8808f15f1d9c21150d731df4fd9bb6ecba8b",
+      "member": "ffmpeg-N-129410-g7deb6639f9-linux64-lgpl/bin/ffmpeg",
+      "binarySha256": "903905295dd9eb183a49be14248f3d78cfc34eaf2a53a653cff18b5e750a06b2",
+      "output": "ffmpeg"
+    }
+  }
+}

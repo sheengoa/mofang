@@ -213,30 +213,25 @@ jobs:
             echo "::notice::未配置 TAURI_SIGNING_PRIVATE_KEY，本次构建不生成更新产物"
           fi
 
-      # 抽帧引擎（视频首帧/尾帧、视频工具）按「资源目录 → PATH」解析
-      # ffmpeg（canvas_media.rs），打包产物必须自带，否则成品里该功能
-      # 报「未找到 ffmpeg」。二进制不进 git（resources/ffmpeg/README.txt），
-      # 由 CI 在构建前放置：Windows 用 BtbN LGPL 构建（免 GPL 传染、
-      # latest 标签恒可用），Linux 用 runner 的 apt 版。
-      - name: 放置 ffmpeg（抽帧引擎，Windows）
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip" -OutFile $zip
-          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
-          $exe = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
-          if (-not $exe) { throw "下载的压缩包中未找到 ffmpeg.exe" }
-          Copy-Item $exe.FullName "src-tauri\resources\ffmpeg\ffmpeg.exe"
-          (Get-Item "src-tauri\resources\ffmpeg\ffmpeg.exe").Length
+      # 抽帧引擎（视频首帧/尾帧、视频工具、语音转写抽音轨）按「资源目录 →
+      # PATH」解析 ffmpeg（canvas_media.rs），打包产物必须自带，否则成品里
+      # 该功能报「未找到 ffmpeg」。二进制不进 git，由脚本在构建前落位：
+      # 固定版本 + 压缩包与可执行文件双重 SHA-256 校验 + 只取 ffmpeg 本体
+      # （来源、版本与升级步骤见 config/ffmpeg-pins.json 与脚本头注释）。
+      # 此前 Windows 跟 BtbN 的 latest 滚动标签下载 master 构建且无任何校验；
+      # Linux 直接拷 runner 上 apt 的动态链接版——依赖 runner 镜像的 libav*
+      # soname，用户机器不一致就加载失败。现两平台都是 BtbN 的静态 LGPL
+      # 构建（Linux 侧经 ELF 解析确认无解释器、无动态依赖）。
+      - name: 缓存 ffmpeg（固定配置未变则命中，脚本校验后直接复用）
+        uses: actions/cache@v4
+        with:
+          path: |
+            src-tauri/resources/ffmpeg/ffmpeg.exe
+            src-tauri/resources/ffmpeg/ffmpeg
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('config/ffmpeg-pins.json') }}
 
-      - name: 放置 ffmpeg（抽帧引擎，Linux）
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          cp "$(command -v ffmpeg)" src-tauri/resources/ffmpeg/ffmpeg
-          ls -la src-tauri/resources/ffmpeg/
+      - name: 放置 ffmpeg（固定版本 + SHA-256 校验）
+        run: node scripts/fetch-ffmpeg.mjs
 
       # 快捷键控制器随 Linux 安装包以 externalBin 分发（deb 落 /usr/bin/mofang-ctl，
       # AppImage 落镜像 usr/bin）。tauri-build 在一切 Linux cargo 命令校验其

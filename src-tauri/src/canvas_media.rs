@@ -177,26 +177,85 @@ pub(crate) fn canvas_export_to_path_blocking(
     Ok(())
 }
 
-/// ffmpeg 可执行文件解析（视频首帧/尾帧节点 2026-11-01）：先找应用
-/// 资源目录 ffmpeg/（打包布局），找不到再退回 PATH（开发机便利）。
-/// 二进制不进 git 仓库——resources/ffmpeg/README.txt 有放置说明。
+/// ffmpeg 候选序列：应用资源目录 ffmpeg/（打包布局）在前，PATH 各目录
+/// （开发机 / 用户自装）在后。二进制不进 git 仓库——落位见
+/// scripts/fetch-ffmpeg.mjs（固定版本 + SHA-256 校验）。
+fn ffmpeg_candidates<R: Runtime>(
+    app: &AppHandle<R>,
+) -> (Option<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+    let bin = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+    let bundled = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|res_dir| res_dir.join("ffmpeg").join(bin));
+    let on_path = std::env::var_os("PATH")
+        .map(|paths| {
+            std::env::split_paths(&paths)
+                .map(|dir| dir.join(bin))
+                .collect()
+        })
+        .unwrap_or_default();
+    (bundled, on_path)
+}
+
+/// 按顺序取第一个存在且「起得来」的候选；probe 判定可执行文件能否真正
+/// 运行（文件存在不等于能加载：动态链接的内置版本在缺少 soname 的系统
+/// 上、下载残包、架构不符都会起不来）。
+fn pick_ffmpeg(
+    candidates: &[std::path::PathBuf],
+    mut probe: impl FnMut(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    candidates
+        .iter()
+        .filter(|candidate| candidate.is_file())
+        .find(|candidate| probe(candidate.as_path()))
+        .cloned()
+}
+
+/// 内置 / 候选 ffmpeg 能否运行：跑一次 `-version` 看退出码（约 20ms，
+/// 经 spawn_ffmpeg 启动，Windows 下不闪控制台窗口）。
+fn ffmpeg_runs(path: &std::path::Path) -> bool {
+    spawn_ffmpeg(path)
+        .arg("-version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+/// ffmpeg 可执行文件解析（视频首帧/尾帧节点 2026-11-01）：内置版本与
+/// PATH 候选逐个做「起得来」验证，取第一个可用的（2026-12-05 起：此前
+/// 只要文件存在就用——Linux 包里拷的是 runner 的动态链接版，在 soname
+/// 不一致的用户机器上加载失败，还挡住了本来可用的系统 ffmpeg）。
+/// 验证要起子进程：每个进程生命周期只解析一次。
 pub(crate) fn resolve_ffmpeg<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
-    let bin = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-    if let Ok(res_dir) = app.path().resource_dir() {
-        let bundled = res_dir.join("ffmpeg").join(bin);
-        if bundled.is_file() {
-            return Ok(bundled);
+    static RESOLVED: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    if let Some(resolved) = RESOLVED.get() {
+        return Ok(resolved.clone());
+    }
+    let (bundled, on_path) = ffmpeg_candidates(app);
+    let mut candidates: Vec<std::path::PathBuf> = bundled.iter().cloned().collect();
+    candidates.extend(on_path);
+    let Some(ffmpeg) = pick_ffmpeg(&candidates, ffmpeg_runs) else {
+        return Err(
+            "未找到可用的 ffmpeg：内置版本缺失或无法启动，PATH 中也没有可用的 ffmpeg".to_string(),
+        );
+    };
+    if let Some(bundled) = bundled {
+        if bundled.is_file() && bundled != ffmpeg {
+            log::warn!(
+                "[ffmpeg] 内置 ffmpeg 存在但无法启动，已回退到 PATH：{} → {}",
+                bundled.display(),
+                ffmpeg.display()
+            );
         }
     }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join(bin);
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
-    }
-    Err("未找到 ffmpeg：请将 ffmpeg 可执行文件放入应用资源目录 ffmpeg/ 下，或加入 PATH 后重启应用".to_string())
+    let _ = RESOLVED.set(ffmpeg.clone());
+    Ok(ffmpeg)
 }
 
 /// ffmpeg 命令统一入口（唯一合法启动点，禁止直接 Command::new）：
@@ -680,11 +739,52 @@ pub async fn canvas_extract_audio(
     .map_err(|e| format!("抽音轨任务中断：{e}"))?
 }
 
+/// 精确剪辑的 H.264 软件编码器，按画质排序。x264 是 GPL 组件，只存在于
+/// GPL 构建与各发行版自带的 ffmpeg 里；随包的 LGPL 构建（BtbN，见
+/// config/ffmpeg-pins.json）没有它，只有 OpenH264（BSD）。2026-12-05 实测：
+/// 此前硬编码 libx264，已发布的 Windows 版「精准剪辑」一直报
+/// Unknown encoder 'libx264'。OpenH264 的参数按 SSIM 对齐 x264 crf18
+/// （同一片段 0.9969 对 0.9971，体积约 1.6 倍；默认参数只有 0.981）。
+const TRIM_ENCODERS: [(&str, &[&str]); 2] = [
+    ("libx264", &["-crf", "18", "-preset", "veryfast"]),
+    ("libopenh264", &["-qmin", "0", "-qmax", "20"]),
+];
+
+/// 从 `ffmpeg -encoders` 清单（每行「标志 编码名 说明」）里按画质顺序取
+/// 第一个当前构建认得的编码器及其参数；一个都没有 → None。
+fn pick_trim_encoder(encoders_output: &str) -> Option<(&'static str, &'static [&'static str])> {
+    TRIM_ENCODERS.iter().copied().find(|(name, _)| {
+        encoders_output
+            .lines()
+            // 精确比对第二列：h264 不能被 libopenh264 / h264_mf 的名字误配。
+            .any(|line| line.split_whitespace().nth(1) == Some(*name))
+    })
+}
+
+/// 精确剪辑实际使用的编码器参数（含 -c:v）：探测当前 ffmpeg 的编码器
+/// 清单（约 20ms，按进程缓存一次）。None = 当前 ffmpeg 没有 H.264 软件编码器。
+fn trim_video_encoder_args(ffmpeg: &std::path::Path) -> Option<Vec<String>> {
+    static CHOSEN: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
+    CHOSEN
+        .get_or_init(|| {
+            let output = spawn_ffmpeg(ffmpeg)
+                .args(["-hide_banner", "-encoders"])
+                .output()
+                .ok()?;
+            let (name, args) = pick_trim_encoder(&String::from_utf8_lossy(&output.stdout))?;
+            let mut full = vec!["-c:v".to_string(), name.to_string()];
+            full.extend(args.iter().map(|arg| arg.to_string()));
+            Some(full)
+        })
+        .clone()
+}
+
 /// 视频剪辑（视频剪辑节点 2026-11-19）：选区起点 + 时长（≤0 为整段），
-/// mode = "precise"（重编码 H.264 crf18 veryfast + AAC + yuv420p，帧级
-/// 精准，空串按此）| "fast"（-c copy 流直拷，秒出，切点对齐关键帧——源
-/// 编码与 mp4 容器不兼容时由 ffmpeg 报真实错误，前端可切精确）。产物
-/// mp4 写节点行 resource_path（视频族，下游 video 口通用分支消费）。
+/// mode = "precise"（重编码 H.264 + AAC + yuv420p，帧级精准，空串按此；
+/// 编码器按当前 ffmpeg 的能力在 x264 / OpenH264 间选择）| "fast"（-c copy
+/// 流直拷，秒出，切点对齐关键帧——源编码与 mp4 容器不兼容时由 ffmpeg 报
+/// 真实错误，前端可切精确）。产物 mp4 写节点行 resource_path（视频族，
+/// 下游 video 口通用分支消费）。
 #[tauri::command]
 pub async fn canvas_trim_video(
     app: AppHandle,
@@ -719,10 +819,14 @@ pub async fn canvas_trim_video(
             cmd.args(["-c", "copy", "-movflags", "+faststart"]);
         } else {
             // 精确剪：重编码保证切点即所选帧；无音轨源 -c:a aac 无害空过。
-            cmd.args([
-                "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-movflags", "+faststart",
-            ]);
+            let Some(encoder) = trim_video_encoder_args(&ffmpeg) else {
+                return Err(
+                    "当前 ffmpeg 没有 H.264 编码器（libx264 / libopenh264 均不可用），无法精准剪辑；可切换为快速剪辑"
+                        .to_string(),
+                );
+            };
+            cmd.args(&encoder)
+                .args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart"]);
         }
         cmd.arg(&out);
         run_ffmpeg_checked(&mut cmd, "ffmpeg 剪辑失败")?;
@@ -760,5 +864,188 @@ mod tests {
         assert_eq!(clamp_gif_duration(0.1), 0.5);
         assert_eq!(clamp_gif_duration(30.0), 10.0);
         assert_eq!(clamp_gif_duration(f64::NAN), 3.0);
+    }
+
+    /// 内置版本「存在但起不来」时必须回退到 PATH 候选——回归锚点：Linux
+    /// 包曾拷入 runner 的动态链接 ffmpeg，在 soname 不一致的用户机器上
+    /// 加载失败，而旧解析只要文件存在就用它，挡住了本来可用的系统 ffmpeg。
+    #[test]
+    fn ffmpeg_resolver_skips_bundled_binary_that_cannot_run() {
+        let base =
+            std::env::temp_dir().join(format!("mofang-ffmpeg-resolve-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let bundled = base.join("ffmpeg-bundled");
+        let on_path = base.join("ffmpeg-on-path");
+        std::fs::write(&bundled, b"not-an-executable").unwrap();
+        std::fs::write(&on_path, b"also-not-an-executable").unwrap();
+        let candidates = [bundled.clone(), on_path.clone()];
+
+        // 两个都起不来 → 无可用候选。
+        assert_eq!(pick_ffmpeg(&candidates, |_| false), None);
+        // 内置起不来、PATH 候选起得来 → 取 PATH 候选。
+        assert_eq!(
+            pick_ffmpeg(&candidates, |candidate| candidate == on_path.as_path()),
+            Some(on_path.clone())
+        );
+        // 内置起得来 → 优先内置（即使 PATH 里也有可用的）。
+        assert_eq!(
+            pick_ffmpeg(&candidates, |candidate| candidate == bundled.as_path()),
+            Some(bundled.clone())
+        );
+        // 文件不存在的候选不探测。
+        let mut probed = Vec::new();
+        let missing = base.join("ffmpeg-missing");
+        assert_eq!(
+            pick_ffmpeg(&[missing, on_path.clone()], |candidate| {
+                probed.push(candidate.to_path_buf());
+                false
+            }),
+            None
+        );
+        assert_eq!(probed, vec![on_path.clone()]);
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// `ffmpeg -encoders` 清单节选（真实输出格式：首列 6 位标志、第二列
+    /// 编码名、其后说明；含表头与 CRLF）。这是随包 LGPL 构建的实际形态。
+    const ENCODERS_LISTING: &str = concat!(
+        "Encoders:\r\n",
+        " ------ ------- \r\n",
+        " V....D h264_mf            H264 via MediaFoundation (codec h264)\r\n",
+        " V....D libopenh264       OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)\r\n",
+        " V..... h264_qsv           H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (Intel Quick Sync Video acceleration) (codec h264)\r\n",
+        " A....D aac                AAC (Advanced Audio Coding)\r\n",
+        " V....D mpeg4              MPEG-4 part 2 (codec mp4v)\r\n",
+    );
+
+    /// 精准剪辑的编码器协商——回归锚点：随包 LGPL 构建没有 libx264，硬编码
+    /// 它会让已发布版本的精准剪辑直接报 Unknown encoder。
+    #[test]
+    fn trim_encoder_prefers_x264_and_falls_back_to_openh264() {
+        // 画质参数钉死：OpenH264 这组按 SSIM 对齐 x264 crf18（见 TRIM_ENCODERS 注释）。
+        assert_eq!(
+            TRIM_ENCODERS[0],
+            ("libx264", ["-crf", "18", "-preset", "veryfast"].as_slice())
+        );
+        assert_eq!(
+            TRIM_ENCODERS[1],
+            ("libopenh264", ["-qmin", "0", "-qmax", "20"].as_slice())
+        );
+
+        // 两个都有（GPL 构建 / 发行版自带 ffmpeg）→ x264。
+        let both = format!(
+            "{ENCODERS_LISTING} V....D libx264   libx264 H.264 / AVC / MPEG-4 AVC (codec h264)\r\n"
+        );
+        assert_eq!(pick_trim_encoder(&both), Some(TRIM_ENCODERS[0]));
+        // 随包 LGPL 构建：只有 OpenH264。
+        assert_eq!(pick_trim_encoder(ENCODERS_LISTING), Some(TRIM_ENCODERS[1]));
+
+        // 名字误配防线：硬件编码器（h264_mf / h264_qsv）、说明文字里的
+        // h264 / libopenh264 都不能让协商「认得」一个并不存在的软件编码器。
+        assert_eq!(
+            pick_trim_encoder(
+                " V....D h264_mf   H264 via MediaFoundation\r\n V....D mpeg4   MPEG-4 part 2\r\n"
+            ),
+            None
+        );
+        assert_eq!(
+            pick_trim_encoder(" V....D fake264   wrapper around libopenh264\r\n"),
+            None
+        );
+        assert_eq!(pick_trim_encoder(""), None);
+    }
+
+    /// 真·精准剪辑（手动跑，CI 跳过——需要一个真实 ffmpeg）：
+    /// `MOFANG_TEST_FFMPEG=<ffmpeg 路径> pnpm test:rust trim_precise_with -- --ignored --nocapture`
+    /// 用该 ffmpeg 自带的原生 mpeg4 编码器生成样本，再按精确剪同款参数
+    /// （编码器协商结果）裁一段，断言产物是可完整解码的 2 秒 H.264。随包
+    /// 的 LGPL 构建走 OpenH264 分支——这条路径只有真实二进制能验证。
+    #[test]
+    #[ignore]
+    fn trim_precise_with_real_ffmpeg() {
+        let ffmpeg = std::path::PathBuf::from(
+            std::env::var("MOFANG_TEST_FFMPEG")
+                .expect("设置 MOFANG_TEST_FFMPEG 指向 ffmpeg 可执行文件"),
+        );
+        let encoder = trim_video_encoder_args(&ffmpeg)
+            .expect("该 ffmpeg 应至少认得 libx264 / libopenh264 之一");
+        println!("协商到的编码器参数: {encoder:?}");
+        let base = std::env::temp_dir().join(format!("mofang-trim-real-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let sample = base.join("sample.mp4");
+        let out = base.join("out.mp4");
+
+        let mut make_sample = spawn_ffmpeg(&ffmpeg);
+        make_sample.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=4:size=640x360:rate=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=4",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "3",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ]);
+        make_sample.arg(&sample);
+        run_ffmpeg_checked(&mut make_sample, "生成测试样本失败").expect("生成测试样本失败");
+
+        let mut trim = spawn_ffmpeg(&ffmpeg);
+        trim.args(["-y", "-nostdin", "-hide_banner", "-loglevel", "error"])
+            .arg("-ss")
+            .arg("1.000")
+            .arg("-t")
+            .arg("2.000")
+            .arg("-i")
+            .arg(&sample)
+            .args(&encoder)
+            .args([
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+            ])
+            .arg(&out);
+        run_ffmpeg_checked(&mut trim, "精准剪辑失败").expect("精准剪辑失败");
+        assert!(
+            std::fs::metadata(&out)
+                .map(|m| m.len() > 1000)
+                .unwrap_or(false),
+            "产物应为非空视频"
+        );
+
+        let mut probe = spawn_ffmpeg(&ffmpeg);
+        probe.args(["-hide_banner", "-i"]).arg(&out);
+        let probe = probe.output().expect("探测产物失败");
+        let info = String::from_utf8_lossy(&probe.stderr);
+        assert!(info.contains("Video: h264"), "产物应为 H.264：{info}");
+        let duration = parse_ffmpeg_duration(&info).expect("产物应能解析出时长");
+        assert!(
+            (duration - 2.0).abs() < 0.1,
+            "产物时长应约 2 秒，实际 {duration}"
+        );
+
+        // 产物必须能完整解码（协商到的编码器真的写出了合法码流）。
+        let mut decode = spawn_ffmpeg(&ffmpeg);
+        decode
+            .args(["-hide_banner", "-v", "error", "-i"])
+            .arg(&out)
+            .args(["-f", "null", "-"]);
+        run_ffmpeg_checked(&mut decode, "产物解码失败").expect("产物解码失败");
+
+        std::fs::remove_dir_all(&base).ok();
     }
 }

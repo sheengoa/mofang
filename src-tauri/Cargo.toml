@@ -54,6 +54,9 @@ whisper-rs = "0.16"
 # 转写音频读取：ffmpeg 抽出的 16k 单声道 wav → f32 采样（whisper 输入
 # 要求 16kHz mono f32；hound 纯 Rust wav 解析，与 whisper-rs 官方示例同款）。
 hound = "3.5"
+# 转写模型落位前校验 SHA-256（固定值取官方仓库 LFS oid；模型经第三方镜像
+# 分发，哈希是唯一信任根）。age 已间接依赖同一版本，直接声明只是显式使用。
+sha2 = "0.10"
 tauri-plugin-process = "2.3.1"
 # 定时粘贴的系统通知（Windows toast / Linux dbus）：paste.rs 的 notify-send
 # 只覆盖 Linux 且无富文本，插件是 Rust 侧跨平台通知通道
