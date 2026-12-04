@@ -54,6 +54,9 @@ export interface AiChannel {
   apiKeyPreview: string;
   apiKeySet: boolean;
   model: string;
+  /** 文本模型（2026-12-04 文本 AI）：与生图 model 并列，文本链路解析
+   *  链 = 渠道 textModel → 全局 aiTextModel，互不干扰。 */
+  textModel: string;
   price: number | null;
   currency: string;
   enabled: boolean;
@@ -80,6 +83,7 @@ export interface AiChannelInput {
   /** 新建必填；编辑传 null 表示保留原 Key。 */
   apiKey: string | null;
   model: string;
+  textModel: string;
   price: number | null;
   currency: string;
   /** 渠道级代理地址（空串 = 清除，回退全局默认）。 */
@@ -161,6 +165,13 @@ interface SettingsState {
   /** 图片文字检索（OCR，默认开）：本地引擎后台提取资源图片的图内文字
    *  进搜索（ocr.rs）；关闭后后台回填停轮，已提取文本保留。 */
   ocrSearchEnabled: boolean;
+  /** 语音转文字检索（默认关）：本地 whisper 把资源音频/视频转写进搜索
+   *  （transcribe.rs）；开启前需在设置页下载模型。关闭停轮，已转写保留。 */
+  transcriptionEnabled: boolean;
+  /** 转写语言（auto/zh/en/…，ISO 639-1；auto = 模型自动检测）。 */
+  transcriptionLanguage: string;
+  /** 激活转写模型（内置目录 id：small | large-v3-turbo-q5，或 custom:<路径>）。 */
+  transcriptionModel: string;
   /** 每周自动备份：后台线程整库打包到用户目录并轮换保留 N 份。 */
   autoBackupEnabled: boolean;
   /** 自动备份目录（空 = 未配置，后台线程跳过执行）。 */
@@ -183,6 +194,8 @@ interface SettingsState {
   findReplaceHistory: FindHistoryEntry[];
   /** 画布 AI 默认模型与超时（画布设置页「生成默认值」，节点参数可覆盖）。 */
   aiModel: string;
+  /** 全局默认文本模型（文本 AI 链路的渠道级兜底；渠道 textModel 优先）。 */
+  aiTextModel: string;
   aiTimeout: number;
   /** 画布 AI 全局默认代理：渠道未配 proxy 时回退到此；空 = 直连。 */
   aiProxy: string;
@@ -208,6 +221,9 @@ interface SettingsState {
   setAutoHideOnBlur: (enabled: boolean) => Promise<void>;
   setErrorReportingEnabled: (enabled: boolean) => Promise<void>;
   setOcrSearchEnabled: (enabled: boolean) => Promise<void>;
+  setTranscriptionEnabled: (enabled: boolean) => Promise<void>;
+  setTranscriptionLanguage: (language: string) => Promise<void>;
+  setTranscriptionModel: (model: string) => Promise<void>;
   setAutoUpdateEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
   setAutoBackupDir: (dir: string) => Promise<void>;
@@ -224,6 +240,7 @@ interface SettingsState {
   /** AI 生图配置：批量落库并同步本 store 字段（自持久化分区，不走统一保存按钮）。 */
   saveAiSettings: (patch: {
     aiModel?: string;
+    aiTextModel?: string;
     aiProxy?: string;
     aiTimeout?: number;
   }) => Promise<void>;
@@ -278,6 +295,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   errorReportingEnabled: false,
   autoUpdateEnabled: false,
   ocrSearchEnabled: true,
+  transcriptionEnabled: false,
+  transcriptionLanguage: "auto",
+  transcriptionModel: "small",
   autoBackupEnabled: false,
   autoBackupDir: "",
   autoBackupKeepCount: AUTO_BACKUP_KEEP_DEFAULT,
@@ -288,6 +308,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   clipboardExclusions: "",
   findReplaceHistory: [],
   aiModel: "",
+  aiTextModel: "",
   aiProxy: "",
   // 与后端默认一致（生图请求分钟级量级，60s 是文本对话量级会掐断多张生成）。
   aiTimeout: 300,
@@ -350,6 +371,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         errorReportingEnabled: settings.error_reporting_enabled === "1",
         autoUpdateEnabled: settings.auto_update_enabled === "1",
         ocrSearchEnabled: settings.ocr_search_enabled !== "0",
+        transcriptionEnabled: settings.transcription_enabled === "1",
+        transcriptionLanguage: settings.transcription_language || "auto",
+        transcriptionModel: settings.transcription_model || "small",
         autoBackupEnabled: settings.auto_backup_enabled === "1",
         autoBackupDir: settings.auto_backup_dir || "",
         autoBackupKeepCount: parseAutoBackupKeepCount(settings.auto_backup_keep_count),
@@ -360,6 +384,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         clipboardExclusions: settings.clipboard_exclusions || "",
         findReplaceHistory: parseFindHistory(settings.find_replace_history),
         aiModel: settings.ai_model || "",
+        aiTextModel: settings.ai_text_model || "",
         aiProxy: settings.ai_proxy || "",
         aiTimeout: Number.parseInt(settings.ai_timeout || "300", 10) || 300,
         aiStrategy: parseAiStrategy(settings.ai_strategy),
@@ -512,6 +537,38 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
+  // 语音转文字检索（2026-12-04）：即时持久化；后台回填线程每轮重读，
+  // 关闭停轮（已转写文本保留）。默认关——开启前需先下载模型（设置页
+  // 模型行引导），默认开会对未下载模型空转且误导。
+  setTranscriptionEnabled: async (enabled) => {
+    set({ transcriptionEnabled: enabled });
+    try {
+      await invoke("set_setting", { key: "transcription_enabled", value: enabled ? "1" : "0" });
+    } catch (e) {
+      console.error("Failed to save transcription setting:", e);
+    }
+  },
+
+  setTranscriptionLanguage: async (language) => {
+    set({ transcriptionLanguage: language });
+    try {
+      await invoke("set_setting", { key: "transcription_language", value: language });
+    } catch (e) {
+      console.error("Failed to save transcription language:", e);
+    }
+  },
+
+  // 激活模型切换：模型路径变化时回填线程的 thread_local 上下文随路径
+  // 失效重载（cached_context），无需重启。
+  setTranscriptionModel: async (model) => {
+    set({ transcriptionModel: model });
+    try {
+      await invoke("set_setting", { key: "transcription_model", value: model });
+    } catch (e) {
+      console.error("Failed to save transcription model:", e);
+    }
+  },
+
   // 自动下载更新：即时持久化，App 启动钩子按最新值决定是否静默检查。
   setAutoUpdateEnabled: async (enabled) => {
     set({ autoUpdateEnabled: enabled });
@@ -656,12 +713,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   saveAiSettings: async (patch) => {
     const payload: Record<string, string> = {};
     if (patch.aiModel !== undefined) payload.ai_model = patch.aiModel;
+    if (patch.aiTextModel !== undefined) payload.ai_text_model = patch.aiTextModel;
     if (patch.aiProxy !== undefined) payload.ai_proxy = patch.aiProxy;
     if (patch.aiTimeout !== undefined) payload.ai_timeout = String(patch.aiTimeout);
     try {
       await invoke("set_settings_batch", { settings: payload });
       const next: Partial<SettingsState> = {};
       if (patch.aiModel !== undefined) next.aiModel = patch.aiModel;
+      if (patch.aiTextModel !== undefined) next.aiTextModel = patch.aiTextModel;
       if (patch.aiProxy !== undefined) next.aiProxy = patch.aiProxy;
       if (patch.aiTimeout !== undefined) next.aiTimeout = patch.aiTimeout;
       if (Object.keys(next).length > 0) set(next);
@@ -689,6 +748,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       baseUrl: input.baseUrl,
       apiKey: input.apiKey ?? "",
       model: input.model,
+      textModel: input.textModel,
       price: input.price,
       currency: input.currency,
       proxy: input.proxy,
@@ -708,6 +768,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       baseUrl: input.baseUrl,
       apiKey: input.apiKey ?? null,
       model: input.model,
+      textModel: input.textModel,
       price: input.price,
       currency: input.currency,
       proxy: input.proxy,

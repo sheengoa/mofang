@@ -199,6 +199,49 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
     case "ai_generate_image":
       // 完整生成模拟：事件逐张回传 + 阻塞到完成（对齐后端时序）。
       return simulateAiGenerateImage(args);
+    case "ai_text_generate": {
+      // 文本流式模拟（2026-12-04）：把 canned 回复按字符分片逐块 emit
+      // ai-text-chunk（requestId 关联，前端 hook 过滤），阻塞到全部片
+      // 发完再 resolve 终态——对齐后端「事件打字机 + 命令回终值」时序。
+      // 取消经 mockGenRuns（ai_cancel_generation 同一张表），取消后剩余
+      // 分片不再回传，终态 error=已取消 text=已发部分。
+      const requestId = String(args.requestId ?? "");
+      if (!requestId) throw new Error("requestId 为空");
+      const canned =
+        "墨色晕染的山水在云雾间缓缓浮现，远山如黛，近水含烟。一叶扁舟自画面左侧驶入，"
+        + "船头的老者执竿独钓，蓑衣上还带着昨夜的细雨。镜头推近，水面涟漪层层荡开，"
+        + "将倒映的群山揉碎成流动的光斑。";
+      const run = { cancelled: false };
+      mockGenRuns.set(requestId, run);
+      const chars = Array.from(canned);
+      return new Promise((resolve) => {
+        let sent = "";
+        chars.forEach((ch, idx) => {
+          window.setTimeout(() => {
+            if (run.cancelled) return;
+            sent += ch;
+            mockEmit("ai-text-chunk", { requestId, delta: ch });
+          }, 40 * (idx + 1));
+        });
+        window.setTimeout(() => {
+          mockGenRuns.delete(requestId);
+          if (run.cancelled) {
+            resolve({ requestId, text: sent, error: "已取消", cancelled: true, channel: "示例渠道 A" });
+            return;
+          }
+          const mode = (window as unknown as { __tauriMockTextMode?: string }).__tauriMockTextMode ?? "done";
+          if (mode === "fail") {
+            resolve({ requestId, text: "", error: "模拟文本失败：认证失败，请检查 API Key", cancelled: false, channel: "" });
+            return;
+          }
+          if (mode === "partial") {
+            resolve({ requestId, text: sent, error: "模拟文本失败：请求失败（HTTP 500）（已生成部分文本，因出错中止）", cancelled: false, channel: "示例渠道 A" });
+            return;
+          }
+          resolve({ requestId, text: canned, error: "", cancelled: false, channel: "示例渠道 A" });
+        }, 40 * chars.length + 120);
+      });
+    }
     case "canvas_extract_video_frame": {
       // 视频抽帧模拟（2026-11-01）：约 0.9s 后回一张 mock 帧图（dataURL
       // 直接可显示，下游聚合/自动保存走通用 resource_path 语义）。
@@ -265,6 +308,7 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
         apiKeyPreview: String(args.apiKey ?? "").slice(0, 8) + "..." + String(args.apiKey ?? "").slice(-4),
         apiKeySet: String(args.apiKey ?? "").trim() !== "",
         model: String(args.model ?? ""),
+        textModel: String(args.textModel ?? ""),
         price: (args.price ?? null) as number | null,
         currency: String(args.currency ?? "$"),
         enabled: true,
@@ -294,6 +338,7 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
         row.apiKeySet = true;
       }
       row.model = String(args.model ?? "");
+      row.textModel = String(args.textModel ?? "");
       row.price = (args.price ?? null) as number | null;
       row.currency = String(args.currency ?? "$");
       // 空串 = 清除渠道级代理（与后端语义一致），有值即覆盖。

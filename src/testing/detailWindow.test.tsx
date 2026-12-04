@@ -6,6 +6,14 @@ import { ProjectDetailWindow, type DetailWindowOps } from "../pages/ResourcePage
 import type { ProjectCharacter } from "../stores/projectStore";
 import { useProjectStore } from "../stores/projectStore";
 
+// 剧本详情体自 2026-12-04 挂 AiTextPanel（关态只绑事件监听）：真实
+// @tauri-apps/api 在 jsdom 下 listen 必拒绝（无 __TAURI_INTERNALS__），
+// 会产生未处理拒绝——只 mock event（invoke 本文件既有 .catch 兜底链，
+// 不 mock 维持原状）。
+const { listenMock } = vi.hoisted(() => ({ listenMock: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
+listenMock.mockResolvedValue(() => undefined);
+
 // 详情窗守卫（工程视图节点化阶段 D6）：参考图 30/批懒加载分页与续载、
 // 音色行两态、片段输入分组与逐项移除、批量挂靠确认路由。
 

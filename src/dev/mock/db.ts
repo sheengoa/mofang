@@ -89,6 +89,8 @@ export interface MockAiChannel {
   apiKeyPreview: string;
   apiKeySet: boolean;
   model: string;
+  /** 文本模型（2026-12-04 文本 AI；与 AiChannel.textModel 对齐）。 */
+  textModel: string;
   price: number | null;
   currency: string;
   enabled: boolean;
@@ -308,12 +310,14 @@ export const db = {
     {
       id: "ch-1", name: "示例渠道 A", protocol: "openai", baseUrl: "https://api.openai.com",
       apiKeyPreview: "sk-mock1...abcd", apiKeySet: true, model: "gpt-image-1",
+      textModel: "gpt-4o",
       price: 0.04, currency: "$", enabled: true, status: "normal", lastError: "",
       lastLatencyMs: 980, lastTestedAt: ts(), cooldownUntilMs: 0, sortOrder: 0, proxy: "",
     },
     {
       id: "ch-2", name: "示例渠道 B", protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com",
       apiKeyPreview: "AIza-mock...wxyz", apiKeySet: true, model: "",
+      textModel: "gemini-2.5-flash",
       price: null, currency: "$", enabled: true, status: "normal", lastError: "",
       lastLatencyMs: null, lastTestedAt: "", cooldownUntilMs: 0, sortOrder: 1, proxy: "",
     },

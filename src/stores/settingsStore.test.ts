@@ -278,6 +278,7 @@ const baseChannel = {
   apiKeyPreview: "sk-…",
   apiKeySet: true,
   model: "gpt-image-2",
+  textModel: "gpt-4o",
   price: 0.07,
   currency: "$",
   enabled: true,
@@ -407,6 +408,7 @@ describe("渠道代理字段透传", () => {
       baseUrl: "https://api.openai.com",
       apiKey: "sk-new",
       model: "gpt-image-1",
+      textModel: "",
       price: null,
       currency: "$",
       proxy: "http://127.0.0.1:7890",
@@ -418,6 +420,7 @@ describe("渠道代理字段透传", () => {
       baseUrl: "https://api.openai.com",
       apiKey: "sk-new",
       model: "gpt-image-1",
+      textModel: "",
       price: null,
       currency: "$",
       proxy: "http://127.0.0.1:7890",
@@ -435,6 +438,7 @@ describe("渠道代理字段透传", () => {
       baseUrl: baseChannel.baseUrl,
       apiKey: null,
       model: baseChannel.model,
+      textModel: "",
       price: 0.07,
       currency: "$",
       proxy: "",
@@ -476,6 +480,7 @@ describe("渠道 CRUD 返回形状守卫（回归：2026-11-18 设置页必现�
         baseUrl: baseChannel.baseUrl,
         apiKey: null,
         model: baseChannel.model,
+        textModel: "",
         price: 0.07,
         currency: "$",
         proxy: "",
@@ -495,6 +500,7 @@ describe("渠道 CRUD 返回形状守卫（回归：2026-11-18 设置页必现�
         baseUrl: "https://api.example.com",
         apiKey: "sk-1",
         model: "",
+        textModel: "",
         price: null,
         currency: "$",
         proxy: "",
@@ -557,5 +563,46 @@ describe("setOcrSearchEnabled（图片文字检索开关）", () => {
       value: "1",
     });
     expect(invokeMock).not.toHaveBeenCalledWith("upload_pending_error_reports");
+  });
+});
+
+describe("setTranscription*（语音转文字检索，2026-12-04）", () => {
+  it("开关默认关、双向往返落库", async () => {
+    // 默认态：settings 未带 transcription_enabled 时视为关（先有模型才
+    // 有意义，默认开会对未下载模型空转且误导）。
+    expect(useSettingsStore.getState().transcriptionEnabled).toBe(false);
+
+    await useSettingsStore.getState().setTranscriptionEnabled(true);
+    expect(useSettingsStore.getState().transcriptionEnabled).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "transcription_enabled",
+      value: "1",
+    });
+
+    invokeMock.mockClear();
+    await useSettingsStore.getState().setTranscriptionEnabled(false);
+    expect(useSettingsStore.getState().transcriptionEnabled).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "transcription_enabled",
+      value: "0",
+    });
+  });
+
+  it("语言与激活模型即时落库，默认 auto/small", async () => {
+    expect(useSettingsStore.getState().transcriptionLanguage).toBe("auto");
+    expect(useSettingsStore.getState().transcriptionModel).toBe("small");
+
+    await useSettingsStore.getState().setTranscriptionLanguage("zh");
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "transcription_language",
+      value: "zh",
+    });
+
+    await useSettingsStore.getState().setTranscriptionModel("large-v3-turbo-q5");
+    expect(useSettingsStore.getState().transcriptionModel).toBe("large-v3-turbo-q5");
+    expect(invokeMock).toHaveBeenCalledWith("set_setting", {
+      key: "transcription_model",
+      value: "large-v3-turbo-q5",
+    });
   });
 });

@@ -65,7 +65,11 @@
                  pinned INTEGER NOT NULL DEFAULT 0,
                  resource_missing INTEGER NOT NULL DEFAULT 0,
                  ocr_text TEXT DEFAULT '',
-                 ocr_state INTEGER NOT NULL DEFAULT 0
+                 ocr_state INTEGER NOT NULL DEFAULT 0,
+                 phash_b64 TEXT DEFAULT '',
+                 phash_state INTEGER NOT NULL DEFAULT 0,
+                 transcript_text TEXT DEFAULT '',
+                 transcript_state INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE IF NOT EXISTS trash_items (
                  id TEXT PRIMARY KEY,

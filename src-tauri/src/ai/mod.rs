@@ -17,9 +17,14 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 mod cancel;
+// 文本 AI（2026-12-04）：generate_text 是命令编排（glob 再导出供
+// generate_handler 引用，同 models 惯例）；protocol_text 是双协议 chat
+// SSE 流式实现。mod.rs 自身不再增长（890 行逼近画布域 1000 行守卫）。
+mod generate_text;
 mod models;
 mod protocol_gemini;
 mod protocol_openai;
+mod protocol_text;
 mod scheduling;
 mod sizing;
 mod upstream;
@@ -29,6 +34,7 @@ mod upstream;
 use cancel::{cancel_registry, ImageTaskResult};
 // 模型清单命令经 glob 再导出供 generate_handler 引用（与 db::ai_channel 同模式；
 // tauri 的 __cmd__ 宏靠 glob 一起解析，单条 pub use 只带函数会注册失败）。
+pub use generate_text::*;
 pub use models::*;
 use protocol_gemini::{gemini_base_url, gemini_model_name, request_gemini};
 use protocol_openai::{openai_api_url, openai_generations_body, request_openai};

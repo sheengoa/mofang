@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS ai_channels (
     base_url TEXT NOT NULL,
     api_key TEXT NOT NULL,
     model TEXT DEFAULT '',
+    text_model TEXT DEFAULT '',
     price REAL,
     currency TEXT DEFAULT '$',
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -45,6 +46,7 @@ INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_rate_limit_cooldown', '3
 INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_concurrency', '4');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_manual_channel_id', '');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_proxy', '');
+INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_text_model', '');
 ";
 
 /// 旧单渠道配置迁移（幂等：ai_channels 非空即跳过）：把 ai_openai_* /
@@ -130,12 +132,13 @@ fn row_to_channel(row: &rusqlite::Row) -> rusqlite::Result<Value> {
         "cooldownUntilMs": row.get::<_, i64>(13)?,
         "sortOrder": row.get::<_, i64>(14)?,
         "proxy": row.get::<_, String>(15)?,
+        "textModel": row.get::<_, String>(16)?,
     }))
 }
 
 const CHANNEL_COLS: &str =
     "id, name, protocol, base_url, api_key, model, price, currency, enabled, status, \
-     last_error, last_latency_ms, last_tested_at, cooldown_until_ms, sort_order, proxy";
+     last_error, last_latency_ms, last_tested_at, cooldown_until_ms, sort_order, proxy, text_model";
 
 fn list_channels_internal(conn: &Connection) -> Result<Vec<Value>, String> {
     let mut stmt = conn
@@ -206,6 +209,7 @@ pub fn create_ai_channel(
     base_url: String,
     api_key: String,
     model: String,
+    text_model: String,
     price: Option<f64>,
     currency: String,
     proxy: String,
@@ -234,10 +238,10 @@ pub fn create_ai_channel(
     let id = uuid::Uuid::new_v4().to_string();
     let now = now_rfc3339();
     conn.execute(
-        "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, model, price, currency, enabled, status, sort_order, proxy, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'normal',
-                 COALESCE((SELECT MAX(sort_order) FROM ai_channels), -1) + 1, ?9, ?10, ?10)",
-        params![id, name, protocol, base_url, api_key, model.trim(), price, currency, proxy, now],
+        "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, model, text_model, price, currency, enabled, status, sort_order, proxy, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1,
+                 COALESCE((SELECT MAX(sort_order) FROM ai_channels), -1) + 1, ?10, ?11, ?11)",
+        params![id, name, protocol, base_url, api_key, model.trim(), text_model.trim(), price, currency, proxy, now],
     )
     .map_err(|e| e.to_string())?;
     // 契约：成功后返回全量列表（前端 store 以返回值整体替换 aiChannels，
@@ -255,6 +259,7 @@ pub fn update_ai_channel(
     base_url: String,
     api_key: Option<String>,
     model: String,
+    text_model: String,
     price: Option<f64>,
     currency: String,
     proxy: String,
@@ -283,6 +288,7 @@ pub fn update_ai_channel(
             base_url: &base_url,
             api_key: api_key.as_deref(),
             model: &model,
+            text_model: &text_model,
             price,
             currency: &currency,
             proxy: &proxy,
@@ -299,6 +305,9 @@ pub(crate) struct ChannelUpdate<'a> {
     pub base_url: &'a str,
     pub api_key: Option<&'a str>,
     pub model: &'a str,
+    /// 文本模型（2026-12-04 文本 AI）：与生图 model 并列，变更不重置
+    /// 测速/故障状态（不影响连接方式）。
+    pub text_model: &'a str,
     pub price: Option<f64>,
     pub currency: &'a str,
     pub proxy: &'a str,
@@ -324,20 +333,20 @@ pub(crate) fn update_channel_row(conn: &Connection, id: &str, input: &ChannelUpd
     let affected = if key_value.is_empty() {
         conn.execute(
             &format!(
-                "UPDATE ai_channels SET name = ?1, protocol = ?2, base_url = ?3, model = ?4, price = ?5, currency = ?6, proxy = ?7,
+                "UPDATE ai_channels SET name = ?1, protocol = ?2, base_url = ?3, model = ?4, text_model = ?5, price = ?6, currency = ?7, proxy = ?8,
                  last_latency_ms = {reset_latency}, last_tested_at = {reset_tested}, status = 'normal', last_error = '', cooldown_until_ms = 0,
-                 updated_at = ?8 WHERE id = ?9"
+                 updated_at = ?9 WHERE id = ?10"
             ),
-            params![input.name, input.protocol, input.base_url, input.model.trim(), input.price, input.currency, input.proxy, now, id],
+            params![input.name, input.protocol, input.base_url, input.model.trim(), input.text_model.trim(), input.price, input.currency, input.proxy, now, id],
         )
     } else {
         conn.execute(
             &format!(
-                "UPDATE ai_channels SET name = ?1, protocol = ?2, base_url = ?3, model = ?4, price = ?5, currency = ?6, api_key = ?7, proxy = ?8,
+                "UPDATE ai_channels SET name = ?1, protocol = ?2, base_url = ?3, model = ?4, text_model = ?5, price = ?6, currency = ?7, api_key = ?8, proxy = ?9,
                  last_latency_ms = {reset_latency}, last_tested_at = {reset_tested}, status = 'normal', last_error = '', cooldown_until_ms = 0,
-                 updated_at = ?9 WHERE id = ?10"
+                 updated_at = ?10 WHERE id = ?11"
             ),
-            params![input.name, input.protocol, input.base_url, input.model.trim(), input.price, input.currency, key_value, input.proxy, now, id],
+            params![input.name, input.protocol, input.base_url, input.model.trim(), input.text_model.trim(), input.price, input.currency, key_value, input.proxy, now, id],
         )
     };
     affected.map(|_| ()).map_err(|e| e.to_string())

@@ -70,8 +70,10 @@ jobs:
       - name: 安装 Linux 系统依赖（Tauri/Rust 测试需要）
         run: |
           sudo apt-get update
+          # libclang-dev：whisper-rs（音视频转写，2026-12-04）bindgen 需要
+          # libclang（与 ci.yml 同口径）。
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev libxdo-dev
+            libayatana-appindicator3-dev libxdo-dev libclang-dev
 
       - name: 安装前端依赖
         run: pnpm install --frozen-lockfile
@@ -117,9 +119,16 @@ jobs:
         with:
           workspaces: src-tauri
 
+      # whisper-rs（音视频转写，2026-12-04）bindgen 需要 libclang（与
+      # ci.yml windows job 同口径）。
+      - name: 安装 LLVM（whisper-rs bindgen 需要 libclang）
+        run: choco install llvm -y --no-progress
+
       - name: Rust 编译检查
         run: cargo check
         working-directory: src-tauri
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
 
       # lib 测试进程需要嵌入 Common-Controls v6 manifest 才能启动（build.rs
       # 注释说明构建脚本与 rustc-link-arg-tests 均无法只作用于 lib 测试二进制），
@@ -130,6 +139,7 @@ jobs:
         working-directory: src-tauri
         env:
           RUSTFLAGS: -C link-arg=/MANIFEST:EMBED -C link-arg=/MANIFESTINPUT:${{ github.workspace }}/src-tauri/tests.manifest
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
 
   build:
     needs: [gate, gate-windows]
@@ -177,7 +187,14 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/google-chrome.list
           sudo rm -f /etc/apt/sources.list.d/google-chrome.sources
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          # libclang-dev：whisper-rs（音视频转写，2026-12-04）bindgen 需要。
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libclang-dev
+
+      # whisper-rs（音视频转写，2026-12-04）bindgen 需要 libclang：Windows
+      # runner 不预装 LLVM（与 ci.yml / gate-windows 同口径）。
+      - name: 安装 LLVM（whisper-rs bindgen 需要 libclang）
+        if: matrix.os == 'windows-latest'
+        run: choco install llvm -y --no-progress
 
       - name: 安装前端依赖
         working-directory: .
@@ -237,6 +254,9 @@ jobs:
           # 密钥未配置时为空串：此时更新产物未启用，签名路径不会执行
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # whisper-rs bindgen 的 libclang 指认（Windows 专用；Linux 走
+          # 系统默认路径探测）。
+          LIBCLANG_PATH: ${{ matrix.os == 'windows-latest' && 'C:\Program Files\LLVM\bin' || '' }}
         with:
           projectPath: .
           args: ${{ env.TAURI_UPDATER_ARGS }}

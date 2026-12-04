@@ -17,11 +17,13 @@ mod media_server;
 mod media_types_generated;
 mod ocr;
 mod paste;
+mod phash;
 mod radial_drag;
 mod radial_window;
 mod resource_watch;
 mod scheduler;
 mod shortcut;
+mod transcribe;
 mod tray;
 mod window_geom;
 #[cfg(target_os = "windows")]
@@ -382,6 +384,8 @@ pub fn run() {
             // 图片 OCR 回填线程：资源域图片的图内文字提取进检索
             // （ocr.rs；平台原生引擎全本地，延迟 10s 同上惯例）。
             ocr::spawn(app.handle());
+            phash::spawn(app.handle());
+            transcribe::spawn(app.handle());
 
             // ── 主窗口渲染层自愈看门狗 ──
             // 透明窗口的 WebView2 合成表面一旦死亡（GPU 设备丢失、整页重载
@@ -820,6 +824,11 @@ pub fn run() {
             ai::ai_generate_image,
             ai::ai_test_channel,
             ai::ai_list_models,
+            ai::ai_text_generate,
+            phash::find_duplicate_image_groups,
+            transcribe::transcription_model_status,
+            transcribe::transcription_model_download,
+            transcribe::transcription_cancel_download,
             canvas_media::canvas_pick_media_file,
             canvas_media::canvas_authorize_media,
             canvas_media::canvas_pick_save_dir,

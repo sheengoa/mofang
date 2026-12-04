@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { invoke } from "@tauri-apps/api/core";
 import { Icons } from "../../../components/Icons";
+import { AiTextPanel } from "../../../components/AiTextPanel";
+import { SCRIPT_TEXT_PRESETS } from "../../../components/AiTextPanel/presets";
+import type { AiTextApplyMode } from "../../../components/AiTextPanel/types";
 import { useEscapeKey } from "../../../hooks/useEscapeKey";
 import type {
   EpisodeOverview,
@@ -1417,6 +1421,8 @@ function ScriptPhDetail({ phKey, ops }: { phKey: string; ops: DetailWindowOps })
     : (ops.scriptPhs.find((ph) => `script:${ph.id}` === phKey)?.path ?? "");
   const fileName = path.split(/[\\/]/).pop() ?? "";
   const [preview, setPreview] = useState<string | null>(null);
+  // AI 润色/续写面板开关（foot 的「AI 剧本」按钮，主剧本与画布纸片共用）。
+  const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => {
     if (!path) {
       setPreview(null);
@@ -1442,9 +1448,16 @@ function ScriptPhDetail({ phKey, ops }: { phKey: string; ops: DetailWindowOps })
       onClose={ops.onClose}
       back={ops.backTarget ? { onBack: ops.goBack } : undefined}
       foot={(
-        <button type="button" className="pdetail-foot-btn" onClick={() => ops.openScriptPick(phKey)}>
-          {path ? t("project.detail.scriptChange") : t("project.canvas.linkScript")}
-        </button>
+        <>
+          <button type="button" className="pdetail-foot-btn" onClick={() => ops.openScriptPick(phKey)}>
+            {path ? t("project.detail.scriptChange") : t("project.canvas.linkScript")}
+          </button>
+          {path && (
+            <button type="button" className="pdetail-foot-btn" onClick={() => setAiOpen(true)}>
+              {t("aiText.scriptButton")}
+            </button>
+          )}
+        </>
       )}
     >
       {path ? (
@@ -1461,6 +1474,29 @@ function ScriptPhDetail({ phKey, ops }: { phKey: string; ops: DetailWindowOps })
           <div className="pdetail-empty">{Icons.file}{t("project.detail.scriptEmptyHint")}</div>
         </DetailSection>
       )}
+      {/* AI 润色/续写（2026-12-04）：源文取详情预览（1MB 截断口径，剧本
+          远达不到）；写回经 write_resource_text_content——带路径无记录 id，
+          归一写盘照常，版本记录挂不到 record（脚本挂接链路本无记录句柄），
+          外部修改感知走文件监听。 */}
+      <AiTextPanel
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        title={t("aiText.panelScript")}
+        sourceText={preview ?? ""}
+        presets={SCRIPT_TEXT_PRESETS}
+        prefKey="script-paper"
+        onApply={(text: string, mode: AiTextApplyMode) => {
+          const current = preview ?? "";
+          const next = mode === "replace" ? text : `${current}${current ? "\n" : ""}${text}`;
+          void invoke<{ content: string }>("write_resource_text_content", {
+            path: joinLibraryPath(ops.libraryRoot, path),
+            content: next,
+            id: null,
+          })
+            .then((saved) => setPreview(saved.content))
+            .catch((e) => console.error("AI 写回剧本失败:", e));
+        }}
+      />
     </DetailWindow>
   );
 }

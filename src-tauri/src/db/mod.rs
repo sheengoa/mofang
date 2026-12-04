@@ -1122,7 +1122,11 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
             pinned INTEGER NOT NULL DEFAULT 0,
             resource_missing INTEGER NOT NULL DEFAULT 0,
             ocr_text TEXT DEFAULT '',
-            ocr_state INTEGER NOT NULL DEFAULT 0
+            ocr_state INTEGER NOT NULL DEFAULT 0,
+            phash_b64 TEXT DEFAULT '',
+            phash_state INTEGER NOT NULL DEFAULT 0,
+            transcript_text TEXT DEFAULT '',
+            transcript_state INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE INDEX IF NOT EXISTS idx_clipboard_created_at
@@ -1307,6 +1311,9 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
     // 渠道级代理（http(s)/socks5，留空回退全局 ai_proxy；0.3.28 加列）：
     // 旧库幂等补列，存量行回填空串（直连，行为与旧版一致）。
     ensure_column(conn, "ai_channels", "proxy", "TEXT DEFAULT ''");
+    // 渠道文本模型（2026-12-04 文本 AI）：与生图 model 并列的列，解析链
+    // 渠道 text_model → 全局 ai_text_model（文本调度独立于图像模型）。
+    ensure_column(conn, "ai_channels", "text_model", "TEXT DEFAULT ''");
     migrate_legacy_ai_channels(conn);
 
     // 一致性工作流扩展列：新库随建表语句带全列，这里只为旧库幂等补齐
@@ -1380,6 +1387,24 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
         conn,
         "clipboard_records",
         "ocr_state",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 重复图检测（2026-12-04）：感知哈希（phash_b64 base64 字节串）与
+    // 建哈希状态机（phash_state 0/1/2——语义见 phash.rs 模块注释）。
+    ensure_column(conn, "clipboard_records", "phash_b64", "TEXT DEFAULT ''");
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "phash_state",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 音视频转写检索（2026-12-04）：转写文本与状态机（0/1/2——语义见
+    // transcribe.rs 模块注释）。
+    ensure_column(conn, "clipboard_records", "transcript_text", "TEXT DEFAULT ''");
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "transcript_state",
         "INTEGER NOT NULL DEFAULT 0",
     );
     // 纠偏 resource-file 形态 id 与 resource_path 的错位（历史版本的

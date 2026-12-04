@@ -159,7 +159,7 @@ pub fn canvas_export_to_path(
 /// ffmpeg 可执行文件解析（视频首帧/尾帧节点 2026-11-01）：先找应用
 /// 资源目录 ffmpeg/（打包布局），找不到再退回 PATH（开发机便利）。
 /// 二进制不进 git 仓库——resources/ffmpeg/README.txt 有放置说明。
-fn resolve_ffmpeg<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
+pub(crate) fn resolve_ffmpeg<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
     let bin = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     if let Ok(res_dir) = app.path().resource_dir() {
         let bundled = res_dir.join("ffmpeg").join(bin);
@@ -183,7 +183,7 @@ fn resolve_ffmpeg<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, 
 /// ffmpeg.exe 时系统会为子进程新建一闪而过的控制台窗口；CREATE_NO_WINDOW
 /// 抑制之（2026-11-04 修复）。进程参数/产物行为不受影响，非 Windows 无此
 /// 语义原样返回。
-fn spawn_ffmpeg(ffmpeg: &std::path::Path) -> std::process::Command {
+pub(crate) fn spawn_ffmpeg(ffmpeg: &std::path::Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(ffmpeg);
     #[cfg(windows)]
     {

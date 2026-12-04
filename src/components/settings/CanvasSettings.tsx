@@ -83,6 +83,7 @@ function ChannelRow({
   const [baseUrl, setBaseUrl] = useState(channel.baseUrl);
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(channel.model);
+  const [textModel, setTextModel] = useState(channel.textModel);
   const [priceText, setPriceText] = useState(channel.price == null ? "" : String(channel.price));
   const [currency, setCurrency] = useState(channel.currency);
   const [proxy, setProxy] = useState(channel.proxy);
@@ -91,11 +92,13 @@ function ChannelRow({
   const listAiModels = useSettingsStore((s) => s.listAiModels);
   // 模型清单拉取（2026-11-18「获取模型列表」）：弹层 portal 到窗口层防表单
   // overflow 裁切（与画布 ParamCombo 同配方）；条目点选即提交，不依赖 blur。
+  // 2026-12-04 文本模型列：弹层复用一份，popTarget 区分写回哪个模型字段。
   const [fetchingModels, setFetchingModels] = useState(false);
-  const [modelPop, setModelPop] = useState(false);
+  const [modelPop, setModelPop] = useState<null | "image" | "text">(null);
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
   const [modelAnchor, setModelAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
   const modelRowRef = useRef<HTMLDivElement | null>(null);
+  const textModelRowRef = useRef<HTMLDivElement | null>(null);
 
   // 行首状态优先级：测速中 → 转圈；限流冷却中 → 橙点 + 倒计时（悬停
   // 见触发原因）；自动停用 → 红点 +「已自动停用」徽标；最近一次测速
@@ -132,11 +135,12 @@ function ChannelRow({
         ? " bad"
         : channel.lastLatencyMs == null ? " none" : " ok";
 
-  // 提交（overrideModel 供清单点选绕过 blur 直接落值：setModel 后闭包仍是
+  // 提交（overrides 供清单点选绕过 blur 直接落值：setState 后闭包仍是
   // 旧值，重渲染前主动提交必须显式带上新值）。
-  const submit = async (overrideModel?: string) => {
+  const submit = async (overrides?: { model?: string; textModel?: string }) => {
     setError("");
-    const modelValue = overrideModel ?? model;
+    const modelValue = overrides?.model ?? model;
+    const textModelValue = overrides?.textModel ?? textModel;
     // 无变更不提交：blur 逐字段触发，原样提交会顺带把后端的故障状态
     //（auto_disabled / last_error / 测速记录）重置掉。
     const price = priceText.trim() === "" ? null : Number.parseFloat(priceText);
@@ -150,6 +154,7 @@ function ChannelRow({
       baseUrl === channel.baseUrl &&
       apiKey.trim() === "" &&
       modelValue === channel.model &&
+      textModelValue === channel.textModel &&
       currency === channel.currency &&
       proxyTrimmed === channel.proxy &&
       !priceDirty
@@ -171,6 +176,7 @@ function ChannelRow({
         baseUrl,
         apiKey: apiKey.trim() === "" ? null : apiKey.trim(),
         model: modelValue,
+        textModel: textModelValue,
         price,
         currency,
         proxy: proxyTrimmed,
@@ -186,28 +192,30 @@ function ChannelRow({
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (modelRowRef.current?.contains(target)) return;
+      if (textModelRowRef.current?.contains(target)) return;
       const pop = document.querySelector(".canvas-model-pop");
       if (pop?.contains(target)) return;
-      setModelPop(false);
+      setModelPop(null);
     };
     window.addEventListener("pointerdown", onDown, true);
     return () => window.removeEventListener("pointerdown", onDown, true);
   }, [modelPop]);
 
-  /** 拉取清单并就地弹出（每次拉取新鲜值——渠道 Key/代理可能刚改过）。 */
-  const toggleModelList = async () => {
-    if (modelPop) {
-      setModelPop(false);
+  /** 拉取清单并就地弹出（每次拉取新鲜值——渠道 Key/代理可能刚改过）。
+   *  target 决定点选后写回生图模型还是文本模型。 */
+  const toggleModelList = async (target: "image" | "text") => {
+    if (modelPop === target) {
+      setModelPop(null);
       return;
     }
-    const rect = modelRowRef.current?.getBoundingClientRect();
+    const rect = (target === "image" ? modelRowRef : textModelRowRef).current?.getBoundingClientRect();
     if (!rect) return;
     setFetchingModels(true);
     setError("");
     try {
       const list = await listAiModels(channel.id);
       setModelAnchor({ left: rect.left, top: rect.bottom + 4, width: rect.width });
-      setModelPop(true);
+      setModelPop(target);
       setFetchedModels(list);
     } catch (e) {
       setError(String(e));
@@ -217,9 +225,15 @@ function ChannelRow({
   };
 
   const pickModel = (m: string) => {
-    setModelPop(false);
-    setModel(m);
-    void submit(m);
+    const target = modelPop;
+    setModelPop(null);
+    if (target === "text") {
+      setTextModel(m);
+      void submit({ textModel: m });
+    } else {
+      setModel(m);
+      void submit({ model: m });
+    }
   };
 
   return (
@@ -367,13 +381,13 @@ function ChannelRow({
                   className="canvas-model-fetch"
                   disabled={fetchingModels}
                   data-fetching={fetchingModels ? "1" : undefined}
-                  onClick={() => void toggleModelList()}
+                  onClick={() => void toggleModelList("image")}
                 >
                   <i className="canvas-btn-spin" />
                   {fetchingModels ? t("settings.canvas.fetchingModels") : t("settings.canvas.fetchModels")}
                 </button>
               </div>
-              {modelPop &&
+              {modelPop === "image" &&
                 modelAnchor &&
                 fetchedModels.length > 0 &&
                 createPortal(
@@ -387,6 +401,53 @@ function ChannelRow({
                         key={m}
                         type="button"
                         className={`canvas-model-pop-item${m === model ? " is-current" : ""}`}
+                        onClick={() => pickModel(m)}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>,
+                  document.body,
+                )}
+            </div>
+            <div className="canvas-field">
+              <span className="canvas-field-label">
+                {t("settings.canvas.fieldTextModel")}
+                <em> · {t("settings.canvas.textModelHint")}</em>
+              </span>
+              <div className="canvas-model-row" ref={textModelRowRef}>
+                <input
+                  className="settings-input canvas-mono"
+                  value={textModel}
+                  onChange={(e) => setTextModel(e.target.value)}
+                  onBlur={() => void submit()}
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="canvas-model-fetch"
+                  disabled={fetchingModels}
+                  data-fetching={fetchingModels ? "1" : undefined}
+                  onClick={() => void toggleModelList("text")}
+                >
+                  <i className="canvas-btn-spin" />
+                  {fetchingModels ? t("settings.canvas.fetchingModels") : t("settings.canvas.fetchModels")}
+                </button>
+              </div>
+              {modelPop === "text" &&
+                modelAnchor &&
+                fetchedModels.length > 0 &&
+                createPortal(
+                  <div
+                    className="canvas-model-pop"
+                    style={{ left: modelAnchor.left, top: modelAnchor.top, width: modelAnchor.width }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    {fetchedModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`canvas-model-pop-item${m === textModel ? " is-current" : ""}`}
                         onClick={() => pickModel(m)}
                       >
                         {m}
@@ -459,6 +520,7 @@ function ChannelCreateForm({ onCancel }: { onCancel: () => void }) {
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
+  const [textModel, setTextModel] = useState("");
   const [priceText, setPriceText] = useState("");
   const [currency, setCurrency] = useState("$");
   const [proxy, setProxy] = useState("");
@@ -493,6 +555,7 @@ function ChannelCreateForm({ onCancel }: { onCancel: () => void }) {
         baseUrl,
         apiKey: apiKey.trim(),
         model,
+        textModel,
         price,
         currency,
         proxy: proxyTrimmed,
@@ -563,6 +626,13 @@ function ChannelCreateForm({ onCancel }: { onCancel: () => void }) {
               <em> · {t("settings.canvas.modelHint")}</em>
             </span>
             <input className="settings-input canvas-mono" value={model} onChange={(e) => setModel(e.target.value)} spellCheck={false} />
+          </div>
+          <div className="canvas-field">
+            <span className="canvas-field-label">
+              {t("settings.canvas.fieldTextModel")}
+              <em> · {t("settings.canvas.textModelHint")}</em>
+            </span>
+            <input className="settings-input canvas-mono" value={textModel} onChange={(e) => setTextModel(e.target.value)} spellCheck={false} />
           </div>
           <div className="canvas-field">
             <span className="canvas-field-label">
@@ -705,6 +775,7 @@ export function CanvasSettings() {
       aiConcurrency: s.aiConcurrency,
       aiManualChannelId: s.aiManualChannelId,
       aiModel: s.aiModel,
+      aiTextModel: s.aiTextModel,
       aiProxy: s.aiProxy,
       aiTimeout: s.aiTimeout,
       saveAiScheduling: s.saveAiScheduling,
@@ -727,6 +798,7 @@ export function CanvasSettings() {
     aiConcurrency,
     aiManualChannelId,
     aiModel,
+    aiTextModel,
     aiProxy,
     aiTimeout,
   } = settings;
@@ -811,6 +883,7 @@ export function CanvasSettings() {
   const [concurrencyText, setConcurrencyText] = useState(String(aiConcurrency));
   const [timeoutText, setTimeoutText] = useState(String(aiTimeout));
   const [modelText, setModelText] = useState(aiModel);
+  const [textModelText, setTextModelText] = useState(aiTextModel);
   const [proxyText, setProxyText] = useState(aiProxy);
   // 全局默认代理的行内校验错误（ui-error 显示，不弹对话框）。
   const [proxyError, setProxyError] = useState(false);
@@ -818,6 +891,7 @@ export function CanvasSettings() {
   useEffect(() => setConcurrencyText(String(aiConcurrency)), [aiConcurrency]);
   useEffect(() => setTimeoutText(String(aiTimeout)), [aiTimeout]);
   useEffect(() => setModelText(aiModel), [aiModel]);
+  useEffect(() => setTextModelText(aiTextModel), [aiTextModel]);
   useEffect(() => setProxyText(aiProxy), [aiProxy]);
 
   /** 全局默认代理失焦提交：非法不落库（红边提示，词保留可改）。 */
@@ -1040,6 +1114,20 @@ export function CanvasSettings() {
               placeholder={t("settings.canvas.modelPlaceholder")}
               onChange={(e) => setModelText(e.target.value)}
               onBlur={() => void settings.saveAiSettings({ aiModel: modelText.trim() })}
+              spellCheck={false}
+            />
+          </div>
+          <div className="canvas-row">
+            <div className="canvas-row-main">
+              <div className="canvas-row-label">{t("settings.canvas.defaultTextModel")}</div>
+              <div className="ui-sub">{t("settings.canvas.defaultTextModelHint")}</div>
+            </div>
+            <input
+              className="settings-input canvas-mono canvas-w-lg"
+              value={textModelText}
+              placeholder={t("settings.canvas.modelPlaceholder")}
+              onChange={(e) => setTextModelText(e.target.value)}
+              onBlur={() => void settings.saveAiSettings({ aiTextModel: textModelText.trim() })}
               spellCheck={false}
             />
           </div>

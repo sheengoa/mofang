@@ -53,7 +53,7 @@ fn ocr_enabled(app: &AppHandle) -> bool {
 /// 处理：Windows.Media.Ocr 对中文按字切分（「剪 切 板」），若保留字间
 /// 空格，「剪切板」的 contains 检索永远落空——两侧都是 CJK 字符的
 /// 空白直接丢弃，英文单词间空格照常保留。
-fn normalize_ocr_text(raw: &str) -> String {
+pub(crate) fn normalize_ocr_text(raw: &str) -> String {
     let is_cjk_like = |ch: char| {
         matches!(ch,
             '\u{4e00}'..='\u{9fff}'   // CJK 统一表意文字
@@ -642,6 +642,35 @@ mod tests {
         // OCR 文本是纯检索维度：列表载荷不带（卡片/详情不展示）。
         let all = get_resource_records_inner(&handle, None, None, None, None, None, None).unwrap();
         assert!(all.iter().all(|record| record.get("ocr_text").is_none()));
+    }
+
+    /// 转写文本与 OCR 同口径（transcribe.rs 接线，2026-12-04）：参与搜索
+    /// 命中、不进列表载荷。语音里的关键词从此搜得到，但卡片/详情不展示。
+    #[test]
+    fn search_hits_transcript_text_but_payload_stays_clean() {
+        let (app, _root) = test_app();
+        let handle = app.handle().clone();
+        {
+            let state = handle.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            insert_resource(&conn, "clip-1", "video", "C:\\lib\\第一集.mp4");
+            conn.execute(
+                "UPDATE clipboard_records SET transcript_text = ?1 WHERE id = 'clip-1'",
+                ["大家好欢迎收看本期节目 预算 五百块"],
+            )
+            .unwrap();
+            insert_resource(&conn, "clip-2", "video", "C:\\lib\\第二集.mp4");
+        }
+        for query in ["预算", "欢迎收看"] {
+            let found = get_resource_records_inner(
+                &handle, Some(query.into()), None, None, None, None, None,
+            )
+            .unwrap();
+            assert_eq!(found.len(), 1, "query {query} should hit transcript");
+            assert_eq!(found[0]["id"], "clip-1");
+        }
+        let all = get_resource_records_inner(&handle, None, None, None, None, None, None).unwrap();
+        assert!(all.iter().all(|record| record.get("transcript_text").is_none()));
     }
 
     #[test]

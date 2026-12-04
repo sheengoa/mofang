@@ -28,6 +28,7 @@ import "./styles/components/global-search.css";
 /* resource/ 六片按原 resource.css 块序导入——级联顺序与拆分前逐块一致。 */
 import "./styles/resource/library.css";
 import "./styles/resource/missing.css";
+import "./styles/resource/dupes.css";
 import "./styles/resource/detail.css";
 import "./styles/resource/inspector.css";
 import "./styles/resource/trash.css";

@@ -69,6 +69,9 @@ const clipboardContentPatches = new Map<string, string>();
 const mockRecordTags = new Map<string, string[]>();
 const mockTagCatalog = new Set<string>(["素材"]);
 mockRecordTags.set("rec-video-1", ["素材"]);
+// 转写模型下载态（会话内持久）：transcription_model_status / _download
+// 两 case 共用——status 必须反映本会话下载结果（见 transcription 域注释）。
+const mockTranscribeDownloaded = new Set<string>(["small"]);
 // 标签输入归一化（trim / 去空 / 小写键去重），非法输入回 null。
 function normalizeMockTags(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null;
@@ -721,6 +724,38 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 管理面（重命名/删除标签）V1 mock 不支持变更：返回成功但映射不动。
       return null;
 
+    case "find_duplicate_image_groups": {
+      // 重复图审查模拟（2026-12-04）：一组完全相同（minDistance 0）+
+      // 一组相似（minDistance 4），条目路径用 mock 图片（缩略图经 ResourceImage
+      // 直出）；阈值只影响回显数字，不改变 canned 分组。
+      const img = (name: string) => `${libraryRoot}/${name}`;
+      const item = (id: string, name: string) => ({
+        id,
+        title: name,
+        path: img(name),
+        createdAt: ts(),
+      });
+      return {
+        groups: [
+          {
+            minDistance: 0,
+            items: [item("dup-exact-1", "mock-image.png"), item("dup-exact-2", "mock-image.png")],
+          },
+          {
+            minDistance: 4,
+            items: [
+              item("dup-sim-1", "mock-image-2.png"),
+              item("dup-sim-2", "mock-image-3.png"),
+              item("dup-sim-3", "mock-image-4.png"),
+            ],
+          },
+        ],
+        hashedTotal: 42,
+        skippedInvalid: 2,
+        threshold: Number(args.threshold ?? 5),
+      };
+    }
+
     // ── 视频预览授权（编辑器未保存视频走媒体服务白名单）：浏览器无媒体
     // 服务（资产经 vite 直出），授权登记即无操作。
     case "canvas_authorize_media":
@@ -834,6 +869,49 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       }
       return { id: `stash-${stamp}`, storage_mode: storageMode, resource_path: resourcePath ?? "", resource_group: groupName };
     }
+
+    case "transcription_model_status": {
+      // 转写模型状态模拟（2026-12-04）：下载态记录在 mockTranscribeDownloaded
+      // （small 种子已下载）——status 必须反映本会话内的下载结果，否则
+      // 下载完成后按钮立刻回来，与真实后端观感相悖。
+      return {
+        models: [
+          { id: "small", file: "ggml-small.bin", sizeBytes: 487601967, downloaded: mockTranscribeDownloaded.has("small"), bytes: mockTranscribeDownloaded.has("small") ? 487601967 : 0 },
+          { id: "large-v3-turbo-q5", file: "ggml-large-v3-turbo-q5_0.bin", sizeBytes: 574041195, downloaded: mockTranscribeDownloaded.has("large-v3-turbo-q5"), bytes: mockTranscribeDownloaded.has("large-v3-turbo-q5") ? 574041195 : 0 },
+        ],
+        activeModel: "small",
+        activeAvailable: mockTranscribeDownloaded.has("small"),
+        customPath: null,
+        modelDir: "C:\\mock\\whisper-models",
+      };
+    }
+    case "transcription_model_download": {
+      // 下载模拟：约 2.2s 内 20 档进度事件（requestId 关联），终态与
+      // 真实命令同构 {path, bytes}。完成即记入下载态（status 随后可查）。
+      // 取消走 transcription_cancel_download——mock 无常驻下载任务，取消
+      // 即提前 resolve（进度事件停发由终态 resolve 自然带动前端清理）。
+      const requestId = String(args.requestId ?? "");
+      const modelId = String(args.modelId ?? "small");
+      const total = modelId === "small" ? 487601967 : 574041195;
+      return new Promise((resolve) => {
+        for (let i = 1; i <= 20; i++) {
+          window.setTimeout(() => {
+            mockEmit("transcription-download-progress", {
+              requestId,
+              modelId,
+              received: Math.round((total * i) / 20),
+              total,
+            });
+          }, 100 * i);
+        }
+        window.setTimeout(() => {
+          mockTranscribeDownloaded.add(modelId);
+          resolve({ path: `C:\\mock\\whisper-models\\${modelId}.bin`, bytes: total });
+        }, 2200);
+      });
+    }
+    case "transcription_cancel_download":
+      return null;
 
     default:
       return MOCK_NOT_HANDLED;

@@ -28,15 +28,29 @@ tauri-plugin-clipboard-manager = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 rusqlite = { version = "0.31", features = ["bundled"] }
-# 仅用 spawn_blocking（rt）与 oneshot（sync），运行时由 tauri 自带。
-tokio = { version = "1", features = ["rt", "sync", "macros"] }
-# 画布 AI 生图：HTTP 全转发（rustls 免系统依赖）；multipart 供 /images/edits 参考图上传；socks 供渠道代理 socks5://（实现已在 hyper-util client-proxy，flag 只是接线）
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "socks"] }
+# 仅用 spawn_blocking（rt）与 oneshot（sync），运行时由 tauri 自带；time 供
+# 文本流式的空闲超时/连接超时（tokio::time::timeout，2026-12-04）。
+tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
+# 画布 AI 生图：HTTP 全转发（rustls 免系统依赖）；multipart 供 /images/edits 参考图上传；socks 供渠道代理 socks5://（实现已在 hyper-util client-proxy，flag 只是接线）；stream 供文本 AI 的 SSE 逐块读取
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "socks", "stream"] }
+# 文本 AI SSE 流：bytes_stream 的 StreamExt（default-features 关掉避免拉入无关运行时）
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 enigo = "0.3"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+# 重复图检测（2026-12-04）：感知哈希（img_hash 的维护继任者，纯 Rust；
+# Czkawka 同款选型）。Gradient(dHash) 8x8 = 64-bit，两两 hamming 聚类。
+image_hasher = "3"
+# 音视频转写（2026-12-04）：whisper.cpp 官方 Rust 绑定（Unlicense 公有
+# 领域；上游仓库已迁 Codeberg，crate 仍在 crates.io 维护）。默认纯 CPU
+# 后端——后台索引不需要 GPU，也避免 CUDA/Metal 的构建与分发复杂度。
+# 构建依赖 cmake（GitHub Actions 两个平台预装；本机走 VS 自带 cmake）。
+whisper-rs = "0.16"
+# 转写音频读取：ffmpeg 抽出的 16k 单声道 wav → f32 采样（whisper 输入
+# 要求 16kHz mono f32；hound 纯 Rust wav 解析，与 whisper-rs 官方示例同款）。
+hound = "3.5"
 tauri-plugin-process = "2.3.1"
 # 定时粘贴的系统通知（Windows toast / Linux dbus）：paste.rs 的 notify-send
 # 只覆盖 Linux 且无富文本，插件是 Rust 侧跨平台通知通道

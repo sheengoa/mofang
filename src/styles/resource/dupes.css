@@ -1,0 +1,117 @@
+/* resource/dupes.css —— 重复图片审查对话框（2026-12-04）：分组卡片 +
+   缩略图行。容器复用 dialog/resource-cleanup-dialog 骨架，这里只补
+   分组列表自身的布局语言。 */
+
+.resource-dupes-dialog {
+  width: 520px;
+  max-width: 92vw;
+}
+
+.dupes-threshold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dupes-group-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.dupes-group {
+  border: 1px solid var(--separator);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dupes-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.dupes-group-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  background: var(--chip-bg);
+  color: var(--text-secondary);
+}
+
+/* 完全相同：暖橙提示（比「相似」更强的处理动机） */
+.dupes-group-tag.exact {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #b45309;
+}
+
+[data-theme="dark"] .dupes-group-tag.exact {
+  color: #fbbf24;
+}
+
+.dupes-group-grow {
+  flex: 1;
+}
+
+.dupes-group-btn,
+.dupes-item-btn {
+  font-size: var(--text-xs);
+  padding: 4px 10px;
+}
+
+.dupes-group-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 8px;
+}
+
+.dupes-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dupes-item-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--chip-bg);
+  border: 1px solid var(--separator);
+}
+
+.dupes-item-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dupes-item-keep {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: rgba(16, 185, 129, 0.9);
+  color: #fff;
+}
+
+.dupes-item-title {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

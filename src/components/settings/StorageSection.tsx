@@ -5,6 +5,7 @@ import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { TranscriptionSettingsCard } from "./TranscriptionSettingsCard";
 import { InfoTip, Toggle } from "../ui";
 
 interface StorageSectionProps {
@@ -101,6 +102,11 @@ export function StorageSection({
           />
         </div>
       </div>
+
+      {/* 语音转文字检索（2026-12-04）：本地 whisper 转写音视频进搜索，
+          开关/语言/模型下载自成一张卡（模型行有状态与进度，独立卡片
+          保持 OCR 行的轻量形态）。 */}
+      <TranscriptionSettingsCard />
 
       {error && (
         <div className="settings-restart-hint">

@@ -1,0 +1,148 @@
+/* components/ai-text.css —— AI 文本面板（2026-12-04）：流式改写浮层。
+   视觉沿用 dialog 体系的玻璃卡语言（backdrop-filter + 内描边高光），
+   层规：详情窗 90 < 本面板 150 < 文件/库选 200 < 确认 1000。 */
+
+.ai-text-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 150;
+  animation: fadeIn 0.2s;
+}
+
+.ai-text-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(600px, 92vw);
+  max-height: 84vh;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.25),
+    0 0 0 0.5px rgba(255, 255, 255, 0.5) inset;
+  animation: windowScaleIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+[data-theme="dark"] .ai-text-card {
+  background: rgba(30, 30, 30, 0.94);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.45),
+    0 0 0 0.5px rgba(255, 255, 255, 0.08) inset;
+}
+
+.ai-text-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-text-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ai-text-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ai-text-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ai-text-close:hover {
+  color: var(--text-primary);
+}
+
+.ai-text-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-text-preset {
+  font-size: var(--text-xs);
+}
+
+.ai-text-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ai-text-channel {
+  flex: 0 0 auto;
+  min-width: 150px;
+  max-width: 220px;
+}
+
+.ai-text-model {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-xs);
+}
+
+.ai-text-custom,
+.ai-text-output {
+  width: 100%;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--chip-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  padding: 8px 10px;
+  resize: none;
+}
+
+.ai-text-custom {
+  min-height: 0;
+}
+
+.ai-text-output {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 流式中：底部呼吸光标暗示还在出字 */
+.ai-text-output[data-streaming="1"] {
+  border-color: var(--accent, #7c9cff);
+}
+
+.ai-text-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-text-spring {
+  flex: 1;
+}
+
+.ai-text-stop {
+  color: #d64545;
+}

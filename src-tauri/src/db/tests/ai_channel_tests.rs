@@ -128,6 +128,7 @@
                 base_url: "https://old.example.com",
                 api_key: Some(""),
                 model: "new-model",
+                text_model: "gpt-4o",
                 price: Some(0.25),
                 currency: "¥",
                 proxy: "",
@@ -139,6 +140,11 @@
         // Key 留空 = 保留原值（历史 bug 会把它换成 updated_at 时间戳）
         assert_eq!(api_key, "sk-old-key");
         assert_eq!(model, "new-model");
+        // 文本模型随更新落列（2026-12-04 文本 AI）
+        let text_model: String = conn
+            .query_row("SELECT text_model FROM ai_channels WHERE id = 'ch-1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(text_model, "gpt-4o");
         // endpoint 未变更：测速记录保留
         assert_eq!(latency, Some(1234));
         // 保存即视为配置确认：故障状态恢复
@@ -160,6 +166,7 @@
                 base_url: "https://new.example.com",
                 api_key: Some("sk-new-key"),
                 model: "new-model",
+                text_model: "",
                 price: None,
                 currency: "$",
                 proxy: "",
@@ -191,6 +198,7 @@
                 base_url: "https://x.example.com",
                 api_key: None,
                 model: "",
+                text_model: "",
                 price: None,
                 currency: "$",
                 proxy: "",
@@ -245,6 +253,7 @@
                 base_url: "https://old.example.com",
                 api_key: Some(""),
                 model: "old-model",
+                text_model: "",
                 price: Some(0.5),
                 currency: "$",
                 proxy: "http://127.0.0.1:7890",
@@ -272,6 +281,7 @@
                 base_url: "https://old.example.com",
                 api_key: Some(""),
                 model: "old-model",
+                text_model: "",
                 price: Some(0.5),
                 currency: "$",
                 proxy: "http://127.0.0.1:7890",
@@ -292,6 +302,7 @@
                 base_url: "https://old.example.com",
                 api_key: Some(""),
                 model: "old-model",
+                text_model: "",
                 price: Some(0.5),
                 currency: "$",
                 proxy: "",

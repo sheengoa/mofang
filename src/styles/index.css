@@ -4,6 +4,8 @@
 @import './components/base.css';
 @import './components/find-replace.css';
 @import './components/dialog.css';
+/* AI 文本面板（2026-12-04）紧随 dialog：玻璃卡语言同源，类名互不重叠。 */
+@import './components/ai-text.css';
 @import './components/chrome.css';
 @import './components/shared.css';
 @import './components/media.css';
