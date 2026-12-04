@@ -237,10 +237,12 @@ describe("integration regressions", () => {
     const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
 
     expect(dbSource).toContain("DROP TABLE IF EXISTS resource_groups");
-    expect(dbSource).toContain("pub fn list_resource_groups");
+    // 列表 / 重命名 / 删除分组都做目录 IO（遍历、改名、搬移），命令壳是
+    // async + blocking_io 卸载（守卫规则 32）；新建分组只写库，仍是同步命令。
+    expect(dbSource).toContain("pub async fn list_resource_groups");
     expect(dbSource).toContain("pub fn create_resource_group");
-    expect(dbSource).toContain("pub fn update_resource_group");
-    expect(dbSource).toContain("pub fn delete_resource_group");
+    expect(dbSource).toContain("pub async fn update_resource_group");
+    expect(dbSource).toContain("pub async fn delete_resource_group");
     expect(dbSource).toContain("pub fn open_resource_group");
     expect(dbSource).toContain("resource_group_for_path");
     expect(dbSource).toContain("normalize_resource_group_name");

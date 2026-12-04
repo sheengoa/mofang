@@ -4,16 +4,23 @@ use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Manager};
 
-pub(crate) fn migrate_storage(app: &AppHandle, new_path: &str) -> Result<(), String> {
+pub(crate) fn migrate_storage<R: Runtime>(app: &AppHandle<R>, new_path: &str) -> Result<(), String> {
     let custom_dir = PathBuf::from(new_path);
 
-    // 旧存储目录在切换前解析（此刻 settings 仍指向旧位置）。
+    // 旧存储目录在切换前解析（此刻 settings 仍指向旧位置；get_storage_dir
+    // 内部要拿库锁，必须在下方取锁之前调用）。
     let old_storage_dir = get_storage_dir(app);
+
+    // 迁移全程持有库锁——把「建新库 → 逐表复制 → 附件搬迁 → 切换连接」做成
+    // 对全部数据库访问原子的临界区。迁移命令已不在 UI 线程执行（守卫
+    // 规则 32），迁移期间界面可继续发命令，后台线程（剪贴板采集 / OCR /
+    // 转写回填）也一直在写库：不持锁时，表复制之后写进旧库的行会在切换
+    // 连接时静默丢失。持锁期间这些写入阻塞在锁上，切换后落到新库。
+    let state = app.state::<DbState>();
+    let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
 
     // Collect all settings from current DB
     let settings: Vec<(String, String)> = {
-        let state = app.state::<DbState>();
-        let conn = state.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare("SELECT key, value FROM settings")
             .map_err(|e| e.to_string())?;
@@ -27,6 +34,7 @@ pub(crate) fn migrate_storage(app: &AppHandle, new_path: &str) -> Result<(), Str
 
     // 完整迁移：业务数据逐表复制 + 附件目录搬迁 + 行数校验，全部成功后
     // 才在下方切换连接；中途失败时旧库不受影响，重试会先清掉半成品新库。
+    // migrate_storage_data 用独立连接读旧库、写新库，不经 DbState。
     let new_conn = migrate_storage_data(
         &old_storage_dir.join("data.db"),
         &old_storage_dir,
@@ -51,16 +59,13 @@ pub(crate) fn migrate_storage(app: &AppHandle, new_path: &str) -> Result<(), Str
     }
 
     // Update old DB's storage_path (for chain-following on restart) and switch connection
-    {
-        let state = app.state::<DbState>();
-        let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('storage_path', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1",
-            params![new_path],
-        )
-        .map_err(|e| e.to_string())?;
-        *conn = new_conn;
-    }
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES ('storage_path', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1",
+        params![new_path],
+    )
+    .map_err(|e| e.to_string())?;
+    *conn = new_conn;
+    drop(conn);
 
     log::info!("Storage migrated to: {}", new_path);
     Ok(())

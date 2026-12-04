@@ -7,6 +7,7 @@
 // 应保留并降级（素材退为散件、场景实例只剩标题），而不是级联消失；
 // SQLite 的 ON DELETE SET DEFAULT 会因 '' 非法父行拒绝 DELETE，故
 // 降级由应用层在删除命令内显式 UPDATE（见 detach_assets_before_delete）。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Emitter, Runtime};
@@ -1848,7 +1849,15 @@ pub(crate) fn import_file_into_library_opts<R: Runtime>(
 /// 通用选择器的「从电脑导入」：只入库不挂靠，返回库内相对路径/媒体
 /// 类型/文件名，调用方（三库回填、挂靠薄壳）自行决定后续。
 #[tauri::command]
-pub fn import_resource_file(
+pub async fn import_resource_file(
+    app: AppHandle,
+    source_path: String,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || import_resource_file_blocking(app, source_path)).await
+}
+
+/// import_resource_file 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn import_resource_file_blocking(
     app: AppHandle,
     source_path: String,
 ) -> Result<serde_json::Value, String> {
@@ -1861,7 +1870,17 @@ pub fn import_resource_file(
 /// 路径不复制直接挂靠（容错；正常路径由挂靠列表完成）。挂靠仍是
 /// file_path UNIQUE upsert，重复导入/挂靠改归属不新建行。
 #[tauri::command]
-pub fn project_import_asset(
+pub async fn project_import_asset(
+    app: AppHandle,
+    source_path: String,
+    episode_id: String,
+    shot_id: String,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || project_import_asset_blocking(app, source_path, episode_id, shot_id)).await
+}
+
+/// project_import_asset 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn project_import_asset_blocking(
     app: AppHandle,
     source_path: String,
     episode_id: String,

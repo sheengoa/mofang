@@ -1,11 +1,20 @@
 // 资源库域：库同步/发现、列表、分组树与增删改移、备注与文本内容。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 #[tauri::command]
-pub fn read_resource_text_preview(
+pub async fn read_resource_text_preview(
+    app: AppHandle,
+    path: String,
+) -> Result<ResourceTextPreview, String> {
+    blocking_io(move || read_resource_text_preview_blocking(app, path)).await
+}
+
+/// read_resource_text_preview 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn read_resource_text_preview_blocking(
     app: AppHandle,
     path: String,
 ) -> Result<ResourceTextPreview, String> {
@@ -18,7 +27,12 @@ pub fn read_resource_text_preview(
 /// 口径（read_resource_text_preview_file），仅路径解析不同——不做资源库
 /// 根约束，绝对路径直读（口径同 get_resource_file_thumbnail 的外部文件）。
 #[tauri::command]
-pub fn read_stash_text_preview(path: String) -> Result<ResourceTextPreview, String> {
+pub async fn read_stash_text_preview(path: String) -> Result<ResourceTextPreview, String> {
+    blocking_io(move || read_stash_text_preview_blocking(path)).await
+}
+
+/// read_stash_text_preview 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn read_stash_text_preview_blocking(path: String) -> Result<ResourceTextPreview, String> {
     let path = PathBuf::from(&path);
     if !path.is_absolute() {
         return Err("文件路径无效".to_string());
@@ -33,7 +47,15 @@ pub fn read_stash_text_preview(path: String) -> Result<ResourceTextPreview, Stri
 /// 详情页全文（与列表预览不同口径）：上限内整读，超上限报错由前端
 /// 回退 1 MB 截断预览。
 #[tauri::command]
-pub fn read_resource_text_detail(
+pub async fn read_resource_text_detail(
+    app: AppHandle,
+    path: String,
+) -> Result<ResourceTextPreview, String> {
+    blocking_io(move || read_resource_text_detail_blocking(app, path)).await
+}
+
+/// read_resource_text_detail 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn read_resource_text_detail_blocking(
     app: AppHandle,
     path: String,
 ) -> Result<ResourceTextPreview, String> {
@@ -58,21 +80,24 @@ pub fn read_text_file_content_inner<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn read_text_file_content(app: AppHandle, path: String) -> Result<String, String> {
-    read_text_file_content_inner(&app, &path)
+pub async fn read_text_file_content(app: AppHandle, path: String) -> Result<String, String> {
+    blocking_io(move || read_text_file_content_inner(&app, &path)).await
 }
 
 /// 保存资源详情页编辑后的文本正文。文件承载的文本是唯一事实来源；
 /// 数据库记录（id 非空时）保存后归一为文件承载形态（type=file、
 /// content=文件路径）。编辑不改动 sort_order，避免卡片在列表里跳位。
 #[tauri::command]
-pub fn write_resource_text_content(
+pub async fn write_resource_text_content(
     app: AppHandle,
     path: String,
     content: String,
     id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    write_text_content_inner(&app, &path, &content, id, super::text_version::VERSION_SOURCE_EDIT)
+    blocking_io(move || {
+        write_text_content_inner(&app, &path, &content, id, super::text_version::VERSION_SOURCE_EDIT)
+    })
+    .await
 }
 
 /// 正文写入通道（应用内保存与版本还原共用）：写文件 + 记录归一 + 改动
@@ -2087,8 +2112,8 @@ pub(crate) fn reorder_resource_groups_inner<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn list_resource_groups(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
-    get_resource_groups_inner(&app)
+pub async fn list_resource_groups(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    blocking_io(move || get_resource_groups_inner(&app)).await
 }
 
 pub(crate) fn get_resource_groups_inner<R: Runtime>(
@@ -2171,12 +2196,12 @@ pub(crate) fn create_resource_group_inner<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn update_resource_group(
+pub async fn update_resource_group(
     app: AppHandle,
     old_name: String,
     new_name: String,
 ) -> Result<(), String> {
-    update_resource_group_inner(&app, old_name, new_name)
+    blocking_io(move || update_resource_group_inner(&app, old_name, new_name)).await
 }
 
 pub(crate) fn update_resource_group_inner<R: Runtime>(
@@ -2269,8 +2294,8 @@ pub(crate) fn rewrite_resource_markdown_links_for_depth(
 }
 
 #[tauri::command]
-pub fn delete_resource_group(app: AppHandle, name: String) -> Result<(), String> {
-    delete_resource_group_inner(&app, name)
+pub async fn delete_resource_group(app: AppHandle, name: String) -> Result<(), String> {
+    blocking_io(move || delete_resource_group_inner(&app, name)).await
 }
 
 pub(crate) fn delete_resource_group_inner<R: Runtime>(app: &AppHandle<R>, name: String) -> Result<(), String> {
@@ -2467,12 +2492,12 @@ pub(crate) fn validate_resource_rename_stem(new_name: &str, old_path: &Path) -> 
 }
 
 #[tauri::command]
-pub fn rename_resource_file(
+pub async fn rename_resource_file(
     app: AppHandle,
     id: String,
     new_name: String,
 ) -> Result<serde_json::Value, String> {
-    rename_resource_file_inner(&app, id, new_name)
+    blocking_io(move || rename_resource_file_inner(&app, id, new_name)).await
 }
 
 pub(crate) fn rename_resource_file_inner<R: Runtime>(
@@ -2621,12 +2646,12 @@ pub(crate) fn rename_resource_file_inner<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn move_resource_records(
+pub async fn move_resource_records(
     app: AppHandle,
     ids: Vec<String>,
     target_folder: String,
 ) -> Result<Vec<serde_json::Value>, String> {
-    move_resource_records_inner(&app, ids, target_folder)
+    blocking_io(move || move_resource_records_inner(&app, ids, target_folder)).await
 }
 
 pub(crate) fn move_resource_records_inner<R: Runtime>(
@@ -3058,11 +3083,11 @@ pub(crate) fn recheck_missing_resources_internal<R: Runtime>(
 /// 挑选，零命中才走手动选文件。记录自身旧路径不在候选之列（文件回到
 /// 原位属于「重新检查」的职责）。
 #[tauri::command]
-pub fn find_resource_trace_candidates(
+pub async fn find_resource_trace_candidates(
     app: AppHandle,
     id: String,
 ) -> Result<Vec<String>, String> {
-    find_resource_trace_candidates_internal(&app, &id)
+    blocking_io(move || find_resource_trace_candidates_internal(&app, &id)).await
 }
 
 pub(crate) fn find_resource_trace_candidates_internal<R: Runtime>(
@@ -3132,12 +3157,12 @@ pub(crate) fn find_resource_trace_candidates_internal<R: Runtime>(
 /// 目标路径若已被另一条记录占用（同一文件被自动发现建了新行），幽灵行
 /// 让位删除——重链行携带完整元数据，不清理会成双记录（与恢复同一语义）。
 #[tauri::command]
-pub fn trace_relink_resource(
+pub async fn trace_relink_resource(
     app: AppHandle,
     id: String,
     target_path: String,
 ) -> Result<serde_json::Value, String> {
-    trace_relink_resource_internal(&app, &id, &target_path)
+    blocking_io(move || trace_relink_resource_internal(&app, &id, &target_path)).await
 }
 
 pub(crate) fn trace_relink_resource_internal<R: Runtime>(
@@ -3304,12 +3329,12 @@ pub async fn select_resource_trace_file(app: AppHandle) -> Result<serde_json::Va
 }
 
 #[tauri::command]
-pub fn move_resource_group(
+pub async fn move_resource_group(
     app: AppHandle,
     path: String,
     new_parent: String,
 ) -> Result<(), String> {
-    move_resource_group_inner(&app, path, new_parent)
+    blocking_io(move || move_resource_group_inner(&app, path, new_parent)).await
 }
 
 pub(crate) fn move_resource_group_inner<R: Runtime>(

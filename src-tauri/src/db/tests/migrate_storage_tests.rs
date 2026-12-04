@@ -1,4 +1,6 @@
-    use crate::db::{ensure_schema, migrate_storage_data, Connection};
+    use crate::db::{ensure_schema, migrate_storage, migrate_storage_data, set_setting_inner, Connection, DbState};
+    use std::sync::Mutex;
+    use tauri::Manager;
 
     fn seed_old_library(old_dir: &std::path::Path) -> std::path::PathBuf {
         std::fs::create_dir_all(old_dir).unwrap();
@@ -149,5 +151,93 @@
             .unwrap();
         assert_eq!(record_count, 1, "缺表跳过后其余业务数据照常迁移");
 
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// 迁移全程持有库锁：迁移命令已不在 UI 线程执行（守卫规则 32），迁移
+    /// 期间界面与后台线程仍在写库。回归锚点：不持锁时，「业务表已复制、
+    /// 附件目录仍在搬」的窗口里写进旧库的行，会在切换连接时静默丢失。
+    #[test]
+    fn migrate_storage_holds_the_db_lock_so_writes_during_migration_survive() {
+        let base = std::env::temp_dir().join(format!(
+            "mofang-migrate-lock-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let old_dir = base.join("old");
+        let new_dir = base.join("new");
+        std::fs::create_dir_all(&new_dir).unwrap();
+        let old_db = seed_old_library(&old_dir);
+        // 附件放足数量，拉开「业务表已复制完、附件目录仍在搬」的时间窗。
+        for index in 0..600 {
+            std::fs::write(
+                old_dir.join("images").join(format!("f{index}.png")),
+                vec![7u8; 4096],
+            )
+            .unwrap();
+        }
+
+        let app = tauri::test::mock_app();
+        let conn = Connection::open(&old_db).unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('storage_path', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = ?1",
+            rusqlite::params![old_dir.to_string_lossy()],
+        )
+        .unwrap();
+        app.manage(DbState {
+            conn: Mutex::new(conn),
+        });
+
+        let migrate_handle = app.handle().clone();
+        let new_dir_text = new_dir.to_string_lossy().into_owned();
+        let migrator = std::thread::spawn(move || migrate_storage(&migrate_handle, &new_dir_text));
+        // 等到附件开始落进新目录（此时业务表已复制完）再发起一次写入。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let copying = new_dir
+                .join("images")
+                .read_dir()
+                .map(|mut entries| entries.next().is_some())
+                .unwrap_or(false);
+            if copying {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "迁移未在预期时间内开始搬附件"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let write_handle = app.handle().clone();
+        let writer =
+            std::thread::spawn(move || set_setting_inner(&write_handle, "late_key", "late"));
+
+        migrator.join().unwrap().unwrap();
+        writer.join().unwrap().unwrap();
+
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            let active: String = conn
+                .query_row("PRAGMA database_list", [], |row| row.get(2))
+                .unwrap();
+            assert!(
+                active.replace('\\', "/").ends_with("/new/data.db"),
+                "连接应已切到新库，实际 {active}"
+            );
+            let late: String = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'late_key'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(late, "late", "迁移期间到达的写入必须落在新库");
+            let phrase_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM phrases", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(phrase_count, 1);
+        }
+        drop(app);
         let _ = std::fs::remove_dir_all(base);
     }

@@ -1,3 +1,4 @@
+use crate::offload::blocking_io;
 use base64::Engine;
 use rusqlite::OptionalExtension;
 use std::collections::HashSet;
@@ -691,7 +692,7 @@ pub(crate) fn stash_content_for_display(content: &str) -> String {
 }
 
 #[tauri::command]
-pub fn save_stash_record(
+pub async fn save_stash_record(
     app: AppHandle,
     id: Option<String>,
     content: String,
@@ -702,7 +703,7 @@ pub fn save_stash_record(
     group_name: Option<String>,
     resource_name: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    save_stash_record_inner(
+    blocking_io(move || save_stash_record_inner(
         &app,
         id,
         content,
@@ -712,7 +713,7 @@ pub fn save_stash_record(
         storage_mode,
         group_name,
         resource_name,
-    )
+    )).await
 }
 
 /// 新建窗口编辑器粘贴文件：读剪贴板文件路径列表（资源管理器复制

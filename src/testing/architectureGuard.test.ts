@@ -6,6 +6,8 @@ import { execSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+// 规则 32：Rust 命令面文件 IO 线程归属的静态审计实现。
+import { auditCommandIo } from "./rustIoAudit";
 // 生成物媒体清单（规则 1 的命中判定基准，与 config/media-types.json 同源）。
 import {
   IMAGE_EXTENSIONS as IMAGE_EXTENSIONS_LIST,
@@ -935,5 +937,31 @@ describe("架构守卫：领域规则必须全局共享", () => {
       (file) => !existsSync(resolve(projectRoot, file)),
     );
     expect(missing, "豁免清单存在陈旧条目（文件已不存在）：拆分完成后删除对应豁免行").toEqual([]);
+  });
+
+  it("规则 32：命令可达的文件 IO 必须卸载——同步命令不得做文件 IO", () => {
+    // 回归锚点（2026-12-04）：新建窗口保存附件、画布保存节点入库 / 另存、
+    // 工程选片器导入、资源移动 / 回收站还原等命令都在同步 fn 里直接
+    // fs::copy 任意大小的文件。Tauri 对非 async 命令内联执行、wry 在
+    // WebResourceRequested 回调里同步调用协议处理器，函数体跑在 UI 线程：
+    // 复制期间窗口拖不动、全局快捷键不响应、全部 IPC 排队；前端心跳也走
+    // IPC，卡够久还会触发 lib.rs 看门狗误判强刷页面。正确写法是
+    // `async fn` + spawn_blocking（参考 db/media.rs get_image_thumbnail），
+    // 单次 stat（exists / is_file）不在此列。分析实现见 rustIoAudit.ts。
+    // 豁免清单：命令名 → 理由；新增例外必须修改本清单（= 强制过评审）。
+    const allowed = new Map<string, string>([]);
+    const offenses = auditCommandIo(projectRoot);
+    const format = (offense: ReturnType<typeof auditCommandIo>[number]) =>
+      `${offense.isAsync ? "[worker]" : "[UI 线程]"} ${offense.command}` +
+      `：${offense.chain.join(" → ")} @ ${offense.file}:${offense.line}（${offense.token}）`;
+    const unexpected = offenses.filter((offense) => !allowed.has(offense.command));
+    expect(
+      unexpected.map(format),
+      "同步命令不得做文件 IO：命令壳改 async fn，IO 挪进 spawn_blocking（旧函数体改名 <命令名>_blocking 供测试与内部调用）",
+    ).toEqual([]);
+    // 豁免清单防陈旧：条目必须仍在违规（命令改 async 或 IO 消失后同步删行）。
+    const offending = new Set(offenses.map((offense) => offense.command));
+    const stale = [...allowed.keys()].filter((command) => !offending.has(command));
+    expect(stale, "IO 豁免清单存在陈旧条目（命令已不再同步做文件 IO）：修复完成后删除对应豁免行").toEqual([]);
   });
 });

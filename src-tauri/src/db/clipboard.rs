@@ -1,11 +1,17 @@
 // 剪切板记录域：列表查询、内容更新、删除、使用记录与置顶。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 #[tauri::command]
-pub fn read_clipboard_text_preview(app: AppHandle, id: String) -> Result<String, String> {
+pub async fn read_clipboard_text_preview(app: AppHandle, id: String) -> Result<String, String> {
+    blocking_io(move || read_clipboard_text_preview_blocking(app, id)).await
+}
+
+/// read_clipboard_text_preview 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn read_clipboard_text_preview_blocking(app: AppHandle, id: String) -> Result<String, String> {
     let state = app.state::<DbState>();
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
     let (record_type, content): (String, String) = conn
@@ -890,8 +896,8 @@ pub(crate) fn delete_clipboard_records_internal<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn delete_clipboard_records(app: AppHandle, ids: Vec<String>) -> Result<DeleteRecordsSummary, String> {
-    delete_clipboard_records_internal(&app, &ids)
+pub async fn delete_clipboard_records(app: AppHandle, ids: Vec<String>) -> Result<DeleteRecordsSummary, String> {
+    blocking_io(move || delete_clipboard_records_internal(&app, &ids)).await
 }
 
 /// 收藏/取消收藏剪切板记录（单条与批量共用，ids 传一个也走这里）。

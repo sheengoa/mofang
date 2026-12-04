@@ -16,6 +16,7 @@ mod media_kind;
 mod media_server;
 mod media_types_generated;
 mod ocr;
+mod offload;
 mod paste;
 mod phash;
 mod radial_drag;

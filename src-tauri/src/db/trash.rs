@@ -13,6 +13,7 @@
 // 历史兼容：旧版本把回收站文件放在库外隐藏目录（.<库名>.trash）或库内
 // .trash，启动迁移会把它们改送系统回收站；迁移前的行仍按旧桶位置恢复
 // （resolve_trash_bucket / find_file_in_bucket / move_trash_files_back）。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::{params, params_from_iter};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -772,8 +773,8 @@ pub(crate) fn restore_trash_item_on_conn(
 }
 
 #[tauri::command]
-pub fn restore_trash_item(app: AppHandle, id: String) -> Result<RestoreOutcome, String> {
-    restore_trash_item_internal(&app, &id)
+pub async fn restore_trash_item(app: AppHandle, id: String) -> Result<RestoreOutcome, String> {
+    blocking_io(move || restore_trash_item_internal(&app, &id)).await
 }
 
 /// 批量恢复汇总：按三态计数，失败条目带 id 汇总返回（尽力而为，
@@ -789,7 +790,15 @@ pub struct RestoreBatchSummary {
 /// 批量恢复：逐条复用单条恢复（各自加锁、文件移动互相独立）。
 /// resource-groups-changed 由单条内部各自发出，前端监听方按最终一次刷新即可。
 #[tauri::command]
-pub fn restore_trash_items(
+pub async fn restore_trash_items(
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<RestoreBatchSummary, String> {
+    blocking_io(move || restore_trash_items_blocking(app, ids)).await
+}
+
+/// restore_trash_items 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn restore_trash_items_blocking(
     app: AppHandle,
     ids: Vec<String>,
 ) -> Result<RestoreBatchSummary, String> {
@@ -991,7 +1000,12 @@ pub(crate) fn revive_trash_record_onto_path(
 /// 按原始路径清除全部匹配条目（可能已被用户在系统侧清空），历史回收
 /// 桶遗留一并清理；trash_items 行必删。
 #[tauri::command]
-pub fn purge_trash_items(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+pub async fn purge_trash_items(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    blocking_io(move || purge_trash_items_blocking(app, ids)).await
+}
+
+/// purge_trash_items 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn purge_trash_items_blocking(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
     purge_trash_internal(&app, if ids.is_empty() { None } else { Some(&ids) })?;
     let _ = app.emit("resource-groups-changed", ());
     Ok(())

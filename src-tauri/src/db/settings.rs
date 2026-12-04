@@ -1,5 +1,6 @@
 // 设置域：settings 表的读写命令与应用内读取助手。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Manager, Runtime};
@@ -51,7 +52,12 @@ pub fn list_all_settings(
 }
 
 #[tauri::command]
-pub fn set_setting(app: AppHandle, key: String, value: String) -> Result<(), String> {
+pub async fn set_setting(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    blocking_io(move || set_setting_blocking(app, key, value)).await
+}
+
+/// set_setting 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn set_setting_blocking(app: AppHandle, key: String, value: String) -> Result<(), String> {
     if key == "storage_path" {
         return migrate_storage(&app, &value);
     }
@@ -78,7 +84,15 @@ pub(crate) fn set_setting_inner<R: Runtime>(app: &AppHandle<R>, key: &str, value
 }
 
 #[tauri::command]
-pub fn set_settings_batch(
+pub async fn set_settings_batch(
+    app: AppHandle,
+    settings: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    blocking_io(move || set_settings_batch_blocking(app, settings)).await
+}
+
+/// set_settings_batch 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn set_settings_batch_blocking(
     app: AppHandle,
     settings: std::collections::HashMap<String, String>,
 ) -> Result<(), String> {

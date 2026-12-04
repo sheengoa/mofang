@@ -1,10 +1,16 @@
 // 媒体域：图片 base64、缩略图解码与磁盘缓存、视频封面帧缓存。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
+use crate::offload::blocking_io;
 use super::*;
 use tauri::{AppHandle, Manager};
 
 #[tauri::command]
-pub fn get_image_base64(app: AppHandle, path: String) -> Result<String, String> {
+pub async fn get_image_base64(app: AppHandle, path: String) -> Result<String, String> {
+    blocking_io(move || get_image_base64_blocking(app, path)).await
+}
+
+/// get_image_base64 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn get_image_base64_blocking(app: AppHandle, path: String) -> Result<String, String> {
     let image_path = resolve_storage_path(&app, &path)?;
     // 安全边界：只读应用管理目录内的图片，拒绝越界绝对路径。
     if !is_app_managed_path(&app, &image_path) {

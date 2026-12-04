@@ -6,6 +6,7 @@
 //! 复制登记）或另存到任意路径（纯复制）。
 
 #[cfg(windows)]
+use crate::offload::blocking_io;
 use std::os::windows::process::CommandExt;
 use serde_json::json;
 use std::hash::{Hash, Hasher};
@@ -120,7 +121,18 @@ fn resolve_source<R: Runtime>(app: &AppHandle<R>, source_path: &str) -> Result<s
 /// 空=沿用产物原名，非空=按基名落盘（多张展开与冲突序号约定见
 /// saveRuntime）。指定任一详情时库内源也复制一份（另存语义）。
 #[tauri::command]
-pub fn canvas_save_to_library(
+pub async fn canvas_save_to_library(
+    app: AppHandle,
+    source_path: String,
+    group_path: Option<String>,
+    base_name: Option<String>,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || canvas_save_to_library_blocking(app, source_path, group_path, base_name))
+        .await
+}
+
+/// canvas_save_to_library 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn canvas_save_to_library_blocking(
     app: AppHandle,
     source_path: String,
     group_path: Option<String>,
@@ -139,7 +151,16 @@ pub fn canvas_save_to_library(
 /// 保存节点「另存到…」：产物纯复制到用户选择的目标路径（库内/外部
 /// 路径产物都适用）；目标已存在时覆盖（另存是用户显式动作）。
 #[tauri::command]
-pub fn canvas_export_to_path(
+pub async fn canvas_export_to_path(
+    app: AppHandle,
+    source_path: String,
+    target: String,
+) -> Result<(), String> {
+    blocking_io(move || canvas_export_to_path_blocking(app, source_path, target)).await
+}
+
+/// canvas_export_to_path 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn canvas_export_to_path_blocking(
     app: AppHandle,
     source_path: String,
     target: String,

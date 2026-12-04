@@ -1,5 +1,6 @@
 // 快捷输入域（历史标识 quick_input/phrases）：文件短语、分组与条目 CRUD、「全部」聚合视图。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use std::io::Read;
@@ -377,7 +378,12 @@ pub(crate) fn resolve_quick_input_text_preview_path(app: &AppHandle, path: &str)
 }
 
 #[tauri::command]
-pub fn read_quick_input_text_preview(app: AppHandle, path: String) -> Result<String, String> {
+pub async fn read_quick_input_text_preview(app: AppHandle, path: String) -> Result<String, String> {
+    blocking_io(move || read_quick_input_text_preview_blocking(app, path)).await
+}
+
+/// read_quick_input_text_preview 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn read_quick_input_text_preview_blocking(app: AppHandle, path: String) -> Result<String, String> {
     let preview_path = resolve_quick_input_text_preview_path(&app, &path)?;
     read_text_preview_file(preview_path)
 }
@@ -543,7 +549,12 @@ pub fn update_phrase_group(app: AppHandle, id: String, name: String) -> Result<(
 }
 
 #[tauri::command]
-pub fn delete_phrase_group(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn delete_phrase_group(app: AppHandle, id: String) -> Result<(), String> {
+    blocking_io(move || delete_phrase_group_blocking(app, id)).await
+}
+
+/// delete_phrase_group 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn delete_phrase_group_blocking(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<DbState>();
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
     let file_paths: Vec<String> = {
@@ -628,7 +639,17 @@ pub fn create_phrase(
 }
 
 #[tauri::command]
-pub fn create_file_phrase(
+pub async fn create_file_phrase(
+    app: AppHandle,
+    group_id: String,
+    source_path: String,
+    title: String,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || create_file_phrase_blocking(app, group_id, source_path, title)).await
+}
+
+/// create_file_phrase 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn create_file_phrase_blocking(
     app: AppHandle,
     group_id: String,
     source_path: String,
@@ -662,7 +683,17 @@ pub fn create_file_phrase(
 }
 
 #[tauri::command]
-pub fn update_phrase(
+pub async fn update_phrase(
+    app: AppHandle,
+    id: String,
+    title: String,
+    content: String,
+) -> Result<(), String> {
+    blocking_io(move || update_phrase_blocking(app, id, title, content)).await
+}
+
+/// update_phrase 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn update_phrase_blocking(
     app: AppHandle,
     id: String,
     title: String,
@@ -691,7 +722,17 @@ pub fn update_phrase(
 }
 
 #[tauri::command]
-pub fn update_file_phrase(
+pub async fn update_file_phrase(
+    app: AppHandle,
+    id: String,
+    source_path: String,
+    title: String,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || update_file_phrase_blocking(app, id, source_path, title)).await
+}
+
+/// update_file_phrase 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn update_file_phrase_blocking(
     app: AppHandle,
     id: String,
     source_path: String,
@@ -778,7 +819,12 @@ pub fn update_file_phrase(
 }
 
 #[tauri::command]
-pub fn delete_phrases(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+pub async fn delete_phrases(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    blocking_io(move || delete_phrases_blocking(app, ids)).await
+}
+
+/// delete_phrases 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn delete_phrases_blocking(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
     if ids.is_empty() {
         return Ok(());
     }

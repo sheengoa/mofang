@@ -7,6 +7,7 @@
 // 懒检测对齐——文件内容 ≠ 顶端版本即补记一版「外部修改」，修改前的内容
 // 自然就在上一版。还原直接复用正文写入通道，还原动作本身也记一版，
 // 还原永远可逆，无需确认框。
+use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Manager, Runtime};
@@ -171,12 +172,12 @@ pub(crate) fn list_resource_text_versions_inner<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn list_resource_text_versions(
+pub async fn list_resource_text_versions(
     app: AppHandle,
     record_id: String,
     path: String,
 ) -> Result<Vec<ResourceTextVersion>, String> {
-    list_resource_text_versions_inner(&app, &record_id, &path)
+    blocking_io(move || list_resource_text_versions_inner(&app, &record_id, &path)).await
 }
 
 #[tauri::command]
@@ -240,11 +241,11 @@ pub(crate) fn restore_resource_text_version_inner<R: Runtime>(
 /// （不做 trim/补尾换行——规范化会让还原后的文件内容偏离版本快照，下次
 /// 懒对齐会误记一版外部修改），并自动记一版「还原」。
 #[tauri::command]
-pub fn restore_resource_text_version(
+pub async fn restore_resource_text_version(
     app: AppHandle,
     version_id: String,
 ) -> Result<serde_json::Value, String> {
-    restore_resource_text_version_inner(&app, &version_id)
+    blocking_io(move || restore_resource_text_version_inner(&app, &version_id)).await
 }
 
 pub(crate) fn clear_resource_text_versions_inner<R: Runtime>(

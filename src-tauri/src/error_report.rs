@@ -26,6 +26,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::offload::blocking_io;
+
 /// 编译期上报端点配置（Sentry 兼容 DSN，空 = 上传休眠只落本地）。
 const UPLOAD_DSN_JSON: &str = include_str!("../../config/error-report.json");
 
@@ -199,25 +201,30 @@ pub fn install_panic_hook<R: Runtime>(app: &AppHandle<R>) {
 
 /// 前端渲染层崩溃上报入口（RootErrorBoundary.componentDidCatch）。
 /// 落本地记录；若开关与 DSN 均就绪，随后在后台尝试一轮上传。
+/// 记录落盘与待传清单扫描都是文件 IO，经 blocking_io 卸载（守卫规则 32）。
 #[tauri::command]
-pub fn report_frontend_error(
+pub async fn report_frontend_error(
     app: AppHandle,
     message: String,
     location: Option<String>,
     stack: Option<String>,
 ) {
-    let record = CrashRecord {
-        ts: crate::clock::now_rfc3339(),
-        app_version: env!("CARGO_PKG_VERSION").to_string(),
-        kind: "frontend".to_string(),
-        message: clamp_str(&message, 2048),
-        location: clamp_str(&location.unwrap_or_default(), 512),
-        stack: clamp_str(&stack.unwrap_or_default(), 8192),
-    };
-    if let Some(dir) = crash_log_dir(&app) {
-        let _ = write_record_into(&dir, &record);
-    }
-    spawn_upload_pass(app);
+    let _ = blocking_io(move || -> Result<(), String> {
+        let record = CrashRecord {
+            ts: crate::clock::now_rfc3339(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            kind: "frontend".to_string(),
+            message: clamp_str(&message, 2048),
+            location: clamp_str(&location.unwrap_or_default(), 512),
+            stack: clamp_str(&stack.unwrap_or_default(), 8192),
+        };
+        if let Some(dir) = crash_log_dir(&app) {
+            let _ = write_record_into(&dir, &record);
+        }
+        spawn_upload_pass(app);
+        Ok(())
+    })
+    .await;
 }
 
 /// 打开崩溃日志目录（不存在则先创建）。
@@ -258,9 +265,14 @@ fn open_dir(dir: &Path) -> Result<(), String> {
 }
 
 /// 开关打开时由前端主动触发一轮上传（清积压，改动即时生效）。
+/// 待传清单要扫描崩溃日志目录（文件 IO），经 blocking_io 卸载（守卫规则 32）。
 #[tauri::command]
-pub fn upload_pending_error_reports(app: AppHandle) {
-    spawn_upload_pass(app);
+pub async fn upload_pending_error_reports(app: AppHandle) {
+    let _ = blocking_io(move || -> Result<(), String> {
+        spawn_upload_pass(app);
+        Ok(())
+    })
+    .await;
 }
 
 /// 启动延迟扫描：让开启动 IO 高峰，睡眠后跑一轮（auto_backup::spawn 同款线程惯例）。

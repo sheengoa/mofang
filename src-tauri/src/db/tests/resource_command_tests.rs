@@ -3,7 +3,7 @@
         forget_resource_records, get_clipboard_records_inner, get_resource_groups_inner,
         is_collectable_resource_file,
         move_resource_group_inner, move_resource_records_inner, normalize_file_backed_text_records,
-        read_resource_text_preview_file, read_stash_text_preview, ResourceTextPreview,
+        read_resource_text_preview_file, read_stash_text_preview_blocking, ResourceTextPreview,
         RESOURCE_TEXT_DETAIL_LIMIT_BYTES, RESOURCE_TEXT_PREVIEW_TRUNCATE_BYTES,
         read_resource_text_detail_bounded,
         add_resource_annotation_inner, annotation_count, get_resource_annotations_inner,
@@ -1089,11 +1089,12 @@
             uuid::Uuid::new_v4()
         ));
         std::fs::write(&outside, "{\"key\": \"值\"}").unwrap();
-        let preview = read_stash_text_preview(outside.to_string_lossy().into_owned()).unwrap();
+        let preview =
+            read_stash_text_preview_blocking(outside.to_string_lossy().into_owned()).unwrap();
         assert_eq!(preview.content, "{\"key\": \"值\"}");
         assert!(!preview.truncated);
 
-        assert!(read_stash_text_preview("relative/notes.txt".to_string()).is_err());
+        assert!(read_stash_text_preview_blocking("relative/notes.txt".to_string()).is_err());
         let _ = std::fs::remove_file(outside);
     }
 

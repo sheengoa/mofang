@@ -1,3 +1,4 @@
+use crate::offload::blocking_io;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static PASTING: AtomicBool = AtomicBool::new(false);
@@ -1350,7 +1351,12 @@ pub fn paste_phrase_text(app: AppHandle, text: String, terminal: Option<bool>) -
 /// 使「以文件方式存储的内容」再次使用时粘贴出来的仍是内容本身而非文件。
 /// 读取失败（路径无效、超过 10 MB、非 UTF-8）返回错误，由前端回退为文件粘贴。
 #[tauri::command]
-pub fn paste_text_file(app: AppHandle, path: String, terminal: Option<bool>) -> Result<(), String> {
+pub async fn paste_text_file(app: AppHandle, path: String, terminal: Option<bool>) -> Result<(), String> {
+    blocking_io(move || paste_text_file_blocking(app, path, terminal)).await
+}
+
+/// paste_text_file 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn paste_text_file_blocking(app: AppHandle, path: String, terminal: Option<bool>) -> Result<(), String> {
     let text = crate::db::read_text_file_content_inner(&app, &path)?;
     let shortcut = if terminal.unwrap_or(false) {
         log::info!("[paste] paste_text_file called — CtrlShiftV (文本文件终端粘贴)");
@@ -1407,7 +1413,12 @@ pub fn paste_image(app: AppHandle, path: String) -> Result<(), String> {
 /// 模拟 Ctrl+V。与 paste_file（文件引用 uri-list）不同，聊天框/编辑器能直接
 /// 收到图像内容。解码结果按路径缓存，重复粘贴无需再次解码。
 #[tauri::command]
-pub fn paste_image_file(app: AppHandle, path: String) -> Result<(), String> {
+pub async fn paste_image_file(app: AppHandle, path: String) -> Result<(), String> {
+    blocking_io(move || paste_image_file_blocking(app, path)).await
+}
+
+/// paste_image_file 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn paste_image_file_blocking(app: AppHandle, path: String) -> Result<(), String> {
     if PASTING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
