@@ -193,7 +193,7 @@ New scripts default to Node (toolchain) or Rust (needs to ship with installers);
 
 ### Prerequisites
 
-- Node.js (18+ recommended), pnpm, Rust, Tauri CLI
+- Node.js (18+ recommended), pnpm, Rust 1.90+ (stable), Tauri CLI
 - Linux system dependencies:
 
 ```bash

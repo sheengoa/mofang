@@ -193,7 +193,7 @@ sudo dpkg -i mofang_*.deb
 
 ### 环境准备
 
-- Node.js（推荐 18+）、pnpm、Rust、Tauri CLI
+- Node.js（推荐 18+）、pnpm、Rust 1.90+（stable）、Tauri CLI
 - Linux 系统依赖：
 
 ```bash
