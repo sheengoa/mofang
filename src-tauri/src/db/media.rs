@@ -69,10 +69,7 @@ pub(crate) fn get_image_thumbnail_blocking(
             metadata.len(),
             modified_secs
         );
-        let cache_dir = app
-            .path()
-            .app_cache_dir()
-            .map_err(|e| e.to_string())?
+        let cache_dir = crate::app_dirs::cache_dir(&app).map_err(|e| e.to_string())?
             .join("external-image-thumbs");
         (
             cache_dir.join(format!("{key}.png")),
@@ -97,9 +94,7 @@ pub(crate) fn get_image_thumbnail_blocking(
                 metadata.len(),
                 modified_secs
             );
-            app.path()
-                .app_cache_dir()
-                .ok()?
+            crate::app_dirs::cache_dir(&app).ok()?
                 .join("managed-image-thumbs")
                 .join(format!("{key}.jpg"))
                 .into()
@@ -302,9 +297,7 @@ pub(crate) fn video_poster_cache_path(app: &AppHandle, path: &str) -> Result<Pat
         metadata.len(),
         modified_secs
     );
-    Ok(app
-        .path()
-        .app_cache_dir()
+    Ok(crate::app_dirs::cache_dir(app)
         .map_err(|e| e.to_string())?
         .join("video-posters")
         .join(format!("{key}.jpg")))
@@ -424,9 +417,7 @@ pub(crate) fn get_resource_file_thumbnail_blocking(
         modified_secs
     );
 
-    let cache_dir = app
-        .path()
-        .app_cache_dir()
+    let cache_dir = crate::app_dirs::cache_dir(&app)
         .map_err(|e| e.to_string())?
         .join("resource-thumbs");
     let cache_path = cache_dir.join(format!("{key}.png"));

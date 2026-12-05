@@ -113,7 +113,7 @@ fn upload_dsn() -> Option<SentryDsn> {
 }
 
 fn crash_log_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|dir| dir.join("crash-logs"))
+    crate::app_dirs::data_dir(app).ok().map(|dir| dir.join("crash-logs"))
 }
 
 /// 落单条记录（目录不存在则创建），随后按份数轮换。文件名带 uuid 短前缀

@@ -495,9 +495,7 @@ pub fn import_backup_internal<R: Runtime>(
         return Err("备份包含资源库，请选择库恢复位置".to_string());
     }
 
-    let data_dir = app
-        .path()
-        .app_data_dir()
+    let data_dir = crate::app_dirs::data_dir(app)
         .map_err(|e| format!("定位应用数据目录失败: {e}"))?;
     // 暂存目录名带 uuid：毫秒时间戳在并行测试（共享 mock app_data_dir）
     // 与程序化连续导入下可能撞名，互相覆盖/清理对方的暂存库。

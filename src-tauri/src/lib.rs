@@ -1,6 +1,7 @@
 mod ai;
 mod auto_backup;
 mod canvas_media;
+mod app_dirs;
 mod autostart;
 mod backup;
 mod clipboard;
@@ -220,7 +221,9 @@ pub fn run() {
     // 无系统库依赖；无会话总线时守卫静默失效，退化为历史多实例行为）。
     // 仅 release 构建——debug（tauri dev）不启用，保证开发时可与已安装版
     // 并行对照测试。
-    let builder = if cfg!(debug_assertions) {
+    let builder = if cfg!(debug_assertions) || crate::app_dirs::override_dir().is_some() {
+        // debug 与冒烟隔离实例不启用单实例：后者要与已安装版共存（CI 与
+        // 本机发版前冒烟都在已装版可能运行的环境里启动）。
         tauri::Builder::default()
     } else {
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
@@ -276,15 +279,25 @@ pub fn run() {
                 // （AppImage 双击启动时 stdout 无人消费）；轮转 512KB × 3 份
                 // 控制磁盘占用；本地时区便于用户对时间线。现有日志语句均为
                 // 路径/计数/状态，不含剪贴板内容。
+                // 冒烟隔离（MOFANG_DATA_DIR）下日志跟着隔离目录走，CI 与
+                // 本地并行实例不写已安装版的日志。
+                let log_target = match crate::app_dirs::override_dir() {
+                    Some(dir) => {
+                        let _ = std::fs::create_dir_all(dir.join("logs"));
+                        tauri_plugin_log::TargetKind::Folder {
+                            path: dir.join("logs"),
+                            file_name: None,
+                        }
+                    }
+                    None => tauri_plugin_log::TargetKind::LogDir { file_name: None },
+                };
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
                         .level(log::LevelFilter::Info)
                         .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
                         .max_file_size(512_000)
                         .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
-                        .targets([tauri_plugin_log::Target::new(
-                            tauri_plugin_log::TargetKind::LogDir { file_name: None },
-                        )])
+                        .targets([tauri_plugin_log::Target::new(log_target)])
                         .build(),
                 )?;
             }
@@ -298,7 +311,7 @@ pub fn run() {
             // 机密封存先于一切数据库访问就位：init_db 的启动迁移会把存量
             // 明文 API Key 补封（db::seal_plaintext_api_keys），密钥材料必须
             // 已在内存里。失败不阻断启动（见 secret::init）。
-            if let Ok(data_dir) = app.path().app_data_dir() {
+            if let Ok(data_dir) = crate::app_dirs::data_dir(app.handle()) {
                 secret::init(&data_dir);
             } else {
                 log::error!("[secret] 应用数据目录解析失败，API Key 将无法封存");

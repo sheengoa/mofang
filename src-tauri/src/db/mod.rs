@@ -288,10 +288,8 @@ fn clipboard_record_json(
 }
 
 fn db_path(app: &AppHandle) -> PathBuf {
-    let default_dir = app
-        .path()
-        .app_data_dir()
-        .expect("failed to get app data dir");
+    let default_dir =
+        crate::app_dirs::data_dir(app).expect("failed to get app data dir");
     let default_db = default_dir.join("data.db");
     std::fs::create_dir_all(&default_dir).ok();
 
@@ -350,9 +348,7 @@ pub fn get_storage_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
         }
     }
     drop(conn);
-    app.path()
-        .app_data_dir()
-        .expect("failed to get app data dir")
+    crate::app_dirs::data_dir(app).expect("failed to get app data dir")
 }
 
 fn normalize_relative_path(path: &Path) -> Option<PathBuf> {
@@ -440,9 +436,7 @@ pub(crate) fn resolve_managed_storage_path<R: Runtime>(
 }
 
 fn default_resource_library_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
-    app.path()
-        .app_data_dir()
-        .expect("failed to get app data dir")
+    crate::app_dirs::data_dir(app).expect("failed to get app data dir")
         .join(RESOURCE_LIBRARY_DIR_NAME)
 }
 

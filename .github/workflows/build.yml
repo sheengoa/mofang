@@ -261,6 +261,16 @@ jobs:
           releaseDraft: false
           prerelease: false
 
+      # 真机冒烟（Windows）：tauri build 产出的 release 二进制以隔离数据
+      # 目录启动（MOFANG_DATA_DIR，app_dirs.rs 全量路由；单实例守卫对隔离
+      # 实例豁免），验证「起得来、建库、写日志、无 panic、存活 12s」。
+      # 此前发布产物能否在干净环境启动全凭用户首启反馈——GUI 应用的
+      # 「编译过 ≠ 启动得了」缺一道真实启动验证。runner 有桌面会话与
+      # WebView2 运行时（windows-latest 预装），可真实起窗。
+      - name: 真机冒烟（隔离数据目录启动 release 二进制）
+        if: matrix.os == 'windows-latest'
+        run: node scripts/smoke.mjs --exe src-tauri/target/release/mofang.exe
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:

@@ -398,8 +398,8 @@ fn write_resource_record<R: Runtime>(
             std::fs::create_dir_all(&resource_dir)
                 .map_err(|e| format!("创建资源库目录失败: {e}"))?;
         } else {
-            return Err(crate::error_code::user_error(
-                crate::error_code::codes::RESOURCE_GROUP_MISSING,
+            return Err(user_error(
+                codes::RESOURCE_GROUP_MISSING,
                 "资源分组不存在",
             ));
         }
@@ -542,8 +542,8 @@ fn write_resource_record<R: Runtime>(
                     let overwrites_old = !allow_overwrite_path.is_empty()
                         && resource_paths_equivalent(&custom_path, allow_overwrite_path);
                     if custom_path.exists() && !overwrites_old {
-                        return Err(crate::error_code::user_error_with(
-                            crate::error_code::codes::RESOURCE_NAME_EXISTS,
+                        return Err(user_error_with(
+                            codes::RESOURCE_NAME_EXISTS,
                             &new_file_name,
                             &format!("已存在同名文件：{new_file_name}"),
                         ));

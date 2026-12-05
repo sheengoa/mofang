@@ -32,6 +32,7 @@ pnpm tauri build    # 生产构建
 | `pnpm test` | Vitest（含架构守卫测试，见下） |
 | `pnpm test:rust` | Rust 单测（Windows 自动经 RUSTFLAGS 内嵌 manifest） |
 | `pnpm test:e2e` | Playwright e2e（首跑先 `pnpm exec playwright install chromium`） |
+| `pnpm smoke` | 真机冒烟：release 构建后以隔离数据目录（`MOFANG_DATA_DIR`）启动真实二进制，验证起得来、建库、日志无 panic——不碰已安装实例的数据（CI 发版构建自动跑 Windows 侧） |
 
 CI（`.github/workflows/ci.yml`）在 push/PR 时跑同一套，另有 Windows 编译检查；打 `v*` 标签的发布构建会先重跑全部门禁。
 

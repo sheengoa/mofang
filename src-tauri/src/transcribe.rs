@@ -144,10 +144,7 @@ fn model_sha256_of(id: &str) -> Option<&'static str> {
 
 /// 模型存放目录：<app_data_dir>/whisper-models/。
 fn models_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("应用数据目录解析失败：{e}"))?
+    let dir = crate::app_dirs::data_dir(app)?
         .join("whisper-models");
     Ok(dir)
 }
