@@ -18,6 +18,7 @@ const DB_SOURCE_FILES = [
   "migrate.rs",
   "phrase.rs",
   "resource.rs",
+  "schema.rs",
   "settings.rs",
 ] as const;
 const readDbSource = () =>
@@ -186,7 +187,7 @@ describe("integration regressions", () => {
 
     const ensureBlock = dbSource.slice(
       dbSource.indexOf("fn ensure_schema"),
-      dbSource.indexOf("fn sanitize_file_record_contents"),
+      dbSource.indexOf("fn ensure_clipboard_fts"),
     );
     expect(ensureBlock).toContain("sort_order REAL");
     expect(ensureBlock).toContain("group_name TEXT DEFAULT ''");

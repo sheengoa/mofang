@@ -1,0 +1,964 @@
+//! 连接 schema 与历史数据迁移（2026-12-05 自 db/mod.rs 机械搬迁；实现与
+//! 行为不变，共享助手经 super::* 引用）：建表、索引、默认设置种子、列
+//! 幂等补齐、版本门控迁移、启动数据修复（thumbs/临时文件记录清退）与
+//! 剪贴板全文检索索引。主库初始化与存储迁移共用，保证任何路径建出的库
+//! schema 完全一致。
+
+use super::*;
+
+/// 清退历史误入库的 thumbs 派生缓存记录：旧版本的缩略图命令会把
+/// `thumbs/<同名文件>` 写在原图旁，资源发现又未排除该目录，导致缩略图
+/// 以「原图」身份混进库（模糊重复条目 + thumbs 嵌套分组）。文件本体
+/// 保留在磁盘上，仅移除入库记录。必须在 init_db 每次启动时执行——
+/// 只挂在监听补建路径上时，无新文件移入则永远不会触发（已踩坑）。
+pub(crate) fn prune_legacy_thumb_records(conn: &Connection) {
+    if let Err(error) = conn.execute(
+        "DELETE FROM clipboard_records
+         WHERE storage_mode = 'resource'
+           AND (resource_path LIKE '%/thumbs/%' OR resource_path LIKE '%\\thumbs\\%')",
+        [],
+    ) {
+        log::warn!("清理 thumbs 缓存记录失败: {error}");
+    }
+}
+
+/// 清退历史误入库的外部临时文件记录（浏览器半成品下载 .crdownload/.tmp
+/// 等）：文件本体保留在磁盘上，仅移除入库记录；此后扫描与监听补建均按
+/// is_temporary_resource_file_name 忽略，不会重新出现。只清外部发现
+/// （resource_external=1）的记录，应用内显式保存的资源不受影响。必须在
+/// init_db 每次启动时执行（与 prune_legacy_thumb_records 同理）。扩展名
+/// 清单须与 is_temporary_resource_file_name 保持一致（有单测钉住）。
+pub(crate) fn prune_temporary_resource_records(conn: &Connection) {
+    let conditions: Vec<String> = TEMPORARY_RESOURCE_EXTENSIONS
+        .iter()
+        .map(|extension| format!("LOWER(resource_path) LIKE '%.{extension}'"))
+        .collect();
+    let sql = format!(
+        "DELETE FROM clipboard_records
+         WHERE storage_mode = 'resource'
+           AND COALESCE(resource_external, 0) = 1
+           AND ({})",
+        conditions.join(" OR ")
+    );
+    if let Err(error) = conn.execute(&sql, []) {
+        log::warn!("清理临时文件记录失败: {error}");
+    }
+}
+
+/// 连接 schema 与历史数据迁移的唯一入口：建表、索引、默认设置种子、
+/// 历史结构增量迁移（全部幂等）。主库初始化与存储迁移共用，保证任何
+/// 路径建出的库 schema 完全一致，不再各自维护一份 CREATE TABLE 文本。
+pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error::Error>> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS clipboard_records (
+            id TEXT PRIMARY KEY,
+            type TEXT NOT NULL,
+            content TEXT NOT NULL,
+            source_app TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            user_api_key INTEGER DEFAULT 0,
+            attachments TEXT DEFAULT '[]',
+            storage_mode TEXT DEFAULT 'database',
+            resource_path TEXT DEFAULT '',
+            last_used_at TEXT DEFAULT '',
+            use_count INTEGER DEFAULT 0,
+            touched_ms INTEGER DEFAULT 0,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            resource_missing INTEGER NOT NULL DEFAULT 0,
+            ocr_text TEXT DEFAULT '',
+            ocr_state INTEGER NOT NULL DEFAULT 0,
+            phash_b64 TEXT DEFAULT '',
+            phash_state INTEGER NOT NULL DEFAULT 0,
+            transcript_text TEXT DEFAULT '',
+            transcript_state INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_clipboard_created_at
+            ON clipboard_records(created_at);
+
+        CREATE TABLE IF NOT EXISTS phrase_groups (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS phrases (
+            id TEXT PRIMARY KEY,
+            group_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            input_type TEXT DEFAULT 'text',
+            source_path TEXT DEFAULT '',
+            file_size INTEGER DEFAULT 0,
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            last_used_at TEXT DEFAULT '',
+            use_count INTEGER DEFAULT 0,
+            FOREIGN KEY (group_id) REFERENCES phrase_groups(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS translation_history (
+            id TEXT PRIMARY KEY,
+            source_text TEXT NOT NULL,
+            target_text TEXT NOT NULL,
+            source_lang TEXT DEFAULT 'auto',
+            target_lang TEXT NOT NULL,
+            engine TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_translation_created_at
+            ON translation_history(created_at);
+
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('clipboard_retention', '1month');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('default_translate_engine', 'google');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('theme', 'light');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('language', 'zh-CN');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('google_api_key', '');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('translate_proxy', '');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('radial_menu_enabled', '1');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('autostart', '0');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('shortcut_key', '');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('resource_library_path', '');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('resource_library_history', '[]');
+
+        UPDATE settings SET value = 'google' WHERE key = 'default_translate_engine' AND value = 'builtin';
+
+        CREATE TABLE IF NOT EXISTS api_key_labels (
+            record_id   TEXT PRIMARY KEY,
+            key_preview TEXT NOT NULL,
+            service     TEXT NOT NULL,
+            api_base    TEXT DEFAULT '',
+            note        TEXT DEFAULT '',
+            is_expired  INTEGER DEFAULT 0,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS toast_shown (
+            key_preview TEXT PRIMARY KEY
+        );
+
+        CREATE TABLE IF NOT EXISTS trash_items (
+            id TEXT PRIMARY KEY,
+            record_id TEXT DEFAULT '',
+            record_json TEXT NOT NULL,
+            file_name TEXT DEFAULT '',
+            original_group TEXT DEFAULT '',
+            original_path TEXT DEFAULT '',
+            trash_dir TEXT NOT NULL,
+            trashed_at TEXT NOT NULL,
+            trashed_ms INTEGER NOT NULL DEFAULT 0
+        );
+
+        /* 资源文本标注：字符偏移锚定 + 锚文本校验。外键双向级联——
+           记录删除时标注随之清理，记录 id 改写（重命名/外部目录重定向/
+           启动纠偏）时标注自动随迁，无需手写级联。 */
+        CREATE TABLE IF NOT EXISTS resource_annotations (
+            id TEXT PRIMARY KEY,
+            record_id TEXT NOT NULL,
+            start_offset INTEGER NOT NULL,
+            length INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            anchor_text TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (record_id) REFERENCES clipboard_records(id)
+                ON DELETE CASCADE ON UPDATE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_annotations_record
+            ON resource_annotations(record_id);
+
+        /* 资源文本改动记录：正文每次落盘自动记一版（内容快照），改错可
+           还原。外键双向级联——记录删除时版本随之清理，记录 id 改写
+           （重命名/外部目录重定向/启动纠偏）时版本自动随迁。 */
+        CREATE TABLE IF NOT EXISTS resource_text_versions (
+            id TEXT PRIMARY KEY,
+            record_id TEXT NOT NULL,
+            content TEXT NOT NULL,
+            byte_size INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (record_id) REFERENCES clipboard_records(id)
+                ON DELETE CASCADE ON UPDATE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_text_versions_record
+            ON resource_text_versions(record_id);
+
+        /* 资源标签：平铺多挂（分组管「放在哪」，标签管「是什么」）。
+           名字 COLLATE NOCASE 全库唯一——「待整理」和「待整理 」（大小写/
+           空白差异）视为同一标签，归一化由 tags.rs 收口。外键双向级联——
+           记录删除时链接随之清理，记录 id 改写（重命名/外部目录重定向/
+           启动纠偏）时链接自动随迁（与标注/文本版本同一策略）。 */
+        CREATE TABLE IF NOT EXISTS tags (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS record_tags (
+            record_id TEXT NOT NULL,
+            tag_id INTEGER NOT NULL,
+            PRIMARY KEY (record_id, tag_id),
+            FOREIGN KEY (record_id) REFERENCES clipboard_records(id)
+                ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_record_tags_tag ON record_tags(tag_id);
+
+        CREATE INDEX IF NOT EXISTS idx_trash_trashed_ms ON trash_items(trashed_ms);
+
+        /* 定时粘贴任务：内容在创建时快照（payload_json），调度器线程
+           （scheduler.rs）到点执行。无外键——任务与原条目解耦，原条目
+           修改/删除不影响已创建的任务。 */
+        CREATE TABLE IF NOT EXISTS scheduled_paste (
+            id TEXT PRIMARY KEY,
+            payload_kind TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            fire_at_ms INTEGER NOT NULL,
+            send_enter INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            fired_at TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_scheduled_status_fire
+            ON scheduled_paste(status, fire_at_ms);
+        ",
+    )?;
+
+    // 工程域（AI 视频制作）schema：与主批次分离保持域内聚，幂等建表
+    // 对新库/旧库升级/存储迁移三条路径一致生效。
+    conn.execute_batch(PROJECT_SCHEMA_SQL)?;
+
+    // 画布域（自由生图工作流）schema：与工程域同款分离批次，幂等建表
+    // 对新库/旧库升级/存储迁移三条路径一致生效。
+    conn.execute_batch(CANVAS_SCHEMA_SQL)?;
+    // 分组列后加（旧库无此列）：ensure_column 幂等补齐，存量行回填 '[]'。
+    ensure_column(conn, "canvases", "groups", "TEXT NOT NULL DEFAULT '[]'");
+
+    // 画布 AI 渠道域 schema 与调度设置种子；随后把旧单渠道配置
+    // （ai_openai_* / ai_gemini_*）迁移为渠道条目（幂等，失败不阻断启动）。
+    conn.execute_batch(AI_CHANNEL_SCHEMA_SQL)?;
+    conn.execute_batch(AI_SCHEDULING_SETTING_SEED_SQL)?;
+    // 渠道级代理（http(s)/socks5，留空回退全局 ai_proxy；0.3.28 加列）：
+    // 旧库幂等补列，存量行回填空串（直连，行为与旧版一致）。
+    ensure_column(conn, "ai_channels", "proxy", "TEXT DEFAULT ''");
+    // 渠道文本模型（2026-12-04 文本 AI）：与生图 model 并列的列，解析链
+    // 渠道 text_model → 全局 ai_text_model（文本调度独立于图像模型）。
+    ensure_column(conn, "ai_channels", "text_model", "TEXT DEFAULT ''");
+    migrate_legacy_ai_channels(conn);
+    // 存量明文 Key 补封（2026-12-05）：每次启动执行、不随版本门控——旧库
+    // 升级、旧备份导入、存储迁移都可能带来明文行。
+    seal_plaintext_api_keys(conn);
+
+    // 一致性工作流扩展列：新库随建表语句带全列，这里只为旧库幂等补齐
+    // （ensure_column 存在即跳过）。与「关键列存在性补齐」同模式——
+    // 版本号前滚后迁移不重试，列补齐必须每次启动执行。
+    ensure_column(
+        conn,
+        "project_characters",
+        "reference_paths",
+        "TEXT NOT NULL DEFAULT '[]'",
+    );
+    // 角色音色（详情窗音色行，工程视图节点化 2026-11-05 阶段 D）：
+    // 旧库幂等补列，存量行回填空串（无音色）。
+    ensure_column(
+        conn,
+        "project_characters",
+        "voice_path",
+        "TEXT NOT NULL DEFAULT ''",
+    );
+    // 场景/道具参考图集（详情窗大图预览，素材天然多张无上限）：旧库幂等
+    // 补列，存量行回填 '[]'；主图 ref_path 语义不变（生成链路兼容）。
+    ensure_column(
+        conn,
+        "project_locations",
+        "reference_paths",
+        "TEXT NOT NULL DEFAULT '[]'",
+    );
+    ensure_column(
+        conn,
+        "project_props",
+        "reference_paths",
+        "TEXT NOT NULL DEFAULT '[]'",
+    );
+    // 每图绑定（形象卡：一张图对应一份音色/人设/提示词，方案 A 默认兜底
+    // ——未绑定或字段为空回退实体级列，用户定案 2026-11-06）：三库幂等
+    // 补列，存量行回填 '[]'（= 全部跟随默认，行为与旧版一致）。
+    ensure_column(
+        conn,
+        "project_characters",
+        "image_bindings",
+        "TEXT NOT NULL DEFAULT '[]'",
+    );
+    ensure_column(
+        conn,
+        "project_locations",
+        "image_bindings",
+        "TEXT NOT NULL DEFAULT '[]'",
+    );
+    ensure_column(
+        conn,
+        "project_props",
+        "image_bindings",
+        "TEXT NOT NULL DEFAULT '[]'",
+    );
+    ensure_column(
+        conn,
+        "project_shots",
+        "status",
+        "TEXT NOT NULL DEFAULT 'none'",
+    );
+    ensure_column(conn, "project_shots", "camera", "TEXT NOT NULL DEFAULT ''");
+    ensure_column(
+        conn,
+        "project_shots",
+        "duration",
+        "TEXT NOT NULL DEFAULT ''",
+    );
+    ensure_column(
+        conn,
+        "project_assets",
+        "gen_params",
+        "TEXT NOT NULL DEFAULT ''",
+    );
+    ensure_column(
+        conn,
+        "project_assets",
+        "audio_role",
+        "TEXT NOT NULL DEFAULT ''",
+    );
+    // 工程画布：节点/分组框摆放坐标（NULL = 未摆放过，前端自动布局）。
+    ensure_column(conn, "project_scenes", "canvas_x", "REAL");
+    ensure_column(conn, "project_scenes", "canvas_y", "REAL");
+    ensure_column(conn, "project_shots", "canvas_x", "REAL");
+    ensure_column(conn, "project_shots", "canvas_y", "REAL");
+    ensure_column(conn, "project_assets", "canvas_x", "REAL");
+    ensure_column(conn, "project_assets", "canvas_y", "REAL");
+    ensure_column(conn, "project_assets", "canvas_w", "REAL");
+    ensure_column(conn, "project_episodes", "output_asset_id", "TEXT");
+    // 资料组的线身份（见 project_node_links 表注释）：同一实体可被多个
+    // 组认领，组删线/找组口按 owner 精确匹配。存量行回填空串。
+    ensure_column(
+        conn,
+        "project_node_links",
+        "owner_key",
+        "TEXT NOT NULL DEFAULT ''",
+    );
+
+    // ── 运行时迁移：只在库版本落后时执行一次（见 run_schema_migrations）──
+    if schema_version(conn) < SCHEMA_VERSION {
+        run_schema_migrations(conn)?;
+        set_schema_version(conn, SCHEMA_VERSION);
+    }
+
+    // 历史数据修复（每次启动执行，不随版本门控）：三个函数都修正数据
+    // 形态而非结构，注释中明确要求每次启动执行（曾因只挂监听路径踩坑）；
+    // 且 normalize 依赖文件可见性——资源盘在升级首启未挂载时需后续启动
+    // 补修。开销为有界全表扫描，远低于此前全量重跑 ALTER/回填。
+    prune_legacy_thumb_records(conn);
+    prune_temporary_resource_records(conn);
+    normalize_file_backed_text_records(conn);
+    // 标签孤儿清扫：链接指向已删记录、标签失去全部引用（FK 级联覆盖
+    // 常规 DELETE，迁移期 FK OFF 的搬行路径由此兜底）。
+    tags::sweep_tag_orphans(conn);
+
+    // 剪切板全文索引（存在性与漂移自愈，见函数注释）；自持幂等守卫，
+    // 不随版本门控。
+    ensure_clipboard_fts(conn);
+    // 关键列存在性补齐：版本门控迁移若被启动瞬间的锁冲突等环境原因打断，
+    // 版本号已前滚、迁移永不重试，库会带病运行（真实事故：resource_missing
+    // 缺列导致资源列表整体加载失败）。以磁盘现状为准每次启动幂等补齐。
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "resource_missing",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 图片 OCR 检索：图内文字（ocr_text）与提取状态机（ocr_state：
+    // 0 待提取/1 已处理/2 失败跳过——语义见 ocr.rs 模块注释）。
+    ensure_column(conn, "clipboard_records", "ocr_text", "TEXT DEFAULT ''");
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "ocr_state",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 重复图检测（2026-12-04）：感知哈希（phash_b64 base64 字节串）与
+    // 建哈希状态机（phash_state 0/1/2——语义见 phash.rs 模块注释）。
+    ensure_column(conn, "clipboard_records", "phash_b64", "TEXT DEFAULT ''");
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "phash_state",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 音视频转写检索（2026-12-04）：转写文本与状态机（0/1/2——语义见
+    // transcribe.rs 模块注释）。
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "transcript_text",
+        "TEXT DEFAULT ''",
+    );
+    ensure_column(
+        conn,
+        "clipboard_records",
+        "transcript_state",
+        "INTEGER NOT NULL DEFAULT 0",
+    );
+    // 纠偏 resource-file 形态 id 与 resource_path 的错位（历史版本的
+    // 同名复活/带序号落位，及曾不级联改写 id 的应用内改名/移动/分组
+    // 操作所致：id 指旧路径、文件在新位置，以 id 提取路径的操作永远
+    // 错位，且新文件落到旧路径时入库 id 撞漂移行被 INSERT OR IGNORE
+    // 静默吞掉、永不显示）。以 resource_path 为准对齐 id，随迁 API Key
+    // 标签；共用 realign_drifted_resource_id（与运行期入库撞 id 自愈
+    // 同一实现）。逐行处理：单行失败（如 Windows 大小写变体双行撞
+    // 主键）只跳过该行并告警，不阻断其余。
+    let misaligned: Vec<String> = {
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id FROM clipboard_records
+             WHERE storage_mode = 'resource'
+               AND COALESCE(resource_path, '') <> ''
+               AND id LIKE 'resource-file:%'
+               AND id <> 'resource-file:' || resource_path",
+        ) else {
+            log::error!("读取待纠偏资源记录失败");
+            return Ok(());
+        };
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0));
+        match rows {
+            Ok(rows) => rows.flatten().collect(),
+            Err(error) => {
+                log::error!("读取待纠偏资源记录失败: {error}");
+                return Ok(());
+            }
+        }
+    };
+    let mut realigned = 0usize;
+    for drifted_id in &misaligned {
+        if realign_drifted_resource_id(conn, drifted_id) {
+            realigned += 1;
+        } else {
+            log::error!("纠偏资源记录 id 失败（{drifted_id}）");
+        }
+    }
+    if realigned > 0 {
+        log::info!("已纠偏 {realigned} 条 id 与 resource_path 错位的资源记录");
+    }
+    Ok(())
+}
+
+/// 列存在性补齐（幂等，每次启动执行）：缺列才 ALTER；成功与失败都记日志，
+/// 绝不静默吞错——静默失败正是本次事故的放大器。
+pub(crate) fn ensure_column(conn: &Connection, table: &str, column: &str, definition: &str) {
+    let exists = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| row.get::<_, String>(1))
+                .map(|rows| rows.flatten().any(|name| name == column))
+        });
+    match exists {
+        Ok(true) => {}
+        Ok(false) => match conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+            [],
+        ) {
+            Ok(_) => log::info!("已补齐列 {table}.{column}"),
+            Err(error) => log::error!("补齐列 {table}.{column} 失败: {error}"),
+        },
+        Err(error) => log::error!("读取表结构 {table} 失败: {error}"),
+    }
+}
+
+/// 当前 schema 版本。新增结构迁移（增列、历史数据回填/清退）时把版本 +1
+/// 并把步骤加进 run_schema_migrations；已升级的库启动时整段跳过——此前
+/// 全部步骤每次启动幂等重跑，启动成本随迁移数量线性增长。
+pub(crate) const SCHEMA_VERSION: i32 = 4;
+
+pub(crate) fn schema_version(conn: &Connection) -> i32 {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap_or(0)
+}
+
+pub(crate) fn set_schema_version(conn: &Connection, version: i32) {
+    conn.pragma_update(None, "user_version", version).ok();
+}
+
+/// 历史结构迁移与数据回填/清退（从任意旧版本一次性升级到 SCHEMA_VERSION）。
+/// 全部步骤保持幂等：老库中段升级（如 0.2.x 直接升到当前）时按序执行
+/// 也能落到一致状态。仅由 ensure_schema 在版本落后时调用。
+pub(crate) fn run_schema_migrations(conn: &Connection) -> Result<(), Box<dyn std::error::Error>> {
+    // Migrate api_key_labels from old schema (no record_id PK) to new schema
+    {
+        let has_record_id_pk: bool = conn
+            .prepare("PRAGMA table_info(api_key_labels)")
+            .and_then(|mut stmt| {
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(1)?, row.get::<_, i64>(5)?))
+                })?;
+                let mut found = false;
+                for row in rows.flatten() {
+                    if row.0 == "record_id" && row.1 != 0 {
+                        found = true;
+                    }
+                }
+                Ok(found)
+            })
+            .unwrap_or(true);
+        if !has_record_id_pk {
+            conn.execute("DROP TABLE IF EXISTS api_key_labels", [])
+                .map_err(|e| e.to_string())?;
+            conn.execute(
+                "CREATE TABLE api_key_labels (
+                    record_id   TEXT PRIMARY KEY,
+                    key_preview TEXT NOT NULL,
+                    service     TEXT NOT NULL,
+                    api_base    TEXT DEFAULT '',
+                    note        TEXT DEFAULT '',
+                    is_expired  INTEGER DEFAULT 0,
+                    created_at  TEXT NOT NULL,
+                    updated_at  TEXT NOT NULL
+                )",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    // Runtime migrations for existing databases
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN user_api_key INTEGER DEFAULT 0",
+        [],
+    )
+    .ok();
+    // 资源缺失标志：对账/监听结算时按磁盘现状持久化（文件不在 = 1），
+    // 资源列表与卡片只读该列渲染「文件缺失」角标，查询路径零 stat。
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN resource_missing INTEGER NOT NULL DEFAULT 0",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE phrases ADD COLUMN input_type TEXT DEFAULT 'text'",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE phrases ADD COLUMN source_path TEXT DEFAULT ''",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE phrases ADD COLUMN file_size INTEGER DEFAULT 0",
+        [],
+    )
+    .ok();
+
+    // ── sort_order migration for drag reorder ─────────────────────
+    conn.execute_batch(
+        "
+        ALTER TABLE clipboard_records ADD COLUMN sort_order REAL;
+
+        CREATE INDEX IF NOT EXISTS idx_clipboard_sort_order
+            ON clipboard_records(sort_order DESC);
+        ",
+    )
+    .ok();
+
+    // Seed sort_order for existing records that still have NULL
+    let seeded: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM clipboard_records WHERE sort_order IS NOT NULL LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+
+    if !seeded {
+        conn.execute_batch(
+            "
+            UPDATE clipboard_records
+            SET sort_order = CAST(
+                (julianday(created_at) - 2440587.5) * 86400000 AS INTEGER
+            )
+            WHERE sort_order IS NULL;
+            ",
+        )
+        .ok();
+        log::info!(
+            "db: seeded sort_order for {} clipboard records",
+            conn.changes()
+        );
+    }
+
+    // ── group_name migration for manual stash entries ─────────────
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN group_name TEXT DEFAULT ''",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN attachments TEXT DEFAULT '[]'",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN storage_mode TEXT DEFAULT 'database'",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN resource_path TEXT DEFAULT ''",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN resource_note TEXT DEFAULT ''",
+        [],
+    )
+    .ok();
+    // 外部发现的资源文件（对账/监听补建）：区别于应用内保存的记录。
+    // 前端据此决定文本详情保存走记录 id 还是直接写文件路径。
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN resource_external INTEGER DEFAULT 0",
+        [],
+    )
+    .ok();
+
+    // ── last_used_at：粘贴成功时记录使用时间，供径向菜单「最近使用」聚合查询 ──
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN last_used_at TEXT DEFAULT ''",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE phrases ADD COLUMN last_used_at TEXT DEFAULT ''",
+        [],
+    )
+    .ok();
+
+    // ── use_count / touched_ms：使用次数与最近使用毫秒时间戳，供内容列表排序偏好 ──
+    // touched_ms 仅 touch 写入；「最近使用」排序键取 MAX(touched_ms, sort_order)，
+    // 未使用过的条目自然回退到复制/文件时间（新复制置顶不沉底）。
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN use_count INTEGER DEFAULT 0",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN touched_ms INTEGER DEFAULT 0",
+        [],
+    )
+    .ok();
+
+    // ── pinned：收藏标记 ──
+    // 收藏记录不受保留期清理（prune_old_records 排除），列表查询恒定浮顶
+    // （clipboard_order_clause 前置 pinned DESC）。用户主动删除仍可移除。
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+        [],
+    )
+    .ok();
+    conn.execute(
+        "ALTER TABLE phrases ADD COLUMN use_count INTEGER DEFAULT 0",
+        [],
+    )
+    .ok();
+
+    // ── created_ms 生成列：created_at 派生的毫秒时间戳 ──
+    // 清理/去重等范围查询用毫秒整数比较，替代 datetime(created_at) 这类
+    // 包列函数（索引失效）与 RFC3339 变精度字符串比较（边界误判）。生成列
+    // 保证任何现有与未来的插入路径都自动带值，不可能漏写。索引建在虚拟列
+    // 上，条目由 SQLite 存于索引内，不占用表存储。
+    conn.execute(
+        "ALTER TABLE clipboard_records ADD COLUMN created_ms INTEGER \
+         GENERATED ALWAYS AS (CAST((julianday(created_at) - 2440587.5) * 86400000 AS INTEGER)) VIRTUAL",
+        [],
+    )
+    .ok();
+    conn.execute_batch(
+        "
+        CREATE INDEX IF NOT EXISTS idx_clipboard_created_ms ON clipboard_records(created_ms);
+        CREATE INDEX IF NOT EXISTS idx_clipboard_content ON clipboard_records(content);
+        CREATE INDEX IF NOT EXISTS idx_clipboard_resource_path ON clipboard_records(resource_path);
+        ",
+    )?;
+
+    // ── last_used_ms 生成列：phrases.last_used_at 派生的毫秒时间戳 ──
+    // last_used_at 为 RFC3339 且亚秒位数可变（0/3/6/9 位），字符串比较在同秒
+    // 内会误判（'…00Z' 字典序大于 '…00.100Z'）；「全部」视图排序改走毫秒整数。
+    // 空串（从未使用）经 julianday 得 NULL，排序子句按 0 垫底。
+    conn.execute(
+        "ALTER TABLE phrases ADD COLUMN last_used_ms INTEGER \
+         GENERATED ALWAYS AS (CAST((julianday(last_used_at) - 2440587.5) * 86400000 AS INTEGER)) VIRTUAL",
+        [],
+    )
+    .ok();
+
+    // ── 内容模式迁移：资源（资源库）与普通剪贴板两种模式，分组与“临时”标记废弃 ──
+    // 旧版本以“是否有分组”推断资源，手动暂存记在 group_name（'stash'/'暂存'/'临时'）。
+    // 统一为：带真实分组名的旧记录升级为资源后清空分组；手动暂存标记全部清除，并入剪贴板列表。
+    // 前置回填：storage_mode 列经 DEFAULT/ALTER 均带 'database'，NULL 只可能来自
+    // 异常路径；先回填再等值比较，保证「storage_mode = 'resource'」与旧
+    // COALESCE 语义一致，资源等值查询命中组合索引。
+    conn.execute_batch(RESOURCE_INDEX_MIGRATION_SQL).ok();
+    conn.execute(
+        "UPDATE clipboard_records SET storage_mode = ?1
+         WHERE TRIM(COALESCE(group_name, '')) <> ''
+           AND group_name NOT IN ('stash', '暂存', '默认', '临时')
+           AND storage_mode <> ?1",
+        params![RESOURCE_STORAGE_MODE],
+    )
+    .ok();
+    conn.execute(
+        "UPDATE clipboard_records SET group_name = ''
+         WHERE storage_mode = ?1",
+        params![RESOURCE_STORAGE_MODE],
+    )
+    .ok();
+    conn.execute(
+        "UPDATE clipboard_records SET group_name = ''
+         WHERE group_name IN ('stash', '暂存', '默认', '临时')",
+        [],
+    )
+    .ok();
+    // 分组功能已删除，连同旧库中的分组表一起清理。
+    conn.execute("DROP TABLE IF EXISTS resource_groups", [])
+        .ok();
+
+    // project_node_links 的 UNIQUE 约束扩到 owner_key：旧约束
+    // (from_kind, from_id, to_segment, to_port) 不含线归属——同一实体被
+    // 多个组认领（跨节点复用）时，第二个组给同一片段口落线会被 UNIQUE
+    // 静默吞掉（INSERT OR IGNORE），表现为"新节点挂不上已连过的口"。
+    // SQLite 不能改约束，按"建新表→逐行搬→替换"重建；纯元数据小表，
+    // 行数有界。旧行 owner_key 已由 ensure_column 补列（可能在本迁移
+    // 之前执行），COALESCE 兜底更早的缺列库；旧约束保证同组合至多一行，
+    // 搬运不会撞新 UNIQUE。
+    {
+        let ddl_sql: Option<String> = conn
+            .prepare(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'project_node_links'",
+            )
+            .and_then(|mut stmt| stmt.query_row([], |row| row.get::<_, String>(0)))
+            .ok();
+        let needs_rebuild = !ddl_sql
+            .as_deref()
+            .map(|sql| {
+                let lower = sql.to_lowercase();
+                lower.contains("owner_key") && lower.contains("owner_key)")
+            })
+            .unwrap_or(false);
+        if needs_rebuild {
+            // 搬运期间临时关闭外键：历史版本（foreign_keys 默认关闭、级联
+            // 不生效的时期）删集/删片段可能遗留孤儿连线行，严格校验会让
+            // 迁移失败并阻断启动；数据保真优先，孤儿行原样保留进新表
+            // （与存储迁移 migrate_storage_data 同一策略）。事务内改 PRAGMA
+            // 无效，故放在 BEGIN 之前；COMMIT 后恢复开启。
+            conn.execute("PRAGMA foreign_keys=OFF", [])
+                .map_err(|e| e.to_string())?;
+            let rebuild = conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 CREATE TABLE project_node_links_new (
+                     id TEXT PRIMARY KEY,
+                     episode_id TEXT NOT NULL,
+                     from_kind TEXT NOT NULL,
+                     from_id TEXT NOT NULL,
+                     to_segment TEXT NOT NULL,
+                     to_port TEXT NOT NULL,
+                     created_at TEXT NOT NULL,
+                     owner_key TEXT NOT NULL DEFAULT '',
+                     UNIQUE (from_kind, from_id, to_segment, to_port, owner_key),
+                     FOREIGN KEY (episode_id) REFERENCES project_episodes(id) ON DELETE CASCADE,
+                     FOREIGN KEY (to_segment) REFERENCES project_segments(id) ON DELETE CASCADE
+                 );
+                 INSERT OR IGNORE INTO project_node_links_new
+                     (id, episode_id, from_kind, from_id, to_segment, to_port, created_at, owner_key)
+                 SELECT id, episode_id, from_kind, from_id, to_segment, to_port, created_at,
+                        COALESCE(owner_key, '')
+                 FROM project_node_links;
+                 DROP TABLE project_node_links;
+                 ALTER TABLE project_node_links_new RENAME TO project_node_links;
+                 CREATE INDEX IF NOT EXISTS idx_project_node_links_to
+                     ON project_node_links(to_segment);
+                 COMMIT;",
+            );
+            let fk_back = conn.execute("PRAGMA foreign_keys=ON", []);
+            rebuild
+                .map_err(|e| format!("重建 project_node_links（UNIQUE 含 owner_key）失败: {e}"))?;
+            fk_back.map_err(|e| format!("恢复 foreign_keys 失败: {e}"))?;
+            log::info!("已重建 project_node_links：UNIQUE 约束扩到 owner_key");
+        }
+    }
+
+    // ── v4：画布节点体系 v2——生成/加载/输出三类链路（2026-10-31） ──
+    {
+        // 1) 连线落点端口列：类型化端口语义（gen_image 的 text/image 口等）。
+        ensure_column(
+            conn,
+            "canvas_connections",
+            "to_port",
+            "TEXT NOT NULL DEFAULT ''",
+        );
+
+        // 2) 旧节点类型一次性映射：text→load_text、ref→load_image、
+        //    image→gen_image，metadata kind 随类型改写（字段结构不变）。
+        //    幂等：WHERE 限定旧类型，迁移后无旧类型行，重跑为空操作。
+        let legacy_rows: Vec<(String, String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, type, metadata FROM canvas_nodes WHERE type IN ('text','ref','image')")
+                .map_err(|e| e.to_string())?;
+            let mapped = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            mapped
+        };
+        for (id, node_type, raw) in &legacy_rows {
+            let id = id.clone();
+            let node_type = node_type.clone();
+            let raw = raw.clone();
+            let meta = crate::db::canvas::parse_node_meta_lenient(&node_type, &raw);
+            let converted = match (&node_type[..], meta) {
+                ("text", crate::db::canvas::NodeMeta::Text { content }) => (
+                    "load_text",
+                    crate::db::canvas::NodeMeta::LoadText { content },
+                ),
+                ("text", _) => (
+                    "load_text",
+                    crate::db::canvas::NodeMeta::LoadText {
+                        content: String::new(),
+                    },
+                ),
+                ("ref", _) => ("load_image", crate::db::canvas::NodeMeta::LoadImage {}),
+                (
+                    "image",
+                    crate::db::canvas::NodeMeta::Image {
+                        params,
+                        status,
+                        error,
+                        images,
+                    },
+                ) => (
+                    "gen_image",
+                    crate::db::canvas::NodeMeta::GenImage {
+                        params,
+                        status,
+                        error,
+                        images,
+                    },
+                ),
+                ("image", _) => (
+                    "gen_image",
+                    crate::db::canvas::NodeMeta::default_for("gen_image")
+                        .map_err(|e| e.to_string())?,
+                ),
+                _ => continue,
+            };
+            let serialized = serde_json::to_string(&converted.1).map_err(|e| e.to_string())?;
+            conn.execute(
+                "UPDATE canvas_nodes SET type = ?1, metadata = ?2 WHERE id = ?3",
+                rusqlite::params![converted.0, serialized, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        if !legacy_rows.is_empty() {
+            log::info!(
+                "画布旧节点已迁移：{} 行（text→load_text、ref→load_image、image→gen_image）",
+                legacy_rows.len()
+            );
+        }
+
+        // 3) 旧连线落点口回填：按两端类型推导（文本→生成落 text 口，
+        //    加载图像→图像生成落 image 口）。幂等：to_port='' 限定。
+        conn.execute(
+            "UPDATE canvas_connections SET to_port = 'text' \
+             WHERE to_port = '' \
+               AND from_node IN (SELECT id FROM canvas_nodes WHERE type = 'load_text') \
+               AND to_node IN (SELECT id FROM canvas_nodes WHERE type IN ('gen_image','gen_video','gen_audio'))",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE canvas_connections SET to_port = 'image' \
+             WHERE to_port = '' \
+               AND from_node IN (SELECT id FROM canvas_nodes WHERE type = 'load_image') \
+               AND to_node IN (SELECT id FROM canvas_nodes WHERE type IN ('gen_image'))",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
+}
+
+// ── 剪切板全文索引（FTS5 trigram）──
+// 搜索是 %kw% LIKE，无法走普通索引，历史库一大就每次输入全表扫描。
+// trigram 分词的 FTS5 外部内容索引提供真子串匹配（中文按字符三元组，
+// 天然支持子串检索），由触发器随记录增删改自动同步。索引建立失败
+// （bundled SQLite 理论上恒支持；仅防异常裁剪）时跳过，搜索回退 LIKE。
+pub(crate) fn ensure_clipboard_fts(conn: &Connection) {
+    let table_ok = conn
+        .execute_batch(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS clipboard_fts USING fts5(
+                 content,
+                 content='clipboard_records',
+                 content_rowid='rowid',
+                 tokenize='trigram'
+             );",
+        )
+        .is_ok();
+    if !table_ok {
+        log::warn!("clipboard FTS5 (trigram) unavailable; search stays on LIKE");
+        return;
+    }
+
+    // 漂移自愈：integrity-check 逐行校验外部内容索引与内容表一致（含
+    // rowid），失败（首次接入索引为空、历史 rebuild 被吞错、外部工具改库
+    // 等）即全量重建。触发器随任何写入方（含旧版本二进制）触发，常规
+    // 运行期不会漂移；每启动一次全索引校验的开销换永久一致性。
+    // 重建先于触发器创建，避免对未索引行执行 'delete' 同步。
+    // 带 rank=1 的变体才比对外部内容表（SQLite 3.43+，bundled 3.45 满足）；
+    // 不带参数的 integrity-check 只查索引内部一致性。
+    let integrity = conn.execute_batch(
+        "INSERT INTO clipboard_fts(clipboard_fts, rank) VALUES ('integrity-check', 1);",
+    );
+    if integrity.is_err() {
+        let records: i64 = conn
+            .query_row("SELECT COUNT(*) FROM clipboard_records", [], |row| {
+                row.get(0)
+            })
+            .unwrap_or(0);
+        conn.execute_batch("INSERT INTO clipboard_fts(clipboard_fts) VALUES ('rebuild');")
+            .ok();
+        log::info!("clipboard FTS integrity check failed; index rebuilt for {records} records");
+    }
+
+    conn.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS clipboard_fts_insert AFTER INSERT ON clipboard_records BEGIN
+             INSERT INTO clipboard_fts(rowid, content) VALUES (new.rowid, new.content);
+         END;
+         CREATE TRIGGER IF NOT EXISTS clipboard_fts_delete AFTER DELETE ON clipboard_records BEGIN
+             INSERT INTO clipboard_fts(clipboard_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+         END;
+         CREATE TRIGGER IF NOT EXISTS clipboard_fts_update AFTER UPDATE OF content ON clipboard_records BEGIN
+             INSERT INTO clipboard_fts(clipboard_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+             INSERT INTO clipboard_fts(rowid, content) VALUES (new.rowid, new.content);
+         END;",
+    )
+    .ok();
+}
