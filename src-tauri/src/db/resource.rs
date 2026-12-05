@@ -1,5 +1,6 @@
 // 资源库域：库同步/发现、列表、分组树与增删改移、备注与文本内容。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
+use crate::error_code::{codes, user_error, user_error_with};
 use crate::offload::blocking_io;
 use super::*;
 use rusqlite::params;
@@ -2222,7 +2223,7 @@ pub(crate) fn update_resource_group_inner<R: Runtime>(
     let old_path = resource_group_path(app, &old_name)?;
     let new_path = resource_group_path(app, &new_name)?;
     if !old_path.is_dir() {
-        return Err("资源分组不存在".to_string());
+        return Err(user_error(codes::RESOURCE_GROUP_MISSING, "资源分组不存在"));
     }
     if new_path.exists() {
         return Err("目标分组已存在".to_string());
@@ -2307,7 +2308,7 @@ pub(crate) fn delete_resource_group_inner<R: Runtime>(app: &AppHandle<R>, name: 
     let root = get_resource_library_dir(app);
     let group_path = resource_group_path(app, &name)?;
     if !group_path.is_dir() {
-        return Err("资源分组不存在".to_string());
+        return Err(user_error(codes::RESOURCE_GROUP_MISSING, "资源分组不存在"));
     }
 
     fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -2345,9 +2346,11 @@ pub(crate) fn delete_resource_group_inner<R: Runtime>(app: &AppHandle<R>, name: 
         if destination.exists() {
             // 文案前缀是前端 parseResourceSaveError 的契约（resourceSaveError.ts）：
             // 变体绕过前缀会被吞成「请重试」，重试对重名永远无效。
-            return Err(format!(
-                "已存在同名文件：{}",
-                relative_path.to_string_lossy()
+            let clashing = relative_path.to_string_lossy().to_string();
+            return Err(user_error_with(
+                codes::RESOURCE_NAME_EXISTS,
+                &clashing,
+                &format!("已存在同名文件：{}", clashing),
             ));
         }
     }
@@ -2436,10 +2439,13 @@ pub(crate) const RESOURCE_RENAME_MAX_LEN: usize = 120;
 
 /// 校验重命名输入并返回文件名主干（不含扩展名）。
 /// 扩展名始终沿用原文件：用户输入带不带原扩展名都可以，但不允许借改名更换扩展名。
-pub(crate) fn validate_resource_rename_stem(new_name: &str, old_path: &Path) -> Result<String, String> {
+pub(crate) fn validate_resource_rename_stem(
+    new_name: &str,
+    old_path: &Path,
+) -> Result<String, String> {
     let trimmed = new_name.trim();
     if trimmed.is_empty() {
-        return Err("文件名不能为空".to_string());
+        return Err(user_error(codes::RESOURCE_NAME_INVALID, "文件名不能为空"));
     }
     let trimmed_chars: Vec<char> = trimmed.chars().collect();
     let stem = match old_path.extension().and_then(OsStr::to_str) {
@@ -2463,10 +2469,13 @@ pub(crate) fn validate_resource_rename_stem(new_name: &str, old_path: &Path) -> 
     };
     let stem = stem.trim_end_matches(['.', ' ']).trim();
     if stem.is_empty() {
-        return Err("文件名不能为空".to_string());
+        return Err(user_error(codes::RESOURCE_NAME_INVALID, "文件名不能为空"));
     }
     if stem.chars().count() > RESOURCE_RENAME_MAX_LEN {
-        return Err(format!("文件名不能超过 {RESOURCE_RENAME_MAX_LEN} 字"));
+        return Err(user_error(
+            codes::RESOURCE_NAME_INVALID,
+            &format!("文件名不能超过 {RESOURCE_RENAME_MAX_LEN} 字"),
+        ));
     }
     // 字符数校验拦不住多字节字符的超限（120 个汉字 360 字节 > 255 字节），
     // 按最终文件名 {stem}.{extension} 的实际字节数兜底，给出可读错误而非 os error 36。
@@ -2476,17 +2485,29 @@ pub(crate) fn validate_resource_rename_stem(new_name: &str, old_path: &Path) -> 
         .map(|extension| extension.len() + 1)
         .unwrap_or(0);
     if stem.len() + extension_bytes > RESOURCE_FILE_NAME_MAX_BYTES {
-        return Err("文件名过长（文件系统按字节限制，请减少多字节字符）".to_string());
+        return Err(user_error(
+            codes::RESOURCE_NAME_INVALID,
+            "文件名过长（文件系统按字节限制，请减少多字节字符）",
+        ));
     }
     if stem.starts_with('.') {
-        return Err("文件名不能以点号开头".to_string());
+        return Err(user_error(
+            codes::RESOURCE_NAME_INVALID,
+            "文件名不能以点号开头",
+        ));
     }
     // 同步沿用 Windows 的非法字符约束，避免资源库目录在双平台间同步时出错。
     if stem.contains(['/', '\\', '<', '>', ':', '"', '|', '?', '*']) {
-        return Err("文件名包含非法字符".to_string());
+        return Err(user_error(
+            codes::RESOURCE_NAME_INVALID,
+            "文件名包含非法字符",
+        ));
     }
     if super::is_windows_reserved_stem(stem) {
-        return Err("该文件名是系统保留名称".to_string());
+        return Err(user_error(
+            codes::RESOURCE_NAME_INVALID,
+            "该文件名是系统保留名称",
+        ));
     }
     Ok(stem.to_string())
 }
@@ -2557,7 +2578,11 @@ pub(crate) fn rename_resource_file_inner<R: Runtime>(
         return Ok(serde_json::json!({ "id": id }));
     }
     if new_path.exists() {
-        return Err(format!("已存在同名文件：{new_file_name}"));
+        return Err(user_error_with(
+            codes::RESOURCE_NAME_EXISTS,
+            &new_file_name,
+            &format!("已存在同名文件：{new_file_name}"),
+        ));
     }
 
     std::fs::rename(&old_path, &new_path).map_err(|e| format!("重命名文件失败: {e}"))?;
@@ -2723,9 +2748,11 @@ pub(crate) fn move_resource_records_inner<R: Runtime>(
         let unchanged = old_path.parent() == Some(target_dir.as_path());
         if !unchanged && !seen_targets.insert(resource_path_key(&new_path)) {
             // 契约前缀同上：前端据此把重名识别为可行动错误而非「请重试」。
-            return Err(format!(
-                "已存在同名文件：{}",
-                file_name.to_string_lossy()
+            let clashing = file_name.to_string_lossy().to_string();
+            return Err(user_error_with(
+                codes::RESOURCE_NAME_EXISTS,
+                &clashing,
+                &format!("已存在同名文件：{}", clashing),
             ));
         }
         planned.push((
@@ -2744,12 +2771,14 @@ pub(crate) fn move_resource_records_inner<R: Runtime>(
         }
         if new_path.exists() {
             // 契约前缀同上：前端据此把重名识别为可行动错误而非「请重试」。
-            return Err(format!(
-                "已存在同名文件：{}",
-                new_path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().to_string())
-                    .unwrap_or_default()
+            let clashing = new_path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            return Err(user_error_with(
+                codes::RESOURCE_NAME_EXISTS,
+                &clashing,
+                &format!("已存在同名文件：{}", clashing),
             ));
         }
     }
@@ -3364,7 +3393,7 @@ pub(crate) fn move_resource_group_inner<R: Runtime>(
     let mut new_dir = resource_group_path(app, &new_parent)?;
     new_dir.push(&base_name);
     if !old_dir.is_dir() {
-        return Err("资源分组不存在".to_string());
+        return Err(user_error(codes::RESOURCE_GROUP_MISSING, "资源分组不存在"));
     }
     if new_dir.exists() {
         return Err("目标位置已存在同名分组".to_string());
@@ -3450,7 +3479,7 @@ pub fn open_resource_group(app: AppHandle, name: String) -> Result<(), String> {
     let name = normalize_resource_folder_path(Some(&name))?;
     let path = resource_group_path(&app, &name)?;
     if !path.is_dir() {
-        return Err("资源分组不存在".to_string());
+        return Err(user_error(codes::RESOURCE_GROUP_MISSING, "资源分组不存在"));
     }
 
     #[cfg(target_os = "windows")]

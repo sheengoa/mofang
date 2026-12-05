@@ -9,6 +9,7 @@ mod clipboard_wake;
 mod clock;
 mod db;
 mod dialog;
+mod error_code;
 mod error_report;
 #[cfg(target_os = "linux")]
 mod ipc;

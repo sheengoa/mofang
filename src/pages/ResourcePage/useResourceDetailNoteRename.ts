@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
+import { describeResourceSaveError } from "../../utils/resourceSaveError";
 import type { ClipboardRecord } from "../../types";
 
 export function useResourceDetailNoteRename({
@@ -130,7 +131,8 @@ export function useResourceDetailNoteRename({
       });
       setRenameDraft(null);
     } catch (error) {
-      setRenameError(String(error));
+      // 命名非法 / 重名经共享解析器剥码前缀（码结构见 error_code.rs）。
+      setRenameError(describeResourceSaveError(error));
     } finally {
       setRenameSaving(false);
     }

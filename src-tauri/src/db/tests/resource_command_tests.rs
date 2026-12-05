@@ -1459,9 +1459,10 @@
             "林黛玉.png".to_string(),
         )
         .unwrap_err();
-        // starts_with 锁定契约前缀：前端 parseResourceSaveError 靠
-        // 「已存在同名文件：」开头提取文件名并转可行动提示（resourceSaveError.ts）。
-        assert!(error.starts_with("已存在同名文件："));
+        // starts_with 锁定码前缀：前端 parseResourceSaveError 按
+        // [code:resource_name_exists:<file>] 提取参数并转可行动提示（resourceSaveError.ts）。
+        assert!(error.starts_with("[code:resource_name_exists:"), "实际文案: {error}");
+        assert!(error.contains("已存在同名文件："), "人类文案必须保留: {error}");
         assert!(second.is_file());
         cleanup(&root);
     }
@@ -2017,8 +2018,9 @@
             "项目资料".to_string(),
         )
         .unwrap_err();
-        // 契约前缀锁定（同 rename 处注释）：目标分组重名必须可被前端解析。
-        assert!(error.starts_with("已存在同名文件："));
+        // 码前缀锁定（同 rename 处注释）：目标分组重名必须可被前端解析。
+        assert!(error.starts_with("[code:resource_name_exists:"), "实际文案: {error}");
+        assert!(error.contains("已存在同名文件："), "人类文案必须保留: {error}");
         assert!(first.is_file());
         assert!(second.is_file());
         assert!(!root.join("项目资料/b.txt").exists());
@@ -2123,8 +2125,9 @@
             "归档".to_string(),
         )
         .unwrap_err();
-        // 契约前缀锁定（同 rename 处注释）：待移内容互相撞名也走同一前缀。
-        assert!(error.starts_with("已存在同名文件："));
+        // 码前缀锁定（同 rename 处注释）：待移内容互相撞名也走同一码。
+        assert!(error.starts_with("[code:resource_name_exists:"), "实际文案: {error}");
+        assert!(error.contains("已存在同名文件："), "人类文案必须保留: {error}");
         assert!(first.is_file());
         assert!(second.is_file());
         cleanup(&root);
@@ -2221,9 +2224,9 @@
 
     #[test]
     fn deleting_resource_group_fails_with_contract_prefix_when_root_has_same_name_file() {
-        // 删除分组会把内容移入未分组：根目录已有同名文件时必须以契约前缀
-        // 「已存在同名文件：」拒绝（前端 parseResourceSaveError 据此提取
-        // 文件名转可行动提示，resourceSaveError.ts 锁定 startsWith），
+        // 删除分组会把内容移入未分组：根目录已有同名文件时必须以码前缀
+        // [code:resource_name_exists:clash.txt] 拒绝（前端 parseResourceSaveError
+        // 按码提取参数转可行动提示，error_code.rs 与 resourceSaveError.ts 对拍），
         // 分组内容保持原位。
         let (app, root) = test_app();
         let group_path = root.join("References");
@@ -2235,8 +2238,9 @@
 
         let error = delete_resource_group_inner(app.handle(), "References".to_string())
             .expect_err("根目录同名文件应使分组删除失败");
-        assert!(error.starts_with("已存在同名文件："), "实际文案: {error}");
-        assert_eq!(error.trim_start_matches("已存在同名文件："), "clash.txt");
+        assert!(error.starts_with("[code:resource_name_exists:clash.txt] "), "实际文案: {error}");
+        // 结构化参数与人类文案一致（前端按码切参数，不再拆文案）。
+        assert!(error.ends_with("已存在同名文件：clash.txt"));
         assert!(in_group.is_file());
         assert_eq!(std::fs::read_to_string(&at_root).unwrap(), "root");
         assert!(root.join("References").is_dir());

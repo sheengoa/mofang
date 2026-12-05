@@ -8,6 +8,7 @@ import { useCallback, useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import type { ClipboardRecord, ResourceFolder } from "../../types";
+import { describeResourceSaveError } from "../../utils/resourceSaveError";
 import type { RecordView } from "../../domain/recordView";
 import { useRecordLocale } from "../../hooks/useRecordLocale";
 import ResourceMoveDialog from "./ResourceMoveDialog";
@@ -121,7 +122,8 @@ export function useResourceMove({
       cancelResourceSelection();
     } catch (error) {
       console.error("Failed to move resource records:", error);
-      setMoveError(String(error));
+      // 重名 / 分组失效是可行动错误：经共享解析器剥掉码前缀再展示。
+      setMoveError(describeResourceSaveError(error));
     } finally {
       setMovingResource(false);
     }

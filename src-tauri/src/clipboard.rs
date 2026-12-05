@@ -1,3 +1,5 @@
+use crate::clock::{now_ms, now_rfc3339};
+use crate::error_code::{codes, user_error, user_error_with};
 use crate::offload::blocking_io;
 use base64::Engine;
 use rusqlite::OptionalExtension;
@@ -7,7 +9,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use crate::clock::{now_ms, now_rfc3339};
 
 fn is_url(text: &str) -> bool {
     let lower = text.trim().to_lowercase();
@@ -397,7 +398,10 @@ fn write_resource_record<R: Runtime>(
             std::fs::create_dir_all(&resource_dir)
                 .map_err(|e| format!("创建资源库目录失败: {e}"))?;
         } else {
-            return Err("资源分组不存在".to_string());
+            return Err(crate::error_code::user_error(
+                crate::error_code::codes::RESOURCE_GROUP_MISSING,
+                "资源分组不存在",
+            ));
         }
     }
     let transaction_id = uuid::Uuid::new_v4().to_string();
@@ -538,7 +542,11 @@ fn write_resource_record<R: Runtime>(
                     let overwrites_old = !allow_overwrite_path.is_empty()
                         && resource_paths_equivalent(&custom_path, allow_overwrite_path);
                     if custom_path.exists() && !overwrites_old {
-                        return Err(format!("已存在同名文件：{new_file_name}"));
+                        return Err(crate::error_code::user_error_with(
+                            crate::error_code::codes::RESOURCE_NAME_EXISTS,
+                            &new_file_name,
+                            &format!("已存在同名文件：{new_file_name}"),
+                        ));
                     }
                     // 覆盖豁免：旧文件先整体挪到隐藏临时名（原子、不销毁）
                     // ——新文件改名失败时原路还原。此前 remove_file + rename

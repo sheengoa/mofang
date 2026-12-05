@@ -475,23 +475,43 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 曾把它吞成「保存失败，请重试」，用户重试永远失败。可行动错误（重名/
     // 分组失效/命名非法）必须经共享解析器转译后提示；错误文案的结构知识
     // 只允许存在于 utils/resourceSaveError.ts，防止各界面复制粘贴 startsWith。
+    // 2026-12-05 起后端加稳定码前缀（src-tauri/src/error_code.rs），解析器
+    // 按码分发、旧子串匹配降级为兼容回退——码名与线格式双端对拍。
     const parser = readSource("utils/resourceSaveError.ts");
     expect(
       parser.includes("已存在同名文件") && parser.includes("资源分组不存在"),
       "保存错误解析器必须维护后端错误文案契约（与 src-tauri 测试锁定文案一致）",
     ).toBe(true);
+    expect(
+      parser.includes("[code:") &&
+        parser.includes("resource_name_exists") &&
+        parser.includes("resource_group_missing") &&
+        parser.includes("resource_name_invalid") &&
+        parser.includes("describeResourceSaveError"),
+      "解析器必须支持错误码前缀（与 error_code.rs 的码表对拍）并暴露展示去码入口",
+    ).toBe(true);
     const offenders = allSources
       .filter((file) => !toPosix(file).endsWith("/utils/resourceSaveError.ts"))
-      .filter((file) => /已存在同名文件|资源分组不存在/.test(sourceOf(file)));
+      .filter((file) => /已存在同名文件|资源分组不存在|\[code:/.test(sourceOf(file)));
     expect(
       offenders.map(toPosix),
-      "保存错误文案匹配只允许出现在 utils/resourceSaveError.ts，界面一律 import parseResourceSaveError",
+      "保存错误文案/码匹配只允许出现在 utils/resourceSaveError.ts，界面一律 import parseResourceSaveError 或 describeResourceSaveError",
     ).toEqual([]);
     const createDialog = readSource("components/ClipboardCreateDialog/index.tsx");
     expect(
       createDialog.includes("parseResourceSaveError"),
       "新建窗口保存失败必须经共享解析器区分可行动错误，禁止一律回退泛化「请重试」",
     ).toBe(true);
+    // 原样展示后端错误的界面必须走去码入口，码前缀不得直接见用户。
+    for (const surface of [
+      "pages/ResourcePage/useResourceMove.tsx",
+      "pages/ResourcePage/useResourceDetailNoteRename.ts",
+    ]) {
+      expect(
+        readSource(surface).includes("describeResourceSaveError"),
+        `${surface} 展示保存类错误必须经 describeResourceSaveError 剥码前缀`,
+      ).toBe(true);
+    }
   });
 
   it("规则 21：列表滚动停留位置必须抗后台整窗替换（滚动锚点）", () => {

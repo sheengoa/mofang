@@ -1,3 +1,4 @@
+use crate::error_code::{codes, user_error};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "linux")]
@@ -12,6 +13,7 @@ use std::sync::{
 };
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
+
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 #[cfg(target_os = "linux")]
@@ -176,7 +178,7 @@ fn resource_group_drag_paths(app: &AppHandle, folder: &str) -> Result<Vec<PathBu
         directory.push(segment);
     }
     if !directory.is_dir() {
-        return Err("资源分组不存在".to_string());
+        return Err(user_error(codes::RESOURCE_GROUP_MISSING, "资源分组不存在"));
     }
 
     let paths = collect_group_files(&directory);
