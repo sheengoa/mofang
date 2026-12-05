@@ -12,6 +12,7 @@ import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import { arrayMove } from "@dnd-kit/sortable";
 import { useTranslation } from "react-i18next";
 import type { ResourceFolder } from "../../types";
+import { describeResourceSaveError } from "../../utils/resourceSaveError";
 import {
   buildResourceFolderParentMap,
   collectResourceFolderParentPaths,
@@ -153,7 +154,8 @@ export function useResourceGroupAdmin({
       await loadRecords(false, "resources", nextGroup);
     } catch (error) {
       console.error("Failed to move resource group:", error);
-      setMovingGroupError(String(error));
+      // 分组失效是码化错误（error_code.rs）：经共享解析器剥码前缀再展示。
+      setMovingGroupError(describeResourceSaveError(error));
     } finally {
       setMovingGroup(false);
     }
@@ -192,7 +194,7 @@ export function useResourceGroupAdmin({
       setResourceGroupDialog(null);
     } catch (error) {
       console.error("Failed to save resource group:", error);
-      setResourceGroupsError(String(error));
+      setResourceGroupsError(describeResourceSaveError(error));
     } finally {
       setResourceGroupSaving(false);
     }
@@ -210,7 +212,7 @@ export function useResourceGroupAdmin({
       await invoke("open_resource_group", { name });
     } catch (error) {
       console.error("Failed to open resource group:", error);
-      setResourceGroupsError(String(error));
+      setResourceGroupsError(describeResourceSaveError(error));
     }
   }, [setResourceGroupsError]);
 
@@ -267,7 +269,7 @@ export function useResourceGroupAdmin({
           setResourceGroupManageOpen(false);
         } catch (error) {
           console.error("Failed to delete resource group:", error);
-          setResourceGroupsError(String(error));
+          setResourceGroupsError(describeResourceSaveError(error));
         }
       },
     });

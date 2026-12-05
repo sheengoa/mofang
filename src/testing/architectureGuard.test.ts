@@ -503,9 +503,12 @@ describe("架构守卫：领域规则必须全局共享", () => {
       "新建窗口保存失败必须经共享解析器区分可行动错误，禁止一律回退泛化「请重试」",
     ).toBe(true);
     // 原样展示后端错误的界面必须走去码入口，码前缀不得直接见用户。
+    // 清单 = 发码命令（error_code.rs）的全部用户可见展示面：发新码接到
+    // 新界面时同步补这里。
     for (const surface of [
       "pages/ResourcePage/useResourceMove.tsx",
       "pages/ResourcePage/useResourceDetailNoteRename.ts",
+      "pages/ResourcePage/useResourceGroupAdmin.ts",
     ]) {
       expect(
         readSource(surface).includes("describeResourceSaveError"),

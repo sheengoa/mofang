@@ -70,6 +70,12 @@ describe("describeResourceSaveError", () => {
     expect(describeResourceSaveError("[code:resource_name_invalid] 文件名包含非法字符")).toBe("文件名包含非法字符");
   });
 
+  it("未知码剥离前缀后返回（新码先落地、界面后跟进时不透出码）", () => {
+    expect(describeResourceSaveError("[code:future_code] 某个新错误")).toBe("某个新错误");
+    // 非码文本原样（无前缀可剥）。
+    expect(describeResourceSaveError("目标分组已存在")).toBe("目标分组已存在");
+  });
+
   it("非结构化错误原样返回（Error / 数字 / 纯文本）", () => {
     expect(describeResourceSaveError("资源文件写入失败: disk full")).toBe("资源文件写入失败: disk full");
     expect(describeResourceSaveError(new Error("network down"))).toBe("network down");

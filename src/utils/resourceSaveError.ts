@@ -84,7 +84,11 @@ export function parseResourceSaveError(error: unknown): ResourceSaveError | null
 export function describeResourceSaveError(error: unknown): string {
   const raw = messageOf(error);
   const parsed = parseResourceSaveError(error);
-  if (!parsed) return raw;
+  if (!parsed) {
+    // 未知码（解析器尚未认识的新码）：至少把码前缀剥掉，不透给用户。
+    const stripped = raw.replace(/^[code:[a-z0-9_]+(?::[^]]*)?] /, "");
+    return stripped === raw ? raw : stripped;
+  }
   if (parsed.kind === "nameExists") return `${NAME_EXISTS_PREFIX}${parsed.fileName}`;
   if (parsed.kind === "groupMissing") return GROUP_MISSING_MESSAGE;
   return parsed.message;
