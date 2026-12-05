@@ -86,7 +86,8 @@ export function ResourceFileImage({
     getResourceFileThumbnail(path, 256)
       .then((base64) => {
         if (cancelled) return;
-        const dataUrl = `data:image/png;base64,${base64}`;
+        // 缩略图命令自 2026-12-05 恒回 JPEG（透明合成白底），载荷比 PNG 小 3~16 倍。
+        const dataUrl = `data:image/jpeg;base64,${base64}`;
         rememberFileThumb(cacheKey, dataUrl);
         setSrc(dataUrl);
       })

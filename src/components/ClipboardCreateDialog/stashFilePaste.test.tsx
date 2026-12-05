@@ -174,7 +174,8 @@ describe("StashEditor 粘贴文件", () => {
     expect(marker.dataset.pending).toBeUndefined();
     const images = onChange.mock.calls.at(-1)?.[1] as Array<{ sourcePath: string; dataUrl: string }>;
     expect(images[0].sourcePath).toBe("C:/tmp/相册.png");
-    expect(images[0].dataUrl).toBe("data:image/png;base64,thumbnail-base64");
+    // 资源缩略图命令恒回 JPEG（2026-12-05 传输编码，透明合成白底）。
+    expect(images[0].dataUrl).toBe("data:image/jpeg;base64,thumbnail-base64");
   });
 
   it("文件条目但路径读不到：退化插文本", async () => {

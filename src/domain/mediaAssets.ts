@@ -65,14 +65,14 @@ async function runThumbnailLimited<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-/** 图片记录/图像文件短语的缩略图（base64 PNG）。 */
+/** 图片记录/图像文件短语的缩略图（base64 JPEG；透明合成白底，2026-12-05 起传输编码统一）。 */
 export function getImageThumbnail(path: string, maxSize: number): Promise<string> {
   return runThumbnailLimited(() =>
     invoke<string>("get_image_thumbnail", { path, maxSize }),
   );
 }
 
-/** 资源库文件（含视频抽帧前的位图）缩略图（base64 PNG）。 */
+/** 资源库文件（含视频抽帧前的位图）缩略图（base64 JPEG；透明合成白底）。 */
 export function getResourceFileThumbnail(path: string, maxSize: number): Promise<string> {
   return runThumbnailLimited(() =>
     invoke<string>("get_resource_file_thumbnail", { path, maxSize }),

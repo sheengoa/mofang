@@ -53,7 +53,8 @@ export function MediaRefCapsule({
     setImageUrl("");
     getResourceFileThumbnail(path, CAPSULE_THUMBNAIL_SIZE)
       .then((base64) => {
-        if (!cancelled && base64) setImageUrl(`data:image/png;base64,${base64}`);
+        // 缩略图命令恒回 JPEG（2026-12-05 传输编码，透明合成白底）。
+  if (!cancelled && base64) setImageUrl(`data:image/jpeg;base64,${base64}`);
       })
       .catch(() => {});
     return () => {

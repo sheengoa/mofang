@@ -1087,7 +1087,8 @@ const StashEditor = forwardRef<StashEditorHandle, Props>(function StashEditor({
     const ok = await ingestImageFiles(paths.length, async () => (
       Promise.all(paths.map(async (path) => {
         const base64 = await getResourceFileThumbnail(path, 512);
-        return `data:image/png;base64,${base64}`;
+        // 缩略图命令恒回 JPEG（2026-12-05 传输编码，透明合成白底）。
+        return `data:image/jpeg;base64,${base64}`;
       }))
     ), paths, savedRange);
     if (!ok) onImageError();

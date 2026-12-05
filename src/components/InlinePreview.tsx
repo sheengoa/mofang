@@ -192,7 +192,8 @@ function CardSingleImageThumb({
     getResourceFileThumbnail(path, 256)
       .then((base64) => {
         if (cancelled) return;
-        if (base64) setThumb(`data:image/png;base64,${base64}`);
+        // 缩略图命令恒回 JPEG（2026-12-05 传输编码，透明合成白底）。
+  if (base64) setThumb(`data:image/jpeg;base64,${base64}`);
         else setFailed(true);
       })
       .catch(() => {

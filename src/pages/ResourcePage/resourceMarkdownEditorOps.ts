@@ -110,7 +110,8 @@ export function hydrateEditorCapsuleThumbnails(el: HTMLElement): void {
     if (kind === "image" || (kind === "file" && fileMediaKindFromPath(path) === "image")) {
       getResourceFileThumbnail(path, CAPSULE_THUMBNAIL_SIZE)
         .then((base64) => {
-          if (base64) appendThumbImg(thumb, `data:image/png;base64,${base64}`);
+          // 缩略图命令恒回 JPEG（2026-12-05 传输编码，透明合成白底）。
+  if (base64) appendThumbImg(thumb, `data:image/jpeg;base64,${base64}`);
         })
         .catch(() => {})
         .finally(() => {

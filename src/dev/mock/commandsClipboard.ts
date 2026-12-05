@@ -455,8 +455,9 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
       // 浏览器 mock 的真预览：mock 库根即 vite 静态目录（mock/db.ts 的
       // libraryRoot），图片缩略图命令直接取原文件字节转 base64，列表与
       // 选择浮层的图片行因此有真画面可看（此前恒回空串 → 空 data URL
-      // 永远裂图）。调用方按 image/png 包 data URL，故仅对 png 静态资产
-      // 生效；非 http 路径或取不到回空串，走「无预览」占位回退，与后端
+      // 永远裂图）。调用方自 2026-12-05 按 image/jpeg 包 data URL（真实
+      // 后端恒回 JPEG）；mock 原样回静态字节，MIME 不符由浏览器按内容
+      // 嗅探兜住。非 http 路径或取不到回空串，走「无预览」占位回退，与后端
       // 解不动格式的语义一致。视频封面帧不在此列：load_resource_video_
       // poster 会被包成 image/jpeg，字节错配必裂图，现场抽帧已可用。
       // 粘贴提示路径（mock-assets/<粘贴文件名>）不指向真实文件：404 兜

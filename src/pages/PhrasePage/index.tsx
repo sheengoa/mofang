@@ -381,7 +381,8 @@ export default function PhrasePage() {
     if (isImageFilePath(file.path)) {
       // 刚挑选、尚未保存的文件不在任何记录里，同样走缩略图命令。
       void getResourceFileThumbnail(file.path, 256)
-        .then((base64) => setPhraseFilePreviewSrc(`data:image/png;base64,${base64}`))
+        // 缩略图命令恒回 JPEG（2026-12-05 传输编码，透明合成白底）。
+        .then((base64) => setPhraseFilePreviewSrc(`data:image/jpeg;base64,${base64}`))
         .catch(() => setPhraseFilePreviewSrc(null));
     } else {
       setPhraseFilePreviewSrc(null);
