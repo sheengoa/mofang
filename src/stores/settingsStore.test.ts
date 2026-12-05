@@ -277,6 +277,7 @@ const baseChannel = {
   baseUrl: "https://relay.example.com",
   apiKeyPreview: "sk-…",
   apiKeySet: true,
+  apiKeyLocked: false,
   model: "gpt-image-2",
   textModel: "gpt-4o",
   price: 0.07,

@@ -345,14 +345,27 @@ function ChannelRow({
             <div className="canvas-field full">
               <span className="canvas-field-label">
                 {t("settings.canvas.fieldApiKey")}
-                <em> · {channel.apiKeySet ? t("settings.canvas.apiKeyKeep") : t("settings.canvas.apiKeyMissing")}</em>
+                <em>
+                  {" · "}
+                  {channel.apiKeyLocked
+                    ? t("settings.canvas.apiKeyLocked")
+                    : channel.apiKeySet
+                      ? t("settings.canvas.apiKeyKeep")
+                      : t("settings.canvas.apiKeyMissing")}
+                </em>
               </span>
               <div className="canvas-key-wrap">
                 <input
                   className="settings-input canvas-mono"
                   type={showKey ? "text" : "password"}
                   value={apiKey}
-                  placeholder={channel.apiKeySet ? channel.apiKeyPreview : ""}
+                  placeholder={
+                    channel.apiKeyLocked
+                      ? t("settings.canvas.apiKeyLockedPlaceholder")
+                      : channel.apiKeySet
+                        ? channel.apiKeyPreview
+                        : ""
+                  }
                   onChange={(e) => setApiKey(e.target.value)}
                   onBlur={() => void submit()}
                   spellCheck={false}
@@ -362,6 +375,9 @@ function ChannelRow({
                   {showKey ? Icons.eyeOff : Icons.eye}
                 </button>
               </div>
+              {channel.apiKeyLocked && (
+                <div className="canvas-key-locked">{t("settings.canvas.apiKeyLockedNote")}</div>
+              )}
             </div>
             <div className="canvas-field">
               <span className="canvas-field-label">

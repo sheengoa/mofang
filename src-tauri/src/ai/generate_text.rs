@@ -69,22 +69,39 @@ fn ordered_text_channel_targets(
     let now_ms = crate::clock::now_ms();
     let global_text_model = read_setting(conn, "ai_text_model");
     let mut targets = Vec::new();
-    for (id, name, protocol, base_url, api_key, text_model, cooldown_until_ms, status, proxy) in &rows {
+    // Key 解不开的渠道（库是从别的电脑 / 系统账户迁来的）剔出调度，理由
+    // 与图像调度相同（scheduling::ordered_channel_targets）；点名 / 手动
+    // 策略恰好选中这类渠道时，报「重新输入」而不是含糊的「当前不可用」。
+    let mut locked_ids: Vec<String> = Vec::new();
+    for (id, name, protocol, base_url, api_key, text_model, cooldown_until_ms, status, proxy) in
+        &rows
+    {
         if status == "auto_disabled" || *cooldown_until_ms > now_ms {
             continue;
         }
         let Some(model) = text_model_for_channel(text_model, &global_text_model) else {
             continue;
         };
+        let api_key = match crate::secret::open(api_key) {
+            Ok(key) => key,
+            Err(reason) => {
+                log::warn!("[ai] 渠道 {name} 的 Key 解不开，已剔出文本调度：{reason}");
+                locked_ids.push(id.clone());
+                continue;
+            }
+        };
         targets.push(TextChannelTarget {
             id: id.clone(),
             name: name.clone(),
             protocol: protocol.clone(),
             base_url: base_url.clone(),
-            api_key: api_key.clone(),
+            api_key,
             model,
             proxy: proxy.clone(),
         });
+    }
+    if targets.is_empty() && !locked_ids.is_empty() {
+        return Err(format!("启用渠道的{}", crate::secret::LOCKED_HINT));
     }
     if targets.is_empty() {
         return Err("没有可用的文本渠道：请到 设置 → 画布 为渠道填写文本模型（或设置全局默认文本模型）".to_string());
@@ -94,15 +111,29 @@ fn ordered_text_channel_targets(
         // 照常生效——停用/冷却/无文本模型仍会被剔除并在命令层给出提示）。
         let picked: Vec<TextChannelTarget> = targets.into_iter().filter(|t| t.id == cid).collect();
         if picked.is_empty() {
+            if locked_ids.iter().any(|locked| locked == cid) {
+                return Err(format!("所选渠道的{}", crate::secret::LOCKED_HINT));
+            }
             return Err("所选渠道当前不可用（已停用、限流冷却中或未配置文本模型）".to_string());
         }
         return Ok(picked);
     }
     if sched.strategy == "manual" {
-        let picked: Vec<TextChannelTarget> =
-            targets.into_iter().filter(|t| t.id == sched.manual_channel_id).collect();
+        let picked: Vec<TextChannelTarget> = targets
+            .into_iter()
+            .filter(|t| t.id == sched.manual_channel_id)
+            .collect();
         if picked.is_empty() {
-            return Err("手动指定的渠道当前不可用（不存在、已停用或冷却中）：请到 设置 → 画布 检查或恢复".to_string());
+            if locked_ids
+                .iter()
+                .any(|locked| locked == &sched.manual_channel_id)
+            {
+                return Err(format!("手动指定渠道的{}", crate::secret::LOCKED_HINT));
+            }
+            return Err(
+                "手动指定的渠道当前不可用（不存在、已停用或冷却中）：请到 设置 → 画布 检查或恢复"
+                    .to_string(),
+            );
         }
         return Ok(picked);
     }
@@ -353,6 +384,61 @@ mod tests {
         // 点名不存在的渠道：可执行报错
         let err = ordered_text_channel_targets(&conn, &sched_manual, Some("ghost")).unwrap_err();
         assert!(err.contains("所选渠道"), "{err}");
+    }
+
+    /// 文本调度同口径：Key 解不开的渠道（库是从别的电脑 / 系统账户迁来的）
+    /// 被剔除；点名 / 手动策略恰好选中它、或只剩这类渠道时报「重新输入」，
+    /// 不是含糊的「当前不可用」。
+    #[test]
+    fn text_channel_targets_skip_locked_keys() {
+        use crate::db::AI_CHANNEL_SCHEMA_SQL;
+        use crate::secret::LOCKED_HINT;
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+        let seed = |id: &str, key: &str| {
+            conn.execute(
+                "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, model, text_model, enabled, status, cooldown_until_ms, sort_order, created_at, updated_at) \
+                 VALUES (?1, ?1, 'openai', 'https://x.example', ?2, '', 'gpt-4o', 1, 'normal', 0, 0, '', '')",
+                rusqlite::params![id, key],
+            )
+            .unwrap();
+        };
+        let sched = |strategy: &str, manual: &str| Scheduling {
+            strategy: strategy.to_string(),
+            price_weight: 40,
+            failover: false,
+            auto_disable_auth: true,
+            cooldown_ms: 300_000,
+            manual_channel_id: manual.to_string(),
+            concurrency: 4,
+        };
+        seed("fine", "sk-plain");
+        seed("moved", "sealed:v1:quantum:AAAA");
+
+        let targets = ordered_text_channel_targets(&conn, &sched("balance", ""), None).unwrap();
+        assert_eq!(
+            targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["fine"]
+        );
+        assert_eq!(
+            targets[0].api_key, "sk-plain",
+            "解得开的 Key 以明文进入请求"
+        );
+        let err =
+            ordered_text_channel_targets(&conn, &sched("balance", ""), Some("moved")).unwrap_err();
+        assert!(err.contains(LOCKED_HINT), "点名解不开的渠道：{err}");
+        let err = ordered_text_channel_targets(&conn, &sched("manual", "moved"), None).unwrap_err();
+        assert!(err.contains(LOCKED_HINT), "手动策略钉在解不开的渠道：{err}");
+
+        conn.execute("DELETE FROM ai_channels WHERE id = 'fine'", [])
+            .unwrap();
+        let err = ordered_text_channel_targets(&conn, &sched("balance", ""), None).unwrap_err();
+        assert!(err.contains(LOCKED_HINT), "只剩解不开的渠道：{err}");
+        assert!(!err.contains("文本模型"), "{err}");
     }
 
     #[test]

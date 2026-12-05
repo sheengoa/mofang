@@ -53,6 +53,9 @@ export interface AiChannel {
   /** Key 掩码（后端只回掩码不回明文），前端编辑留空表示不修改。 */
   apiKeyPreview: string;
   apiKeySet: boolean;
+  /** 有 Key 但本机解不开（库是从别的电脑 / 系统账户迁来的）：后端不回
+   *  掩码，渠道被剔出调度，需重新输入（2026-12-05 Key 封存）。 */
+  apiKeyLocked: boolean;
   model: string;
   /** 文本模型（2026-12-04 文本 AI）：与生图 model 并列，文本链路解析
    *  链 = 渠道 textModel → 全局 aiTextModel，互不干扰。 */

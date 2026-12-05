@@ -1315,6 +1315,9 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
     // 渠道 text_model → 全局 ai_text_model（文本调度独立于图像模型）。
     ensure_column(conn, "ai_channels", "text_model", "TEXT DEFAULT ''");
     migrate_legacy_ai_channels(conn);
+    // 存量明文 Key 补封（2026-12-05）：每次启动执行、不随版本门控——旧库
+    // 升级、旧备份导入、存储迁移都可能带来明文行。
+    seal_plaintext_api_keys(conn);
 
     // 一致性工作流扩展列：新库随建表语句带全列，这里只为旧库幂等补齐
     // （ensure_column 存在即跳过）。与「关键列存在性补齐」同模式——

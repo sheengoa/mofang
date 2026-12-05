@@ -23,6 +23,7 @@ mod radial_drag;
 mod radial_window;
 mod resource_watch;
 mod scheduler;
+mod secret;
 mod shortcut;
 mod transcribe;
 mod tray;
@@ -293,6 +294,14 @@ pub fn run() {
             // 粘贴环境诊断）崩溃都能留下本地记录（error_report.rs）。
             error_report::install_panic_hook(app.handle());
 
+            // 机密封存先于一切数据库访问就位：init_db 的启动迁移会把存量
+            // 明文 API Key 补封（db::seal_plaintext_api_keys），密钥材料必须
+            // 已在内存里。失败不阻断启动（见 secret::init）。
+            if let Ok(data_dir) = app.path().app_data_dir() {
+                secret::init(&data_dir);
+            } else {
+                log::error!("[secret] 应用数据目录解析失败，API Key 将无法封存");
+            }
             db::init_db(app.handle())?;
             db::migrate_trash_out_of_library(app.handle());
             db::sanitize_file_record_contents(app.handle());

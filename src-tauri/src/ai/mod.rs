@@ -206,6 +206,7 @@ struct UpstreamInput {
 
 struct AiChannelRow {
     id: String,
+    name: String,
     protocol: String,
     base_url: String,
     api_key: String,
@@ -215,25 +216,32 @@ struct AiChannelRow {
     proxy: String,
 }
 
+/// 单条渠道读取（测速 / 拉模型清单用）。列里的 Key 是封存值，在这里
+/// 解封成明文供发请求；解不开直接报「重新输入」——不带着密文去撞 401。
 fn load_channel(conn: &rusqlite::Connection, channel_id: &str) -> Result<AiChannelRow, String> {
-    conn.query_row(
-        "SELECT id, protocol, base_url, api_key, model, enabled, status, proxy \
+    let mut channel = conn
+        .query_row(
+            "SELECT id, name, protocol, base_url, api_key, model, enabled, status, proxy \
          FROM ai_channels WHERE id = ?1",
-        params![channel_id],
-        |row| {
-            Ok(AiChannelRow {
-                id: row.get(0)?,
-                protocol: row.get(1)?,
-                base_url: row.get(2)?,
-                api_key: row.get(3)?,
-                model: row.get(4)?,
-                enabled: row.get::<_, i64>(5)? != 0,
-                status: row.get(6)?,
-                proxy: row.get(7)?,
-            })
-        },
-    )
-    .map_err(|_| format!("渠道不存在：{channel_id}"))
+            params![channel_id],
+            |row| {
+                Ok(AiChannelRow {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    protocol: row.get(2)?,
+                    base_url: row.get(3)?,
+                    api_key: row.get(4)?,
+                    model: row.get(5)?,
+                    enabled: row.get::<_, i64>(6)? != 0,
+                    status: row.get(7)?,
+                    proxy: row.get(8)?,
+                })
+            },
+        )
+        .map_err(|_| format!("渠道不存在：{channel_id}"))?;
+    channel.api_key = crate::secret::open(&channel.api_key)
+        .map_err(|_| format!("渠道「{}」的{}", channel.name, crate::secret::LOCKED_HINT))?;
+    Ok(channel)
 }
 
 /// 测速/生成共用的渠道模型解析：渠道配置的模型优先，空则回落全局默认。
@@ -790,6 +798,83 @@ mod tests {
         .unwrap();
         let err = scheduling::ordered_channel_targets(&conn, &sched).unwrap_err();
         assert!(err.contains("1 条限流冷却中") && err.contains("1 条已自动停用"), "{err}");
+    }
+
+    /// Key 解不开的渠道（库是从别的电脑 / 系统账户迁来的）必须被剔出调度，
+    /// 且不改写渠道状态（解不开是本机密钥材料的问题，不是渠道故障——
+    /// 带着密文去请求会被 401 误判成「鉴权失败」自动停用）；手动策略钉在
+    /// 它上面、或只剩这类渠道时，报「重新输入」而不是「添加或启用渠道」。
+    /// 测速 / 拉模型清单走 load_channel，同样直接报。
+    #[test]
+    fn locked_channel_keys_are_skipped_and_reported() {
+        use crate::db::AI_CHANNEL_SCHEMA_SQL;
+        use crate::secret::LOCKED_HINT;
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+        let seed = |id: &str, key: &str| {
+            conn.execute(
+                "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, model, enabled, status, cooldown_until_ms, sort_order, created_at, updated_at) \
+                 VALUES (?1, ?1, 'openai', 'https://x.example', ?2, 'm', 1, 'normal', 0, 0, '', '')",
+                rusqlite::params![id, key],
+            )
+            .unwrap();
+        };
+        let sched = |strategy: &str, manual: &str| scheduling::Scheduling {
+            strategy: strategy.to_string(),
+            price_weight: 40,
+            failover: false,
+            auto_disable_auth: true,
+            cooldown_ms: 300_000,
+            manual_channel_id: manual.to_string(),
+            concurrency: 4,
+        };
+        seed("fine", "sk-plain");
+        seed("moved", "sealed:v1:quantum:AAAA");
+
+        let targets = scheduling::ordered_channel_targets(&conn, &sched("balance", "")).unwrap();
+        assert_eq!(
+            targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["fine"]
+        );
+        assert_eq!(
+            targets[0].api_key, "sk-plain",
+            "解得开的 Key 以明文进入请求"
+        );
+        let status: String = conn
+            .query_row(
+                "SELECT status FROM ai_channels WHERE id = 'moved'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "normal", "剔出调度不得改写渠道状态");
+        let err =
+            scheduling::ordered_channel_targets(&conn, &sched("manual", "moved")).unwrap_err();
+        assert!(err.contains(LOCKED_HINT), "手动策略钉在解不开的渠道：{err}");
+
+        // 测速 / 拉模型清单读单条渠道：解不开直接报，不带着密文去请求。
+        // （AiChannelRow 刻意不派生 Debug：明文 Key 不该有被 {:?} 打进日志的路径。）
+        let load_err = |id: &str| match load_channel(&conn, id) {
+            Err(error) => error,
+            Ok(_) => panic!("渠道 {id} 应读取失败"),
+        };
+        let err = load_err("moved");
+        assert!(
+            err.contains("moved") && err.contains(LOCKED_HINT),
+            "单条读取应点名渠道并说明原因：{err}"
+        );
+        assert_eq!(load_channel(&conn, "fine").unwrap().api_key, "sk-plain");
+        assert!(load_err("nope").contains("渠道不存在"));
+
+        conn.execute("DELETE FROM ai_channels WHERE id = 'fine'", [])
+            .unwrap();
+        let err = scheduling::ordered_channel_targets(&conn, &sched("balance", "")).unwrap_err();
+        assert!(err.contains(LOCKED_HINT), "只剩解不开的渠道：{err}");
+        assert!(!err.contains("添加或启用"), "{err}");
     }
 
     #[test]

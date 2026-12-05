@@ -307,6 +307,7 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
         baseUrl: String(args.baseUrl ?? ""),
         apiKeyPreview: String(args.apiKey ?? "").slice(0, 8) + "..." + String(args.apiKey ?? "").slice(-4),
         apiKeySet: String(args.apiKey ?? "").trim() !== "",
+        apiKeyLocked: false,
         model: String(args.model ?? ""),
         textModel: String(args.textModel ?? ""),
         price: (args.price ?? null) as number | null,
@@ -333,9 +334,15 @@ export function handleCanvasAiCommands(cmd: string, args: Record<string, unknown
       row.baseUrl = String(args.baseUrl ?? row.baseUrl);
       const apiKey = args.apiKey == null ? "" : String(args.apiKey);
       if (apiKey.trim() !== "") {
-        row.apiKeyPreview = apiKey.slice(0, 8) + "..." + apiKey.slice(-4);
+        // 开发联调口令：填「locked」模拟「本机解不开的 Key」（库是从别的
+        // 电脑 / 系统账户迁来的）。真实后端由 secret 模块判定，mock 无从
+        // 复现 DPAPI / 密钥文件，给个确定性入口把设置页这条状态走一遍。
+        const locked = apiKey.trim() === "locked";
+        row.apiKeyPreview = locked ? "" : apiKey.slice(0, 8) + "..." + apiKey.slice(-4);
         // 后端以真实 Key 推导 apiKeySet（更新永不清 Key，空 = 保留）。
         row.apiKeySet = true;
+        // 重新输入真实 Key 即换成本机封存值，回到「已保存」。
+        row.apiKeyLocked = locked;
       }
       row.model = String(args.model ?? "");
       row.textModel = String(args.textModel ?? "");

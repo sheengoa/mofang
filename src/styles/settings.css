@@ -708,6 +708,16 @@
   display: flex;
 }
 
+/* 渠道 Key 本机解不开（库是从别的电脑 / 系统账户迁来的）：输入框下方
+   的提示行，与 ui-error 同字号行高，用 warning 色——需要用户动手，但不是
+   输入出错。 */
+.canvas-key-locked {
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--warning);
+}
+
 .canvas-key-wrap .settings-input {
   width: 100%;
   padding-right: 36px;

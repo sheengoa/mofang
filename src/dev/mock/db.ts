@@ -88,6 +88,9 @@ export interface MockAiChannel {
   baseUrl: string;
   apiKeyPreview: string;
   apiKeySet: boolean;
+  /** 本机解不开的 Key（与 AiChannel.apiKeyLocked 对齐；mock 里由
+   *  update_ai_channel 的联调口令「locked」置位）。 */
+  apiKeyLocked: boolean;
   model: string;
   /** 文本模型（2026-12-04 文本 AI；与 AiChannel.textModel 对齐）。 */
   textModel: string;
@@ -309,14 +312,14 @@ export const db = {
   ai_channels: [
     {
       id: "ch-1", name: "示例渠道 A", protocol: "openai", baseUrl: "https://api.openai.com",
-      apiKeyPreview: "sk-mock1...abcd", apiKeySet: true, model: "gpt-image-1",
+      apiKeyPreview: "sk-mock1...abcd", apiKeySet: true, apiKeyLocked: false, model: "gpt-image-1",
       textModel: "gpt-4o",
       price: 0.04, currency: "$", enabled: true, status: "normal", lastError: "",
       lastLatencyMs: 980, lastTestedAt: ts(), cooldownUntilMs: 0, sortOrder: 0, proxy: "",
     },
     {
       id: "ch-2", name: "示例渠道 B", protocol: "gemini", baseUrl: "https://generativelanguage.googleapis.com",
-      apiKeyPreview: "AIza-mock...wxyz", apiKeySet: true, model: "",
+      apiKeyPreview: "AIza-mock...wxyz", apiKeySet: true, apiKeyLocked: false, model: "",
       textModel: "gemini-2.5-flash",
       price: null, currency: "$", enabled: true, status: "normal", lastError: "",
       lastLatencyMs: null, lastTestedAt: "", cooldownUntilMs: 0, sortOrder: 1, proxy: "",

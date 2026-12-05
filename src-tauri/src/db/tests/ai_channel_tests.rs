@@ -1,8 +1,9 @@
     use crate::db::{
-        ensure_schema, migrate_legacy_ai_channels, normalize_proxy, restore_channel_internal,
-        update_channel_row, AI_CHANNEL_SCHEMA_SQL, AI_SCHEDULING_SETTING_SEED_SQL, ChannelUpdate,
-        Connection,
+        ensure_schema, list_channels_internal, migrate_legacy_ai_channels, normalize_proxy,
+        restore_channel_internal, seal_plaintext_api_keys, update_channel_row,
+        AI_CHANNEL_SCHEMA_SQL, AI_SCHEDULING_SETTING_SEED_SQL, ChannelUpdate, Connection,
     };
+    use crate::secret;
 
     fn conn_with_legacy(provider: &str, openai_key: &str, gemini_key: &str) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -175,7 +176,11 @@
         .unwrap();
         let (name, api_key, _status, last_error, latency, _model) = read_channel(&conn);
         assert_eq!(name, "新名");
-        assert_eq!(api_key, "sk-new-key");
+        // 落库的是封存值：列里不出现明文，解封后才是用户输入的 Key
+        // （2026-12-05 起；此前端到端存的就是明文）。
+        assert!(secret::is_sealed(&api_key), "列里应存封存值");
+        assert!(!api_key.contains("sk-new-key"), "列里不得出现明文：{api_key}");
+        assert_eq!(secret::open(&api_key).unwrap(), "sk-new-key");
         assert_eq!(last_error, "");
         // 协议/URL 变更：旧测速记录失效（置 NULL，与实现的有意语义一致）
         assert_eq!(latency, None);
@@ -329,3 +334,239 @@
             assert!(err.contains("代理地址无效"), "非法地址 {bad} 应报「代理地址无效」，实际：{err}");
         }
     }
+
+    // ── Key 封存（2026-12-05） ──
+
+    /// 列里某行的封存状态 + 解封结果。
+    fn stored_key(conn: &Connection, id: &str) -> String {
+        conn.query_row("SELECT api_key FROM ai_channels WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
+    fn file_bytes(path: &std::path::Path) -> Vec<u8> {
+        std::fs::read(path).unwrap_or_default()
+    }
+
+    fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack.windows(needle.len()).any(|window| window == needle)
+    }
+
+    /// 核心性质：用户输入的明文 Key 从不出现在库文件里（主库与 WAL 逐字节
+    /// 搜索），落库的封存值解封后等于输入。文件型库 + WAL——与应用 init_db
+    /// 同一日志模式，内存库看不到磁盘残留。
+    #[test]
+    fn update_channel_row_never_writes_the_plaintext_key_to_disk() {
+        let dir = std::env::temp_dir().join(format!("mofang-seal-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("data.db");
+        let wal_path = dir.join("data.db-wal");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;").unwrap();
+        conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
+        let secret_key = "sk-live-PLAINTEXT-MUST-NOT-REACH-DISK-0123456789";
+        conn.execute(
+            "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, enabled, status, sort_order, created_at, updated_at)
+             VALUES ('ch-1', '渠道', 'openai', 'https://x.example', '', 1, 'normal', 0, '', '')",
+            [],
+        )
+        .unwrap();
+    update_channel_row(
+        &conn,
+        "ch-1",
+        &ChannelUpdate {
+            name: "渠道",
+            protocol: "openai",
+            base_url: "https://x.example",
+            api_key: Some(secret_key),
+            model: "",
+            text_model: "",
+            price: None,
+            currency: "$",
+            proxy: "",
+        },
+    )
+    .unwrap();
+
+    let sealed = stored_key(&conn, "ch-1");
+    assert!(secret::is_sealed(&sealed), "列里应存封存值");
+    assert_eq!(secret::open(&sealed).unwrap(), secret_key);
+    assert!(
+        !contains(&file_bytes(&db_path), secret_key.as_bytes()),
+        "主库文件里出现了明文 Key"
+    );
+    assert!(
+        !contains(&file_bytes(&wal_path), secret_key.as_bytes()),
+        "WAL 文件里出现了明文 Key"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 设置页拿到的状态：解得开给掩码、不给明文；解不开（库是从别的电脑 /
+/// 系统账户迁来的）标记「需要重新输入」；重新输入后换成本机封存值。
+#[test]
+fn channel_list_marks_locked_keys_and_resealing_unlocks() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
+    seed_channel(&conn); // 明文 sk-old-key（旧库形态，解得开）
+    conn.execute(
+            "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, enabled, status, sort_order, created_at, updated_at)
+             VALUES ('ch-locked', '迁移来的', 'openai', 'https://x.example', 'sealed:v1:quantum:AAAA', 1, 'normal', 1, '', '')",
+            [],
+        )
+        .unwrap();
+    conn.execute(
+            "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, enabled, status, sort_order, created_at, updated_at)
+             VALUES ('ch-empty', '没填', 'openai', 'https://x.example', '', 1, 'normal', 2, '', '')",
+            [],
+        )
+        .unwrap();
+    let by_id = |conn: &Connection| -> std::collections::HashMap<String, serde_json::Value> {
+        list_channels_internal(conn)
+            .unwrap()
+            .into_iter()
+            .map(|channel| (channel["id"].as_str().unwrap().to_string(), channel))
+            .collect()
+    };
+    let channels = by_id(&conn);
+    let unlocked = &channels["ch-1"];
+    assert_eq!(unlocked["apiKeySet"], true);
+    assert_eq!(unlocked["apiKeyLocked"], false);
+    // 短于 12 字符的 Key 掩码即全文（make_key_preview 的既有口径）。
+    assert_eq!(unlocked["apiKeyPreview"], "sk-old-key");
+    assert!(
+        unlocked.get("apiKey").is_none(),
+        "列表载荷不得带明文 Key 字段"
+    );
+    let locked = &channels["ch-locked"];
+    assert_eq!(locked["apiKeySet"], true, "有值（只是解不开）");
+    assert_eq!(locked["apiKeyLocked"], true, "解不开应标记为需要重新输入");
+    assert_eq!(locked["apiKeyPreview"], "", "解不开不给预览");
+    let empty = &channels["ch-empty"];
+    assert_eq!(empty["apiKeySet"], false);
+    assert_eq!(empty["apiKeyLocked"], false);
+
+    // 重新输入：换成本机封存值，状态回到已保存。
+    update_channel_row(
+        &conn,
+        "ch-locked",
+        &ChannelUpdate {
+            name: "迁移来的",
+            protocol: "openai",
+            base_url: "https://x.example",
+            api_key: Some("sk-entered-again"),
+            model: "",
+            text_model: "",
+            price: None,
+            currency: "$",
+            proxy: "",
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        secret::open(&stored_key(&conn, "ch-locked")).unwrap(),
+        "sk-entered-again"
+    );
+    let channels = by_id(&conn);
+    assert_eq!(channels["ch-locked"]["apiKeyLocked"], false);
+    assert_eq!(channels["ch-locked"]["apiKeyPreview"], "sk-enter...gain");
+}
+
+/// 启动补封：存量明文行变成封存值（解封后与原值一致）、旧单渠道时代
+/// 遗留在 settings 表里的 Key 副本被清空、明文不再残留于库文件、幂等。
+#[test]
+fn seal_plaintext_api_keys_seals_rows_clears_legacy_settings_and_is_idempotent() {
+    let dir = std::env::temp_dir().join(format!("mofang-seal-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("data.db");
+    let wal_path = dir.join("data.db-wal");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
+        .unwrap();
+    ensure_schema(&conn).unwrap();
+    // 封存功能上线前写入的旧库：渠道行明文 + 旧设置项里的 Key 副本。
+    conn.execute(
+            "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, enabled, status, sort_order, created_at, updated_at)
+             VALUES ('legacy-1', '旧渠道', 'openai', 'https://x.example', 'sk-legacy-row-PLAINTEXT', 1, 'normal', 0, '', '')",
+            [],
+        )
+        .unwrap();
+    conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('ai_openai_key', 'sk-legacy-setting-PLAINTEXT')",
+            [],
+        )
+        .unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('ai_provider', 'openai')",
+        [],
+    )
+    .unwrap();
+    // 模拟一次检查点：让明文页像落进主库文件（不只是待在 WAL 里）。
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
+    assert!(
+        contains(&file_bytes(&db_path), b"sk-legacy-row-PLAINTEXT"),
+        "前置：明文应已在主库文件里"
+    );
+
+    seal_plaintext_api_keys(&conn);
+
+    let sealed = stored_key(&conn, "legacy-1");
+    assert!(secret::is_sealed(&sealed), "补封后列里应是封存值");
+    assert_eq!(secret::open(&sealed).unwrap(), "sk-legacy-row-PLAINTEXT");
+    let legacy: String = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'ai_openai_key'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(legacy, "", "旧 Key 设置项是多余的明文副本，应清空");
+    let provider: String = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'ai_provider'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(provider, "openai", "非 Key 设置项不受影响");
+    // 残留清理：主库与 WAL 里都搜不到旧明文（渠道行与设置项两处）。
+    assert!(
+        !contains(&file_bytes(&db_path), b"sk-legacy-row-PLAINTEXT"),
+        "主库残留渠道行明文"
+    );
+    assert!(
+        !contains(&file_bytes(&wal_path), b"sk-legacy-row-PLAINTEXT"),
+        "WAL 残留渠道行明文"
+    );
+    assert!(
+        !contains(&file_bytes(&db_path), b"sk-legacy-setting-PLAINTEXT"),
+        "主库残留设置项明文"
+    );
+    assert!(
+        !contains(&file_bytes(&wal_path), b"sk-legacy-setting-PLAINTEXT"),
+        "WAL 残留设置项明文"
+    );
+
+    // 幂等：再跑一遍不改写任何封存值。
+    seal_plaintext_api_keys(&conn);
+    assert_eq!(stored_key(&conn, "legacy-1"), sealed);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 旧单渠道配置迁入渠道表时即封存（明文不经过渠道表）。
+#[test]
+fn migrate_legacy_ai_channels_seals_keys_on_the_way_in() {
+    let conn = conn_with_legacy("openai", "sk-legacy", "g-legacy");
+    migrate_legacy_ai_channels(&conn);
+    for (protocol, expected) in [("openai", "sk-legacy"), ("gemini", "g-legacy")] {
+        let stored: String = conn
+            .query_row(
+                "SELECT api_key FROM ai_channels WHERE protocol = ?1",
+                [protocol],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(secret::is_sealed(&stored), "{protocol} 渠道应存封存值");
+        assert!(!stored.contains(expected));
+        assert_eq!(secret::open(&stored).unwrap(), expected);
+    }
+}

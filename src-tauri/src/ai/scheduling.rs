@@ -76,6 +76,11 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
     let mut disabled_rows = 0usize;
     let mut cooldown_rows = 0usize;
     let mut max_cooldown_remaining_ms = 0i64;
+    // Key 解不开的渠道（库是从别的电脑 / 系统账户迁来的）：剔出调度，不进
+    // 入请求阶段——带着解不开的密钥去请求只会 401，并把渠道误判成「鉴权
+    // 失败」自动停用。设置页会提示用户重新输入。
+    let mut locked_rows = 0usize;
+    let mut locked_ids: Vec<String> = Vec::new();
     for (id, name, protocol, base_url, api_key, model, price, currency, last_latency_ms, cooldown_until_ms, status, proxy) in &rows {
         if status == "auto_disabled" {
             disabled_rows += 1;
@@ -90,6 +95,15 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
         let resolved = match channel_model_or_global(model, &global_model) {
             Ok(m) => m,
             Err(_) => continue, // 无可用模型的渠道剔除，不阻断其余渠道
+        };
+        let api_key = match crate::secret::open(api_key) {
+            Ok(key) => key,
+            Err(reason) => {
+                log::warn!("[ai] 渠道 {name} 的 Key 解不开，已剔出调度：{reason}");
+                locked_rows += 1;
+                locked_ids.push(id.clone());
+                continue;
+            }
         };
         // 价格归一比较值：¥ 简化按 7.2 折算为 $；未设价格按最大值排尾。
         let price_norm = price.map(|p| p * if currency == "¥" { 0.1389 } else { 1.0 });
@@ -106,7 +120,9 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
         });
     }
     if targets.is_empty() {
-        return Err(if usable_rows > 0 {
+        return Err(if locked_rows > 0 && locked_rows == usable_rows {
+            format!("启用渠道的{}", crate::secret::LOCKED_HINT)
+        } else if usable_rows > 0 {
             "渠道都没有可用模型：请在渠道或 设置 → 画布 → 生成默认值 里填写模型".to_string()
         } else if disabled_rows == 0 && cooldown_rows > 0 {
             // 单渠道超时/限流被冷却时最常见的现场：如实告知会自动恢复 +
@@ -129,6 +145,9 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
         "manual" => {
             let picked: Vec<ChannelTarget> = targets.into_iter().filter(|t| t.id == sched.manual_channel_id).collect();
             if picked.is_empty() {
+                if locked_ids.iter().any(|locked| locked == &sched.manual_channel_id) {
+                    return Err(format!("手动指定渠道的{}", crate::secret::LOCKED_HINT));
+                }
                 return Err("手动指定的渠道当前不可用（不存在、已停用或冷却中）：请到 设置 → 画布 检查或恢复".to_string());
             }
             Ok(picked)
