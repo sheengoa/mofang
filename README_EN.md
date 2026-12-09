@@ -193,7 +193,7 @@ New scripts default to Node (toolchain) or Rust (needs to ship with installers);
 
 ### Prerequisites
 
-- Node.js 22.22.2+ (22.x) / 24.15+ (24.x) / 26+ (the floor follows the dependencies — `engines` in `package.json` is authoritative; CI runs 22), pnpm (version pinned by the `packageManager` field), Rust 1.90+ (stable), Tauri CLI
+- Node.js 22.22.2+ (22.x) / 24.15+ (24.x) (the floor follows the dependencies; both supported lines are covered by the CI matrix — `engines` in `package.json` is authoritative; Node 26 fails the test suite in practice, do not use it), pnpm (version pinned by the `packageManager` field), Rust 1.90+ (stable), Tauri CLI
 - Linux system dependencies:
 
 ```bash

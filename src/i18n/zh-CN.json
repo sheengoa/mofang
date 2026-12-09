@@ -146,6 +146,7 @@
       "officialSite": "官方网站",
       "changelog": "更新日志",
       "repo": "GitHub 仓库",
+      "license": "开源许可",
       "starBanner": "如果墨坊帮到了你，请在 GitHub 点个 Star，这对我们意义重大",
       "starAction": "去点 Star",
       "toastTitle": "新版本 v{{version}} 已就绪",

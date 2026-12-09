@@ -6,7 +6,7 @@
 
 ## 环境准备
 
-- Node.js 22.22.2+（22.x）/ 24.15+（24.x）/ 26+（下限见 `package.json` 的 `engines`）、pnpm（仓库强制 pnpm，`preinstall` 会拦截 npm/yarn；版本由 `packageManager` 字段固定）、Rust 1.90+（stable，下限见 `src-tauri/Cargo.toml` 的 `rust-version`）、Tauri CLI
+- Node.js 22.22.2+（22.x）/ 24.15+（24.x）（下限见 `package.json` 的 `engines`，两条支持线均有 CI 矩阵实测；26 实测跑不过测试套件，勿用）、pnpm（仓库强制 pnpm，`preinstall` 会拦截 npm/yarn；版本由 `packageManager` 字段固定）、Rust 1.90+（stable，下限见 `src-tauri/Cargo.toml` 的 `rust-version`）、Tauri CLI
 - Windows：Visual Studio Build Tools（MSVC）；若 VS 装在非默认位置，见 README「本地开发」的启动脚本提示
 - Linux（Ubuntu 24.04）：
 

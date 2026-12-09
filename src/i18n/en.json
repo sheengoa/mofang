@@ -146,6 +146,7 @@
       "officialSite": "Website",
       "changelog": "Changelog",
       "repo": "GitHub Repository",
+      "license": "Licenses",
       "starBanner": "If MoFang helps you, please give it a Star on GitHub — it means a lot to us",
       "starAction": "Star on GitHub",
       "toastTitle": "Version v{{version}} is ready",

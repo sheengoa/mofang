@@ -65,6 +65,7 @@ describe("AboutSection", () => {
     expect(screen.getByRole("button", { name: "官方网站" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "更新日志" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "GitHub 仓库" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "开源许可" })).toBeTruthy();
     expect(screen.getByText("如果墨坊帮到了你，请在 GitHub 点个 Star，这对我们意义重大")).toBeTruthy();
     // 初始无状态行（未检查过）
     expect(screen.queryByText("已是最新版本")).toBeNull();

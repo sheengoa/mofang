@@ -193,7 +193,7 @@ sudo dpkg -i mofang_*.deb
 
 ### 环境准备
 
-- Node.js 22.22.2+（22.x）/ 24.15+（24.x）/ 26+（下限随依赖走，以 `package.json` 的 `engines` 为准；CI 跑 22）、pnpm（版本由 `packageManager` 字段固定）、Rust 1.90+（stable）、Tauri CLI
+- Node.js 22.22.2+（22.x）/ 24.15+（24.x）（下限随依赖走、两条支持线都有 CI 矩阵实测，以 `package.json` 的 `engines` 为准；26 实测跑不过测试套件，勿用）、pnpm（版本由 `packageManager` 字段固定）、Rust 1.90+（stable）、Tauri CLI
 - Linux 系统依赖：
 
 ```bash

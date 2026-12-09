@@ -377,7 +377,15 @@ jobs:
           # 提交前探活安装包直链：Release 刚发布，资产可能在同步延迟中。
           $head = Invoke-WebRequest -Uri $url -Method Head -MaximumRedirection 5
           if ($head.StatusCode -ne 200) { throw "安装包直链不可达: $url" }
-          Invoke-WebRequest -Uri "https://aka.ms/wingetcreate/latest" -OutFile "$env:RUNNER_TEMP\wingetcreate.exe"
+          # wingetcreate 钉版 + SHA-256：aka.ms/wingetcreate/latest 是可变直链
+          # （永远指向当日最新构建），在能读到令牌的发版 job 里执行不校验的
+          # 下载是供应链面。固定到 v1.28.1.0（2026-11-11 发布），哈希取
+          # Release 资产的 digest 字段并经本地实算互证；升级时两项同步改。
+          $wcUrl = "https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe"
+          $wcSha256 = "63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413"
+          Invoke-WebRequest -Uri $wcUrl -OutFile "$env:RUNNER_TEMP\wingetcreate.exe"
+          $wcActual = (Get-FileHash -Path "$env:RUNNER_TEMP\wingetcreate.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($wcActual -ne $wcSha256) { throw "wingetcreate SHA-256 不符：期望 $wcSha256，实际 $wcActual" }
           & "$env:RUNNER_TEMP\wingetcreate.exe" update Sheengo.MoFang `
             --version $version --urls $url `
             --token $env:WINGET_TOKEN --submit-to-winget-pkgs

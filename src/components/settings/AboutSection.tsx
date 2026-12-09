@@ -200,7 +200,7 @@ export function AboutSection() {
           />
         </div>
 
-        {/* 外链行：官网 / 更新日志 / 仓库 */}
+        {/* 外链行：官网 / 更新日志 / 仓库 / 开源许可 */}
         <div className="settings-about-links">
           <button className="ui-btn" onClick={() => open(SITE_URL)}>
             {Icons.link}
@@ -213,6 +213,17 @@ export function AboutSection() {
           <button className="ui-btn" onClick={() => open(REPO_URL)}>
             {Icons.externalLink}
             {t("settings.about.repo")}
+          </button>
+          {/* 开源许可：第三方声明随安装包分发（安装目录 ffmpeg/ 下同名可寻），
+              此处指向仓库内文件便于在线查看。 */}
+          <button
+            className="ui-btn"
+            onClick={() =>
+              open(`${REPO_URL}/blob/main/src-tauri/resources/ffmpeg/THIRD_PARTY_NOTICES.txt`)
+            }
+          >
+            {Icons.link}
+            {t("settings.about.license")}
           </button>
         </div>
 

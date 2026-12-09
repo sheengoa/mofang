@@ -7,7 +7,8 @@ for those components, and covers only the components named below.
 
   本目录的 ffmpeg 是第三方软件，按 LGPL-3.0-or-later 许可分发。许可证全文在
   本目录（COPYING.LGPLv3、COPYING.GPLv3），对应源码的获取地址见下文；以下
-  英文内容为准。
+  英文内容为准。源码地址指向公共仓库里的永久提交，长期有效；万一失效，可
+  在 https://github.com/sheengoa/mofang/issues 索取。
 
 
 FFmpeg
@@ -66,6 +67,16 @@ Corresponding source code
      build. Each script in the scripts.d/ directory names the upstream
      source and revision of one library:
        https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/c749f2e6531ef8ff4b83c5babe7af739d5243aa6
+
+Source offer
+
+  The links above reference permanent commits in public repositories, so the
+  corresponding source of this binary is expected to remain downloadable at
+  no charge. If any of those links ever stops working, you may request the
+  corresponding source by opening an issue at
+    https://github.com/sheengoa/mofang/issues
+  Such a request will be answered, at no charge, with a working location for
+  the same source.
 
 Your rights
 
