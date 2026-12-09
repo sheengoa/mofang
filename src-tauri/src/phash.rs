@@ -298,18 +298,23 @@ pub(crate) fn find_duplicate_image_groups_blocking<R: Runtime>(
                  WHERE storage_mode = 'resource' AND COALESCE(phash_state, 0) = 1",
             )
             .map_err(|e| e.to_string())?;
-        stmt.query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?
+        // 先绑定局部再在块尾返回：查询链直接作块尾表达式时，MappedRows
+        // 临时值随块尾一起析构、晚于 conn/stmt 等局部变量——E0597（CI
+        // Windows cargo check 首跑实测）。
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows
     };
 
     let mut hashes: Vec<Vec<u8>> = Vec::new();

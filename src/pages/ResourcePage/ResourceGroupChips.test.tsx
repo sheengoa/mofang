@@ -2,13 +2,19 @@
 // 主窗口资源页分组下拉三件套回归（与径向菜单/新建窗口同口径）：打开即
 // 播种默认全折叠、根行（全部文件）无折叠死占位贴左、搜索命中祖先链自动
 // 展开 + 高亮（无视折叠集合）、无命中空态、Esc 有词清词（IME 合成不拦）。
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import ResourceGroupChips from "./ResourceGroupChips";
 import type { ResourceFolder } from "../../types";
 
 afterEach(() => {
+  // vitest 未开 globals，testing-library 的自动 cleanup 不生效。只清
+  // innerHTML 不卸载组件：effect 挂的 rAF / window 监听随文件环境一起被
+  // 拆（Linux worker 上拆除先于挂起回调——回调触到已卸下的 window，
+  // ReferenceError 记为未处理错误，vitest 直接红；CI 首跑实测）。显式
+  // 卸载让 effect 清理函数先跑。
+  cleanup();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
