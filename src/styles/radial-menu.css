@@ -528,6 +528,37 @@ html {
   cursor: grabbing;
 }
 
+/* 数字键速贴键帽（QuickPasteBadge）：列表前 9 条 footer 首行行首的小
+   胶囊，与 useRadialNumberPaste 的「按 1-9 粘贴第 N 条」一一对应。
+   几何完全对齐 meta 行的胶囊族（.radial-menu-item-time /
+   .radial-menu-item-source 同字号/内距/描边/圆角/行高，暗色同款覆盖）
+   ——键帽/时间/来源三种胶囊同族且与标题同字号（层级靠字重区分），
+   行内不再出现第二种文字规格；搜索中由列表级 .searching 整体隐藏——
+   搜索词非空时数字键归输入，键帽不能说谎。 */
+.radial-menu-item-kbd {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-weight: var(--weight-normal);
+  padding: 0 6px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  /* 纯视觉锚点：不拦指针，条目的点击/悬停/预览行为不受影响 */
+  pointer-events: none;
+}
+
+[data-theme="dark"] .radial-menu-item-kbd {
+  color: rgba(255, 255, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.radial-menu-list.searching .radial-menu-item-kbd {
+  display: none;
+}
+
 .radial-menu-popup.drag-session .content-preview-panel {
   visibility: hidden;
   pointer-events: none;
@@ -742,15 +773,46 @@ html {
 }
 
 /* --- Item Time & Remark --- */
+/* 时间同样入胶囊族（与键帽/来源标签同几何）：行首由
+   .radial-menu-item-time-row 统一承载——列模式下一行装下键帽+时间，
+   行模式（has-source/has-count）下作为 meta 的一个 flex 子项参与
+   gap 排布。收缩契约：本容器内容（键帽+时间胶囊）定宽、绝不收缩
+   （flex-shrink:0）——空间不足时由标题/来源名按各自省略号契约让路，
+   容器一旦被收缩就会内容外溢造成胶囊叠印；空内容（无时间的键帽越界
+   兜底）经 :empty 隐藏，不出空胶囊。 */
+.radial-menu-item-time-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
 .radial-menu-item-time {
   font-size: var(--text-sm);
   color: var(--text-secondary);
   font-weight: var(--weight-normal);
-  margin-top: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.radial-menu-item-time:empty {
+  display: none;
+}
+
+.has-source .radial-menu-item-time-row,
+.has-count .radial-menu-item-time-row {
+  margin-top: 0;
 }
 
 [data-theme="dark"] .radial-menu-item-time {
   color: rgba(255, 255, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .radial-menu-item-remark {
@@ -770,7 +832,7 @@ html {
 /* 「最近使用」条目的来源标签：剪切板 / 快捷输入·分组 / 资源·分组 */
 .radial-menu-item-source {
   align-self: flex-start;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-weight: var(--weight-normal);
   margin-top: 4px;
@@ -797,10 +859,9 @@ html {
   gap: 8px;
 }
 
-.radial-menu-item.has-source .radial-menu-item-time {
-  margin-top: 0;
-  flex-shrink: 0;
-}
+/* 时间胶囊已收进 .radial-menu-item-time-row 行容器（见 :empty 一节），
+   meta 直接子元素的 margin-top/flex-shrink 旧契约由容器承担，此处不再
+   需要针对胶囊本身的覆写。 */
 
 .radial-menu-item.has-source .radial-menu-item-remark {
   display: none;
@@ -814,7 +875,10 @@ html {
 .radial-menu-item.has-source .radial-menu-item-source {
   align-self: center;
   margin-top: 0;
-  flex-shrink: 0;
+  /* 允许收缩（配合基座的 overflow/ellipsis 省略契约）：时间行容器定宽后，
+     极端长分组名下标题与来源按比例收缩省略，杜绝任何胶囊叠印。 */
+  flex-shrink: 1;
+  min-width: 0;
   max-width: 60%;
 }
 
@@ -825,13 +889,16 @@ html {
   gap: 8px;
 }
 
-.radial-menu-item.has-count .radial-menu-item-time {
-  margin-top: 0;
-  flex-shrink: 0;
-}
+/* 同上：时间胶囊的旧覆写由行容器契约承担。 */
 
 .radial-menu-item.has-count .usage-count-badge {
   flex-shrink: 0;
+}
+
+/* 径向菜单域内把次数徽标字号对齐 meta 胶囊族（12px），主窗口共用组件不受影响 */
+.radial-menu-item .usage-count-badge {
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
 /* --- Empty State --- */

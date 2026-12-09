@@ -1034,7 +1034,8 @@
     "openPreview": "展开预览",
     "closePreview": "收起预览",
     "previewImage": "暂存内容中的图片",
-    "imageUnavailable": "图片无法加载"
+    "imageUnavailable": "图片无法加载",
+    "quickPasteHint": "数字键速贴：按 1-9 粘贴对应条目"
   },
   "scheduledPaste": {
     "scheduleAction": "定时粘贴",

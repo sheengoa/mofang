@@ -13,9 +13,11 @@ import { useRadialPaste } from "./useRadialPaste";
 import { useRadialDrag } from "./useRadialDrag";
 import { buildCategoryOptions, buildRadialItems, filterRecordsByCategory, groupChipDragProps, radialLocalSearchQuery } from "./radialItems";
 import RadialSearchBar from "./RadialSearchBar";
+import QuickPasteBadge from "./QuickPasteBadge";
 import ResourceGroupDropdown from "./ResourceGroupDropdown";
 import { useRadialBootstrap } from "./useRadialBootstrap";
 import { useRadialBackendSearch } from "./useRadialBackendSearch";
+import { useRadialNumberPaste } from "./useRadialNumberPaste";
 import { useRadialTabs } from "./useRadialTabs";
 import { useRadialSelection } from "./useRadialSelection";
 import { useRadialScrollAnchor } from "./useRadialScrollAnchor";
@@ -571,6 +573,9 @@ export default function RadialMenu() {
     pasteLeftClick,
   });
 
+  // 数字键速贴（呼出 → 按 1-9 直贴第 N 条，拦截口径见 hook 头注释）收口于 useRadialNumberPaste。
+  useRadialNumberPaste({ visibleRef, searchInputRef, searchQuery, items, handleItemPaste, pasteLeftClick });
+
   // chips 选项与分组拖拽属性构建收口于 radialItems（纯函数模块）。
   const categories = buildCategoryOptions(activeTab, phraseGroups, t);
 
@@ -779,13 +784,13 @@ export default function RadialMenu() {
               listRef.current = element;
               backToTop.containerRef(element);
             }}
-            className="radial-menu-list"
+            className={`radial-menu-list${searchQuery ? " searching" : ""}`}
             data-radial-list
           >
             {items.length === 0 ? (
               <div className="radial-menu-empty">{t("radialMenu.empty")}</div>
             ) : (
-              items.map((item) => (
+              items.map((item, index) => (
                 <div
                   key={item.id}
                   className={`radial-menu-item${selectedItemId === item.id || selectedItemIds.includes(item.id) ? " selected" : ""}${draggingItemId === item.id ? " dragging" : ""}${item.sourceLabel ? " has-source" : ""}${countSortOn && item.useCount != null ? " has-count" : ""}`}
@@ -888,9 +893,9 @@ export default function RadialMenu() {
                       </span>
                     )}
                   </div>
-                  {(item.isResource
+                  {(index < 9 || (item.isResource
                     ? (item.resourceTitle || item.createdAt || item.usedAtLabel || item.useCount != null || item.previewAvailable)
-                    : (item.createdAt || item.usedAtLabel || item.useCount != null || item.title || item.previewAvailable || item.pinned !== undefined)) && (
+                    : (item.createdAt || item.usedAtLabel || item.useCount != null || item.title || item.previewAvailable || item.pinned !== undefined))) && (
                     <div className="radial-menu-item-footer">
                       <div className="radial-menu-item-meta">
                         {item.isResource && item.resourceTitle && (
@@ -898,10 +903,10 @@ export default function RadialMenu() {
                             <HighlightText text={item.resourceTitle} search={searchQuery} />
                           </strong>
                         )}
-                        {(item.usedAtLabel || item.createdAt) && (
-                          <span className="radial-menu-item-time">
-                            {item.usedAtLabel
-                              ?? (item.createdAt ? formatTime(item.createdAt) : "")}
+                        {(index < 9 || item.usedAtLabel || item.createdAt) && (
+                          <span className="radial-menu-item-time-row">
+                            {index < 9 && <QuickPasteBadge n={index + 1} />}
+                            <span className="radial-menu-item-time">{item.usedAtLabel ?? (item.createdAt ? formatTime(item.createdAt) : "")}</span>
                           </span>
                         )}
                         {countSortOn && item.useCount != null && (

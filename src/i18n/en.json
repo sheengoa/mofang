@@ -1038,7 +1038,8 @@
     "openPreview": "Open preview",
     "closePreview": "Close preview",
     "previewImage": "Image in stashed content",
-    "imageUnavailable": "Image unavailable"
+    "imageUnavailable": "Image unavailable",
+    "quickPasteHint": "Quick paste: press 1-9 for the matching item"
   },
   "scheduledPaste": {
     "scheduleAction": "Schedule paste",

@@ -108,6 +108,7 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 
 - A quick panel at the mouse cursor: Clipboard / Quick Input / Resources tabs
 - Items paste on click, drag out natively on hold; the Resources tab supports whole-group operations — Shift+click to paste a group, hold to drag it out natively
+- Number-key quick paste: press `1`-`9` right after summoning to paste the Nth list item — zero click from hotkey to paste; active while the search box is empty, digits type normally once you start searching
 - Text-only groups merge into one paste; mixed content pastes as a file list
 
 ### System foundation
