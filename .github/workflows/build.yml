@@ -394,7 +394,7 @@ jobs:
           if ($wcActual -ne $wcSha256) { throw "wingetcreate SHA-256 不符：期望 $wcSha256，实际 $wcActual" }
           & "$env:RUNNER_TEMP\wingetcreate.exe" update Sheengo.MoFang `
             --version $version --urls $url `
-            --token $env:WINGET_TOKEN --submit-to-winget-pkgs
+            --token $env:WINGET_TOKEN --submit
 
   # AUR 自动提交：发版后由 publish-aur.mjs 生成 PKGBUILD/.SRCINFO（deb
   # payload 解包路线），推送 ssh://aur@aur.archlinux.org/mofang-bin.git。
