@@ -5,8 +5,12 @@
 //! ProjectFilePickerDialog）；保存节点：产物可入库（import_file_into_library
 //! 复制登记）或另存到任意路径（纯复制）。
 
-#[cfg(windows)]
+// blocking_io 被非门控的 async 命令壳（canvas_save_to_library /
+// canvas_export_to_path）无条件使用，导入不能跟 CommandExt 一起挂
+// cfg(windows)——65c98f3 插入时把 cfg 属性错接到新行，CommandExt 在
+// Linux 上裸露（main 的 CI 自 2026-12-05 起因此常红，首跑修复实测）。
 use crate::offload::blocking_io;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use serde_json::json;
 use std::hash::{Hash, Hasher};

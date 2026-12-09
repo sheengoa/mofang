@@ -851,7 +851,9 @@ pub(crate) mod test_support {
 
     /// 任意响应体版本：content_type 与字节内容可指定（非 JSON 错误页、
     /// 图片字节等），body 所有权移入监听线程，只服务一次连接。
-    pub(super) fn spawn_mock_bytes(status: u16, content_type: &str, body: Vec<u8>) -> String {
+    /// content_type 需 'static：随 move 闭包进 thread::spawn（三个调用点
+    /// 传的都是字面量，E0521 CI 首跑实测）。
+    pub(super) fn spawn_mock_bytes(status: u16, content_type: &'static str, body: Vec<u8>) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
