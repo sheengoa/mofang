@@ -31,13 +31,18 @@ mod upstream;
 
 // 子模块职责拆分（阶段 9a）：兄弟模块互相只经父模块可见性协作——
 // 此处统一 use 再由各子模块 use super::* 传递。
-use cancel::{cancel_registry, ImageTaskResult};
+use cancel::{
+    acquire_slot_or_cancel, cancel_registry, mark_generation_interrupted, read_bytes_limited_or_cancel,
+    read_json_or_cancel, send_or_cancel, ImageTaskResult,
+};
 // 模型清单命令经 glob 再导出供 generate_handler 引用（与 db::ai_channel 同模式；
 // tauri 的 __cmd__ 宏靠 glob 一起解析，单条 pub use 只带函数会注册失败）。
 pub use generate_text::*;
 pub use models::*;
 use protocol_gemini::{gemini_base_url, gemini_model_name, request_gemini};
-use protocol_openai::{openai_api_url, openai_generations_body, request_openai};
+use protocol_openai::{
+    openai_api_url, openai_generations_body, read_payload_or_cancel, request_openai,
+};
 use scheduling::{
     classify_failure, load_scheduling, mark_channel_failure, ordered_channel_targets,
     record_channel_latency,
@@ -48,7 +53,9 @@ use sizing::{gemini_image_config, resolve_request_size, IMAGE_OUTPUT_FORMAT};
 use protocol_gemini::parse_gemini_payload;
 #[cfg(test)]
 use protocol_openai::parse_openai_payload;
-use upstream::{collect_upstream, data_url_decode, file_to_data_url, resolve_library_path};
+use upstream::{
+    collect_upstream, data_url_decode, file_to_data_url, materialize_url_images, resolve_library_path,
+};
 
 // ── 错误语义（readApiErrorMessage + readStatusError 等价翻译） ──
 
@@ -440,36 +447,6 @@ pub async fn ai_generate_image(app: AppHandle, canvas_id: String, node_id: Strin
     // 请求尺寸归一（OpenAI 分支需要显式像素；Gemini 分支用原值进 imageConfig）。
     let request_size = resolve_request_size(quality, &size_raw)?;
 
-    let request_id = uuid::Uuid::new_v4().to_string();
-    let notify = Arc::new(Notify::new());
-    cancel_registry().lock().unwrap().insert(request_id.clone(), notify.clone());
-
-    // 状态机：generating 立即回传（前端显示进行中）。
-    {
-        let state = app.state::<DbState>();
-        let conn = state.conn.lock().map_err(|e| e.to_string())?;
-        let meta = json!({
-            "kind": node_type.as_str(),
-            "params": node_params,
-            "status": "generating",
-            "error": "",
-            "images": [],
-        });
-        conn.execute(
-            "UPDATE canvas_nodes SET metadata = ?1, updated_at = ?2 WHERE id = ?3",
-            params![serde_json::to_string(&meta).map_err(|e| e.to_string())?, crate::clock::now_rfc3339(), node_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    let _ = app.emit("canvas-changed", ());
-    // requestId 提前回传：本命令阻塞到全部槽位完成才 resolve，等待中的
-    // 取消按钮拿不到返回值——前端监听此事件把句柄回填进发起时建的占位
-    // 进度条目。
-    let _ = app.emit(
-        "canvas-generation-started",
-        json!({ "requestId": request_id.clone(), "nodeId": node_id.clone() }),
-    );
-
     // 参考图准备：Gemini 走 dataUrl；OpenAI edits 直接传文件路径。
     // 混合协议渠道并存时只要任一目标走 Gemini，就预转一份 dataUrl。
     let mut reference_paths = Vec::new();
@@ -506,471 +483,365 @@ pub async fn ai_generate_image(app: AppHandle, canvas_id: String, node_id: Strin
         clients.insert(target.id.clone(), client);
     }
 
-    let prompt_for_task = prompt.clone();
-    let size_raw_for_task = size_raw.clone();
-    let refs_for_task = reference_paths.clone();
-    let refs_data_for_task = reference_data_urls.clone();
-    let request_size_for_task = request_size.clone();
-    let targets_for_task = Arc::new(targets);
-    let clients_for_task = Arc::new(clients);
-    let sched_for_task = Arc::new(sched);
+    // 以上可失败的准备一律排在状态写入之前：节点落库 generating 之后的
+    // 每一条退出路径都得回写终态（见函数尾的 outcome 守卫），能不进这个
+    // 窗口的失败就不进——参考图缺失、Client 构建失败直接原样报错返回。
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let notify = Arc::new(Notify::new());
 
-    let semaphore = Arc::new(Semaphore::new(sched_for_task.concurrency.max(1) as usize));
-    let mut handles = Vec::new();
-    for slot in 0..count as usize {
-        let clients = clients_for_task.clone();
-        let targets = targets_for_task.clone();
-        let sched = sched_for_task.clone();
-        let prompt = prompt_for_task.clone();
-        let size_raw = size_raw_for_task.clone();
-        let request_size = request_size_for_task.clone();
-        let reference_paths = refs_for_task.clone();
-        let reference_data_urls = refs_data_for_task.clone();
-        let notify = notify.clone();
-        let semaphore = semaphore.clone();
-        let app2 = app.clone();
-        let node_id2 = node_id.clone();
-        let request_id2 = request_id.clone();
-        handles.push(tokio::spawn(async move {
-            let _permit = semaphore.acquire().await;
-            let started = std::time::Instant::now();
-            // 每槽位独立请求（n=1 × count 次）：与单请求 n=count 等价，
-            // 换来逐张回传的进度粒度。渠道按调度顺序尝试；失败（非取消）
-            // 先分类标记（鉴权停用 / 限流冷却），开启 failover 才换下一
-            // 渠道重试，否则维持「失败不自动重试」语义。
-            let mut attempt = 0usize;
-            let mut last_error = String::new();
-            let mut data_url: Option<String> = None;
-            let mut used_channel: Option<String> = None;
-            while attempt < targets.len() {
-                let target = &targets[attempt];
-                // clients 与 targets 同源构建，缺项只可能是实现疏漏，panic
-                // 比静默直连安全（直连会把 Key 发给本应走代理的渠道）。
-                let client = clients
-                    .get(&target.id)
-                    .expect("生成渠道 Client 缺失：构建循环与调度目标不同步");
-                let result = if target.protocol == "gemini" {
-                    request_gemini(client, &target.base_url, &target.api_key, &target.model, &prompt, &reference_data_urls, &size_raw, notify.clone()).await
-                } else {
-                    request_openai(client, &target.base_url, &target.api_key, &target.model, &prompt, &reference_paths, 1, None, request_size.as_deref(), notify.clone()).await
-                };
-                match result {
-                    Ok(mut images) => {
-                        data_url = images.drain(..).next();
-                        used_channel = Some(target.name.clone());
-                        {
-                            let state = app2.state::<DbState>();
-                            let lock = state.conn.lock();
-                            if let Ok(conn) = lock.as_ref() {
-                                record_channel_latency(conn, &target.id, started.elapsed().as_millis() as u64);
-                            }
-                        }
-                        break;
-                    }
-                    Err(e) if e == "__cancelled__" => {
-                        last_error = e;
-                        break;
-                    }
-                    Err(e) => {
-                        {
-                            let state = app2.state::<DbState>();
-                            let lock = state.conn.lock();
-                            if let Ok(conn) = lock.as_ref() {
-                                let kind = classify_failure(&e);
-                                mark_channel_failure(conn, &target.id, kind, &sched, &e);
-                            }
-                        }
-                        last_error = e;
-                        attempt += 1;
-                        if !sched.failover {
-                            break;
-                        }
-                    }
-                }
-            }
-            match data_url {
-                Some(url) => {
-                    let _ = app2.emit(
-                        "canvas-generation-progress",
-                        json!({ "requestId": request_id2, "nodeId": node_id2, "slot": slot, "dataUrl": url }),
-                    );
-                    ImageTaskResult { slot, data_url: Some(url), error: None, channel: used_channel }
-                }
-                None if last_error == "__cancelled__" => ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()), channel: used_channel },
-                None => {
-                    let error = if used_channel.is_some() {
-                        format!("[{}] {}", used_channel.clone().unwrap_or_default(), last_error)
-                    } else {
-                        last_error
-                    };
-                    let _ = app2.emit(
-                        "canvas-generation-progress",
-                        json!({ "requestId": request_id2, "nodeId": node_id2, "slot": slot, "error": error }),
-                    );
-                    ImageTaskResult { slot, data_url: None, error: Some(error), channel: used_channel }
-                }
-            }
-        }));
-    }
-    let mut results = Vec::new();
-    for handle in handles {
-        results.push(handle.await.map_err(|e| format!("生成任务异常：{e}"))?);
-    }
-    cancel_registry().lock().unwrap().remove(&request_id);
-
-    // 逐张回传在任务内已完成（成功即 emit base64）；此处汇总并落库。
-    results.sort_by_key(|r| r.slot);
-    let cancelled = results.iter().any(|r| r.error.as_deref() == Some("__cancelled__"));
-    let successes: Vec<&ImageTaskResult> = results.iter().filter(|r| r.data_url.is_some()).collect();
-    let mut errors: Vec<String> = results
-        .iter()
-        .filter_map(|r| r.error.clone())
-        .filter(|e| e.as_str() != "__cancelled__")
-        .collect();
-
-    // 产物落托管暂存目录（不再自动入库，2026-10-31 节点体系 v2）：由
-    // 「保存图像」节点决定去向（canvas_save_to_library 入库 / 另存到
-    // 任意路径）。托管目录在应用管理目录内，媒体服务白名单直接放行；
-    // resource_path 记绝对路径（保存/预览节点直接用）。
-    let canvas_name: String = {
-        let state = app.state::<DbState>();
-        let conn = state.conn.lock().map_err(|e| e.to_string())?;
-        conn.query_row("SELECT name FROM canvases WHERE id = ?1", params![canvas_id], |row| row.get(0))
-            .unwrap_or_else(|_| "画布".to_string())
-    };
-    let node_name = if node_title.trim().is_empty() { "图片".to_string() } else { node_title.trim().to_string() };
-    let gen_dir = {
-        let dir = crate::db::get_storage_dir(&app).join("canvas-gen");
-        std::fs::create_dir_all(&dir).map_err(|e| format!("创建产物目录失败：{e}"))?;
-        dir
-    };
-    let mut saved: Vec<Value> = Vec::new();
-    for (idx, ok) in successes.iter().enumerate() {
-        let data_url = ok.data_url.clone().unwrap();
-        let (mime, bytes) = match data_url_decode(&data_url) {
-            Ok(v) => v,
-            Err(e) => {
-                errors.push(e);
-                continue;
-            }
-        };
-        let ext = if mime.contains("jpeg") { "jpg" } else if mime.contains("webp") { "webp" } else { "png" };
-        let file = gen_dir.join(format!("{}-{}.{}", uuid::Uuid::new_v4(), idx, ext));
-        std::fs::write(&file, &bytes).map_err(|e| format!("写入产物失败：{e}"))?;
-        let dims = image::io::Reader::open(&file)
-            .and_then(|r| r.with_guessed_format())
-            .map_err(|e| e.to_string())
-            .and_then(|r| r.into_dimensions().map_err(|e| e.to_string()))
-            .map(|d| (d.0 as i64, d.1 as i64))
-            .unwrap_or((0, 0));
-        saved.push(json!({
-            "width": dims.0, "height": dims.1,
-            "bytes": bytes.len() as i64,
-            "resource_path": file.to_string_lossy(),
-            "primary": idx == 0,
-        }));
-    }
-
-    let status = if saved.is_empty() {
-        "error"
-    } else if cancelled || !errors.is_empty() {
-        // 部分成功：保留已完成张数，状态标 error 并附原因（不自动重试）。
-        "error"
-    } else {
-        "done"
-    };
-    let error_msg = if cancelled {
-        // 取消无论是否伴随槽位错误都要给出原因：状态落 error 且保留部分
-        // 产物，节点上需要一行说明（前端灰字展示），否则像凭空失败。
-        format!("已取消（保留 {} 张已完成）", saved.len())
-    } else if errors.is_empty() {
-        String::new()
-    } else {
-        let first = errors[0].clone();
-        if saved.is_empty() {
-            first
-        } else {
-            format!("{}/{} 张成功：{}", saved.len(), count, first)
-        }
-    };
-
-    let final_meta = json!({
-        "kind": node_type.as_str(),
-        "params": node_params,
-        "status": status,
-        "error": error_msg,
-        "images": saved,
-    });
+    // 状态机：generating 立即回传（前端显示进行中）。
     {
         let state = app.state::<DbState>();
         let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        // 双保险的「读状态」与这次「写状态」收在同一次持锁内：上面的检查点
+        // 到这里隔着无锁的准备段，同一节点的两次并发发起会双双通过检查，
+        // 各发一轮计费请求。
+        let current: String = conn
+            .query_row(
+                "SELECT metadata FROM canvas_nodes WHERE id = ?1 AND canvas_id = ?2",
+                params![node_id, canvas_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| format!("节点不存在：{node_id}"))?;
+        if let NodeMeta::Image { status, .. } | NodeMeta::GenImage { status, .. } =
+            parse_node_meta_lenient(&node_type, &current)
+        {
+            if status == ImageNodeStatus::Generating {
+                return Err("该节点正在生成中，请等它完成或先取消".to_string());
+            }
+        }
+        let meta = json!({
+            "kind": node_type.as_str(),
+            "params": node_params,
+            "status": "generating",
+            "error": "",
+            "images": [],
+        });
         conn.execute(
             "UPDATE canvas_nodes SET metadata = ?1, updated_at = ?2 WHERE id = ?3",
-            params![serde_json::to_string(&final_meta).map_err(|e| e.to_string())?, crate::clock::now_rfc3339(), node_id],
+            params![serde_json::to_string(&meta).map_err(|e| e.to_string())?, crate::clock::now_rfc3339(), node_id],
         )
         .map_err(|e| e.to_string())?;
-        crate::db::bump_canvas_updated_at(&conn, &canvas_id)?;
     }
+    // 状态落库之后才登记取消句柄：写状态失败时不给注册表留下无主条目
+    // （旧序先登记后写库，写库失败即泄漏）。
+    cancel_registry().lock().unwrap().insert(request_id.clone(), notify.clone());
     let _ = app.emit("canvas-changed", ());
-    Ok(json!({
-        "requestId": request_id,
-        "status": status,
-        "error": error_msg,
-        "images": saved,
-        "cancelled": cancelled,
-        "canvasName": canvas_name,
-        "nodeName": node_name,
-    }))
+    // requestId 提前回传：本命令阻塞到全部槽位完成才 resolve，等待中的
+    // 取消按钮拿不到返回值——前端监听此事件把句柄回填进发起时建的占位
+    // 进度条目。
+    let _ = app.emit(
+        "canvas-generation-started",
+        json!({ "requestId": request_id.clone(), "nodeId": node_id.clone() }),
+    );
+
+    // 节点已是 generating：往后的执行（槽位调度、落盘、终态回写）包成一个
+    // 可失败阶段，任何退出路径都经由函数尾的统一出口摘除取消注册表并补写
+    // 终态——此前中途 `?` 返回会把节点永久留在 generating（双保险拒绝其后
+    // 的一切生成，界面上又没有取消按钮可救）。
+    let outcome: Result<Value, String> = async {
+        let prompt_for_task = prompt.clone();
+        let size_raw_for_task = size_raw.clone();
+        let refs_for_task = reference_paths.clone();
+        let refs_data_for_task = reference_data_urls.clone();
+        let request_size_for_task = request_size.clone();
+        let targets_for_task = Arc::new(targets);
+        let clients_for_task = Arc::new(clients);
+        let sched_for_task = Arc::new(sched);
+
+        let semaphore = Arc::new(Semaphore::new(sched_for_task.concurrency.max(1) as usize));
+        let mut handles = Vec::new();
+        for slot in 0..count as usize {
+            let clients = clients_for_task.clone();
+            let targets = targets_for_task.clone();
+            let sched = sched_for_task.clone();
+            let prompt = prompt_for_task.clone();
+            let size_raw = size_raw_for_task.clone();
+            let request_size = request_size_for_task.clone();
+            let reference_paths = refs_for_task.clone();
+            let reference_data_urls = refs_data_for_task.clone();
+            let notify = notify.clone();
+            let semaphore = semaphore.clone();
+            let app2 = app.clone();
+            let node_id2 = node_id.clone();
+            let request_id2 = request_id.clone();
+            handles.push(tokio::spawn(async move {
+                // 排队槽位先挂取消等待再等许可（理由见 acquire_slot_or_cancel）；
+                // 同一份等待贯穿准入与其后的全部协议请求（failover 换渠道也
+                // 复用），注册一次即对本请求生命周期内的取消持续有效。
+                let cancel_fut = notify.notified();
+                tokio::pin!(cancel_fut);
+                let Ok(_permit) = acquire_slot_or_cancel(&semaphore, &mut cancel_fut).await else {
+                    return ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()), channel: None };
+                };
+                let started = std::time::Instant::now();
+                // 每槽位独立请求（n=1 × count 次）：与单请求 n=count 等价，
+                // 换来逐张回传的进度粒度。渠道按调度顺序尝试；失败（非取消）
+                // 先分类标记（鉴权停用 / 限流冷却），开启 failover 才换下一
+                // 渠道重试，否则维持「失败不自动重试」语义。
+                let mut attempt = 0usize;
+                let mut last_error = String::new();
+                let mut data_url: Option<String> = None;
+                let mut used_channel: Option<String> = None;
+                while attempt < targets.len() {
+                    // 每次尝试前核对取消注册表：本槽位首次被调度之前发生的取消
+                    // 唤不到当时尚未注册的等待（notify_waiters 不存许可），
+                    // 注册表里查无此请求即为已取消；调度之后的取消由上面贯穿
+                    // 的等待直接生效。
+                    if cancel_registry().lock().unwrap().get(&request_id2).is_none() {
+                        last_error = "__cancelled__".to_string();
+                        break;
+                    }
+                    let target = &targets[attempt];
+                    // clients 与 targets 同源构建，缺项只可能是实现疏漏，panic
+                    // 比静默直连安全（直连会把 Key 发给本应走代理的渠道）。
+                    let client = clients
+                        .get(&target.id)
+                        .expect("生成渠道 Client 缺失：构建循环与调度目标不同步");
+                    let result = if target.protocol == "gemini" {
+                        request_gemini(client, &target.base_url, &target.api_key, &target.model, &prompt, &reference_data_urls, &size_raw, &mut cancel_fut).await
+                    } else {
+                        request_openai(client, &target.base_url, &target.api_key, &target.model, &prompt, &reference_paths, 1, None, request_size.as_deref(), &mut cancel_fut).await
+                    };
+                    match result {
+                        Ok(mut images) => {
+                            data_url = images.drain(..).next();
+                            used_channel = Some(target.name.clone());
+                            {
+                                let state = app2.state::<DbState>();
+                                let lock = state.conn.lock();
+                                if let Ok(conn) = lock.as_ref() {
+                                    record_channel_latency(conn, &target.id, started.elapsed().as_millis() as u64);
+                                }
+                            }
+                            break;
+                        }
+                        Err(e) if e == "__cancelled__" => {
+                            last_error = e;
+                            break;
+                        }
+                        Err(e) => {
+                            {
+                                let state = app2.state::<DbState>();
+                                let lock = state.conn.lock();
+                                if let Ok(conn) = lock.as_ref() {
+                                    let kind = classify_failure(&e);
+                                    mark_channel_failure(conn, &target.id, kind, &sched, &e);
+                                }
+                            }
+                            last_error = e;
+                            attempt += 1;
+                            if !sched.failover {
+                                break;
+                            }
+                        }
+                    }
+                }
+                match data_url {
+                    Some(url) => {
+                        let _ = app2.emit(
+                            "canvas-generation-progress",
+                            json!({ "requestId": request_id2, "nodeId": node_id2, "slot": slot, "dataUrl": url }),
+                        );
+                        ImageTaskResult { slot, data_url: Some(url), error: None, channel: used_channel }
+                    }
+                    None if last_error == "__cancelled__" => ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()), channel: used_channel },
+                    None => {
+                        let error = if used_channel.is_some() {
+                            format!("[{}] {}", used_channel.clone().unwrap_or_default(), last_error)
+                        } else {
+                            last_error
+                        };
+                        let _ = app2.emit(
+                            "canvas-generation-progress",
+                            json!({ "requestId": request_id2, "nodeId": node_id2, "slot": slot, "error": error }),
+                        );
+                        ImageTaskResult { slot, data_url: None, error: Some(error), channel: used_channel }
+                    }
+                }
+            }));
+        }
+        let mut results = Vec::new();
+        for handle in handles {
+            results.push(handle.await.map_err(|e| format!("生成任务异常：{e}"))?);
+        }
+
+        // 逐张回传在任务内已完成（成功即 emit base64）；此处汇总并落库。
+        results.sort_by_key(|r| r.slot);
+        let cancelled = results.iter().any(|r| r.error.as_deref() == Some("__cancelled__"));
+        let successes: Vec<&ImageTaskResult> = results.iter().filter(|r| r.data_url.is_some()).collect();
+        let mut errors: Vec<String> = results
+            .iter()
+            .filter_map(|r| r.error.clone())
+            .filter(|e| e.as_str() != "__cancelled__")
+            .collect();
+
+        // 产物落托管暂存目录（不再自动入库，2026-10-31 节点体系 v2）：由
+        // 「保存图像」节点决定去向（canvas_save_to_library 入库 / 另存到
+        // 任意路径）。托管目录在应用管理目录内，媒体服务白名单直接放行；
+        // resource_path 记绝对路径（保存/预览节点直接用）。
+        let canvas_name: String = {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().map_err(|e| e.to_string())?;
+            conn.query_row("SELECT name FROM canvases WHERE id = ?1", params![canvas_id], |row| row.get(0))
+                .unwrap_or_else(|_| "画布".to_string())
+        };
+        let node_name = if node_title.trim().is_empty() { "图片".to_string() } else { node_title.trim().to_string() };
+        let gen_dir = {
+            let dir = crate::db::get_storage_dir(&app).join("canvas-gen");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("创建产物目录失败：{e}"))?;
+            dir
+        };
+        let mut saved: Vec<Value> = Vec::new();
+        for (idx, ok) in successes.iter().enumerate() {
+            let data_url = ok.data_url.clone().unwrap();
+            let (mime, bytes) = match data_url_decode(&data_url) {
+                Ok(v) => v,
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            };
+            let ext = if mime.contains("jpeg") { "jpg" } else if mime.contains("webp") { "webp" } else { "png" };
+            let file = gen_dir.join(format!("{}-{}.{}", uuid::Uuid::new_v4(), idx, ext));
+            std::fs::write(&file, &bytes).map_err(|e| format!("写入产物失败：{e}"))?;
+            let dims = image::io::Reader::open(&file)
+                .and_then(|r| r.with_guessed_format())
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.into_dimensions().map_err(|e| e.to_string()))
+                .map(|d| (d.0 as i64, d.1 as i64))
+                .unwrap_or((0, 0));
+            saved.push(json!({
+                "width": dims.0, "height": dims.1,
+                "bytes": bytes.len() as i64,
+                "resource_path": file.to_string_lossy(),
+                "primary": idx == 0,
+            }));
+        }
+
+        let status = if saved.is_empty() {
+            "error"
+        } else if cancelled || !errors.is_empty() {
+            // 部分成功：保留已完成张数，状态标 error 并附原因（不自动重试）。
+            "error"
+        } else {
+            "done"
+        };
+        let error_msg = if cancelled {
+            // 取消无论是否伴随槽位错误都要给出原因：状态落 error 且保留部分
+            // 产物，节点上需要一行说明（前端灰字展示），否则像凭空失败。
+            format!("已取消（保留 {} 张已完成）", saved.len())
+        } else if errors.is_empty() {
+            String::new()
+        } else {
+            let first = errors[0].clone();
+            if saved.is_empty() {
+                first
+            } else {
+                format!("{}/{} 张成功：{}", saved.len(), count, first)
+            }
+        };
+
+        let final_meta = json!({
+            "kind": node_type.as_str(),
+            "params": node_params,
+            "status": status,
+            "error": error_msg,
+            "images": saved,
+        });
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().map_err(|e| e.to_string())?;
+            conn.execute(
+                "UPDATE canvas_nodes SET metadata = ?1, updated_at = ?2 WHERE id = ?3",
+                params![serde_json::to_string(&final_meta).map_err(|e| e.to_string())?, crate::clock::now_rfc3339(), node_id],
+            )
+            .map_err(|e| e.to_string())?;
+            crate::db::bump_canvas_updated_at(&conn, &canvas_id)?;
+        }
+        let _ = app.emit("canvas-changed", ());
+        Ok(json!({
+            "requestId": request_id,
+            "status": status,
+            "error": error_msg,
+            "images": saved,
+            "cancelled": cancelled,
+            "canvasName": canvas_name,
+            "nodeName": node_name,
+        }))
+    }
+        .await;
+
+    // 统一出口（可失败阶段结束后的唯一落点）：无论成功、取消还是中途出错
+    // 都摘除取消注册表；中途出错时节点还停在 generating，补写 error 终态。
+    cancel_registry().lock().unwrap().remove(&request_id);
+    if let Err(error) = &outcome {
+        mark_generation_interrupted(&app, &node_id, &node_type.as_str(), node_params, error);
+    }
+    outcome
 }
 
 /// 取消生成（方案 3.4）：已完成的张数正常保留，由生成汇总逻辑落库。
 #[tauri::command]
 pub fn ai_cancel_generation(request_id: String) -> Result<(), String> {
-    if let Some(notify) = cancel_registry().lock().unwrap().get(&request_id) {
+    // 先摘除再唤醒：唤醒只能覆盖「此刻已注册」的等待者，尚未被首次调度的
+    // 排队槽位注册不上——它们以注册表里查无此请求作为取消判据（见槽位
+    // 循环内的核对）。
+    if let Some(notify) = cancel_registry().lock().unwrap().remove(&request_id) {
         notify.notify_waiters();
     }
     Ok(())
 }
 
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn error_message_rules() {
-        let v: Value = serde_json::from_str(r#"{"error": {"message": "kquota"}}"#).unwrap();
-        assert_eq!(read_api_error_message(&v), "kquota");
-        let nested: Value = serde_json::from_str(r#"{"msg": "{\"error\":{\"message\":\"inner\"}}"}"#).unwrap();
-        assert_eq!(read_api_error_message(&nested), "inner");
-        assert_eq!(status_error(401).unwrap().contains("认证"), true);
-        assert_eq!(status_error(429).unwrap().contains("限流"), true);
-    }
-
-    /// 全部渠道被挡住时调度报错文案的细分：冷却中如实告知自动恢复时长
-    /// 与手动恢复入口，停用告知检查 Key 或恢复——不再一律说「请添加或
-    /// 启用渠道」（渠道明明都启用了，2026-11-06 用户反馈的误导文案）。
-    #[test]
-    fn scheduling_blocked_channel_messages() {
-        use crate::db::AI_CHANNEL_SCHEMA_SQL;
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
-        let seed = |id: &str, status: &str, cooldown: i64| {
-            conn.execute(
-                "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, model, enabled, status, cooldown_until_ms, sort_order, created_at, updated_at) \
-                 VALUES (?1, ?1, 'openai', 'https://x.example', 'k', 'm', 1, ?2, ?3, 0, '', '')",
-                rusqlite::params![id, status, cooldown],
-            )
-            .unwrap();
-        };
-        let sched = scheduling::Scheduling {
-            strategy: "balance".to_string(),
-            price_weight: 40,
-            failover: false,
-            auto_disable_auth: true,
-            cooldown_ms: 300_000,
-            manual_channel_id: String::new(),
-            concurrency: 4,
-        };
-        // 冷却场景：两条启用渠道全部冷却中 → Err 文案含「冷却」与「恢复」，
-        // 不含误导的「添加或启用」（渠道明明都启用了）
-        seed("c1", "normal", 4_102_444_800_000); // 2100-01-01
-        seed("c2", "normal", 4_102_444_800_000);
-        let err = scheduling::ordered_channel_targets(&conn, &sched).unwrap_err();
-        assert!(err.contains("冷却"), "{err}");
-        assert!(err.contains("恢复"), "{err}");
-        assert!(!err.contains("添加或启用"), "{err}");
-        // 恢复（清冷却）一条后重新可调度
-        conn.execute(
-            "UPDATE ai_channels SET cooldown_until_ms = ?1 WHERE id = 'c2'",
-            rusqlite::params![0i64],
-        )
-        .unwrap();
-        assert!(scheduling::ordered_channel_targets(&conn, &sched).is_ok());
-        // 全部自动停用：文案含「停用」
-        conn.execute("UPDATE ai_channels SET status = 'auto_disabled'", []).unwrap();
-        let err = scheduling::ordered_channel_targets(&conn, &sched).unwrap_err();
-        assert!(err.contains("停用"), "{err}");
-        // 混合（c1 冷却 + c2 停用）：合并计数文案
-        conn.execute(
-            "UPDATE ai_channels SET status = 'normal', cooldown_until_ms = ?1 WHERE id = 'c1'",
-            rusqlite::params![4_102_444_800_000i64],
-        )
-        .unwrap();
-        let err = scheduling::ordered_channel_targets(&conn, &sched).unwrap_err();
-        assert!(err.contains("1 条限流冷却中") && err.contains("1 条已自动停用"), "{err}");
-    }
-
-    /// Key 解不开的渠道（库是从别的电脑 / 系统账户迁来的）必须被剔出调度，
-    /// 且不改写渠道状态（解不开是本机密钥材料的问题，不是渠道故障——
-    /// 带着密文去请求会被 401 误判成「鉴权失败」自动停用）；手动策略钉在
-    /// 它上面、或只剩这类渠道时，报「重新输入」而不是「添加或启用渠道」。
-    /// 测速 / 拉模型清单走 load_channel，同样直接报。
-    #[test]
-    fn locked_channel_keys_are_skipped_and_reported() {
-        use crate::db::AI_CHANNEL_SCHEMA_SQL;
-        use crate::secret::LOCKED_HINT;
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )
-        .unwrap();
-        let seed = |id: &str, key: &str| {
-            conn.execute(
-                "INSERT INTO ai_channels (id, name, protocol, base_url, api_key, model, enabled, status, cooldown_until_ms, sort_order, created_at, updated_at) \
-                 VALUES (?1, ?1, 'openai', 'https://x.example', ?2, 'm', 1, 'normal', 0, 0, '', '')",
-                rusqlite::params![id, key],
-            )
-            .unwrap();
-        };
-        let sched = |strategy: &str, manual: &str| scheduling::Scheduling {
-            strategy: strategy.to_string(),
-            price_weight: 40,
-            failover: false,
-            auto_disable_auth: true,
-            cooldown_ms: 300_000,
-            manual_channel_id: manual.to_string(),
-            concurrency: 4,
-        };
-        seed("fine", "sk-plain");
-        seed("moved", "sealed:v1:quantum:AAAA");
-
-        let targets = scheduling::ordered_channel_targets(&conn, &sched("balance", "")).unwrap();
-        assert_eq!(
-            targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            vec!["fine"]
-        );
-        assert_eq!(
-            targets[0].api_key, "sk-plain",
-            "解得开的 Key 以明文进入请求"
-        );
-        let status: String = conn
-            .query_row(
-                "SELECT status FROM ai_channels WHERE id = 'moved'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(status, "normal", "剔出调度不得改写渠道状态");
-        let err =
-            scheduling::ordered_channel_targets(&conn, &sched("manual", "moved")).unwrap_err();
-        assert!(err.contains(LOCKED_HINT), "手动策略钉在解不开的渠道：{err}");
-
-        // 测速 / 拉模型清单读单条渠道：解不开直接报，不带着密文去请求。
-        // （AiChannelRow 刻意不派生 Debug：明文 Key 不该有被 {:?} 打进日志的路径。）
-        let load_err = |id: &str| match load_channel(&conn, id) {
-            Err(error) => error,
-            Ok(_) => panic!("渠道 {id} 应读取失败"),
-        };
-        let err = load_err("moved");
-        assert!(
-            err.contains("moved") && err.contains(LOCKED_HINT),
-            "单条读取应点名渠道并说明原因：{err}"
-        );
-        assert_eq!(load_channel(&conn, "fine").unwrap().api_key, "sk-plain");
-        assert!(load_err("nope").contains("渠道不存在"));
-
-        conn.execute("DELETE FROM ai_channels WHERE id = 'fine'", [])
-            .unwrap();
-        let err = scheduling::ordered_channel_targets(&conn, &sched("balance", "")).unwrap_err();
-        assert!(err.contains(LOCKED_HINT), "只剩解不开的渠道：{err}");
-        assert!(!err.contains("添加或启用"), "{err}");
-    }
-
-    #[test]
-    fn payload_parsing_rules() {
-        let ok: Value = serde_json::from_str(r#"{"data":[{"b64_json":"QUJD"}]}"#).unwrap();
-        assert_eq!(parse_openai_payload(&ok).unwrap(), vec!["data:image/png;base64,QUJD"]);
-        let code_err: Value = serde_json::from_str(r#"{"code": 1001, "msg": "bad key"}"#).unwrap();
-        assert_eq!(parse_openai_payload(&code_err).unwrap_err(), "bad key");
-        let empty: Value = serde_json::from_str(r#"{"data": []}"#).unwrap();
-        // 空数组在 JS 里为真值 → data 被选中 → 走「未知格式」分支（sheengo 同行为）
-        assert!(parse_openai_payload(&empty).unwrap_err().contains("无法识别"));
-        let no_keys: Value = serde_json::from_str(r#"{"foo": 1}"#).unwrap();
-        assert!(parse_openai_payload(&no_keys).unwrap_err().contains("无法识别"));
-        let bare: Value = serde_json::from_str(r#"{}"#).unwrap();
-        assert!(parse_openai_payload(&bare).unwrap_err().contains("没有返回任何图片"));
-        let gem: Value = serde_json::from_str(
-            r#"{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"QUJD"}}]}}]}"#,
-        )
-        .unwrap();
-        assert_eq!(parse_gemini_payload(&gem).unwrap(), vec!["data:image/png;base64,QUJD"]);
-        let blocked: Value = serde_json::from_str(r#"{"promptFeedback":{"blockReason":"SAFETY"}}"#).unwrap();
-        assert!(parse_gemini_payload(&blocked).unwrap_err().contains("SAFETY"));
-    }
-
-    #[test]
-    fn base_url_rules() {
-        assert_eq!(openai_api_url("https://api.openai.com", "/images/generations"), "https://api.openai.com/v1/images/generations");
-        assert_eq!(openai_api_url("https://relay.example.com/v1/", "/images/edits"), "https://relay.example.com/v1/images/edits");
-        assert_eq!(gemini_base_url("https://generativelanguage.googleapis.com"), "https://generativelanguage.googleapis.com/v1beta");
-        assert_eq!(gemini_base_url("https://proxy.example.com/v1beta"), "https://proxy.example.com/v1beta");
-        assert_eq!(gemini_model_name("models/gemini-2.5-flash"), "gemini-2.5-flash");
-    }
-
-    #[test]
-    fn channel_proxy_resolution_rules() {
-        // 渠道级优先（含 trim）。
-        assert_eq!(resolve_channel_proxy(" http://127.0.0.1:7890 ", "http://global:1"), Some("http://127.0.0.1:7890".to_string()));
-        // 渠道留空回退全局（含 trim 与纯空白等价空）。
-        assert_eq!(resolve_channel_proxy("", " http://global:1 "), Some("http://global:1".to_string()));
-        assert_eq!(resolve_channel_proxy("   ", "http://global:1"), Some("http://global:1".to_string()));
-        // 都空 = 直连（None，保持 reqwest 默认探测行为不变）。
-        assert_eq!(resolve_channel_proxy("", ""), None);
-        assert_eq!(resolve_channel_proxy("  ", "   "), None);
-    }
-
-    #[test]
-    fn ai_client_proxy_build_rules() {
-        // 无代理：与旧版同构，构造成功。
-        assert!(build_ai_client(300, None).is_ok());
-        // 显式代理：http 与 socks5 都应可构造（socks 由 reqwest socks feature 接线）。
-        assert!(build_ai_client(300, Some("http://127.0.0.1:7890")).is_ok());
-        assert!(build_ai_client(300, Some("socks5://127.0.0.1:7891")).is_ok());
-        // 非法地址：构造期报错且文案带原地址（normalize_proxy 已拦大多数，这里是最后防线）。
-        let err = build_ai_client(300, Some("http://"));
-        assert!(err.is_err());
-        assert!(err.unwrap_err().contains("代理地址无效"));
-    }
-}
+mod tests;
 
 #[cfg(test)]
 pub(crate) mod test_support {
     //! 协议单测共用：极简 mock HTTP 服务器。
     use std::io::{Read as _, Write as _};
 
-    /// 极简 mock HTTP 服务器：读全请求（头 + content-length body）再响应，
-    /// 可服务多个连接——读一次就关会在请求分片到达时触发 RST 丢响应。
+    /// 读全一次请求（头 + content-length body）：只读一次就关会在请求分片
+    /// 到达时触发 RST 丢响应。
+    fn read_request(stream: &mut std::net::TcpStream) {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&buf[..pos]).to_lowercase();
+                        let cl: usize = headers
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
+                            .unwrap_or(0);
+                        if buf.len() >= pos + 4 + cl {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn response_head(status: u16, content_type: &str, len: usize) -> String {
+        format!(
+            "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+        )
+    }
+
+    /// 极简 mock HTTP 服务器（JSON 响应），可服务多个连接。
     pub(super) fn spawn_mock(status: u16, body: &'static str) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
             for _ in 0..4 {
                 let Ok((mut stream, _)) = listener.accept() else { break };
-                let mut buf: Vec<u8> = Vec::new();
-                let mut chunk = [0u8; 4096];
-                loop {
-                    match stream.read(&mut chunk) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            buf.extend_from_slice(&chunk[..n]);
-                            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                                let headers = String::from_utf8_lossy(&buf[..pos]).to_lowercase();
-                                let cl: usize = headers
-                                    .lines()
-                                    .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0)))
-                                    .unwrap_or(0);
-                                if buf.len() >= pos + 4 + cl {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                let resp = format!(
-                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
+                read_request(&mut stream);
+                let mut resp = response_head(status, "application/json", body.len());
+                resp.push_str(body);
                 let _ = stream.write_all(resp.as_bytes());
                 let _ = stream.flush();
             }
@@ -978,4 +849,36 @@ pub(crate) mod test_support {
         format!("http://{addr}")
     }
 
+    /// 任意响应体版本：content_type 与字节内容可指定（非 JSON 错误页、
+    /// 图片字节等），body 所有权移入监听线程，只服务一次连接。
+    pub(super) fn spawn_mock_bytes(status: u16, content_type: &str, body: Vec<u8>) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            read_request(&mut stream);
+            let mut resp = response_head(status, content_type, body.len()).into_bytes();
+            resp.extend_from_slice(&body);
+            let _ = stream.write_all(&resp);
+            let _ = stream.flush();
+        });
+        format!("http://{addr}")
+    }
+
+    /// 响应体传输中挂起的服务端：发完响应头（已声明 Content-Length）后
+    /// 不发响应体也不关连接——复现「headers 已到、base64 图片还在传」的
+    /// 窗口，响应体读取若不可取消就会一直卡在这里。
+    pub(super) fn spawn_stalled_body_mock() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            read_request(&mut stream);
+            let _ = stream.write_all(response_head(200, "application/json", 64).as_bytes());
+            let _ = stream.flush();
+            // 占住连接直到测试进程退出（用例应在数秒内结束，远不到这里的时长）。
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        });
+        format!("http://{addr}")
+    }
 }

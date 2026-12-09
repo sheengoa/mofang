@@ -332,6 +332,65 @@ pub(crate) fn delete_node(conn: &Connection, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 启动复位：停在 generating 的生图节点改回 error。generating 只在生成任务
+/// 存活期间有意义——进程退出（崩溃、被杀、断电）后任务不复存在，而双保险
+/// 会拒绝对 generating 节点的一切后续生成，界面上又没有取消按钮可救，节点
+/// 就永久卡死。生成参数保留，产物列表清空（落盘产物从未登记进节点）。
+pub(crate) fn reset_stale_generating_nodes_on_conn(conn: &Connection) -> Result<usize, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, type, metadata FROM canvas_nodes WHERE type IN ('gen_image', 'image')")
+        .map_err(|e| e.to_string())?;
+    let nodes: Vec<(String, String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(|e| e.to_string())?;
+    let mut reset = 0usize;
+    for (id, node_type, metadata) in nodes {
+        let (NodeMeta::Image { params, status, .. } | NodeMeta::GenImage { params, status, .. }) =
+            parse_node_meta_lenient(&node_type, &metadata)
+        else {
+            continue;
+        };
+        if status != ImageNodeStatus::Generating {
+            continue;
+        }
+        let meta = serde_json::json!({
+            "kind": node_type,
+            "params": params,
+            "status": "error",
+            "error": "生成中断：应用上次退出时任务未完成，请重新生成",
+            "images": [],
+        });
+        // 只动节点行，不 bump 画布 updated_at：故障复位不该改变画布列表的
+        // 最近修改排序。
+        conn.execute(
+            "UPDATE canvas_nodes SET metadata = ?1, updated_at = ?2 WHERE id = ?3",
+            params![serde_json::to_string(&meta).map_err(|e| e.to_string())?, now_rfc3339(), id],
+        )
+        .map_err(|e| e.to_string())?;
+        reset += 1;
+    }
+    Ok(reset)
+}
+
+/// 应用句柄版（启动路径调用）：库锁不可用或复位出错只记日志、返回 0——
+/// 启动复位是尽力而为的兜底，不阻断启动。
+pub(crate) fn reset_stale_generating_nodes<R: Runtime>(app: &AppHandle<R>) -> usize {
+    let state = app.state::<DbState>();
+    let Ok(conn) = state.conn.lock() else {
+        log::warn!("[canvas] 生图节点启动复位跳过：数据库锁不可用");
+        return 0;
+    };
+    match reset_stale_generating_nodes_on_conn(&conn) {
+        Ok(n) => n,
+        Err(e) => {
+            log::warn!("[canvas] 生图节点启动复位失败：{e}");
+            0
+        }
+    }
+}
+
 /// 画布节点引用的媒体路径全集（resource_path + metadata.video_path）：
 /// 媒体服务启动扫描用——外部文件（盘选/拖入）的授权曾只存内存，升级或
 /// 重启后历史引用全部 404，按节点引用自愈补登记，免逐个重选。

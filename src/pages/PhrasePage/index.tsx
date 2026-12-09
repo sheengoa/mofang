@@ -69,6 +69,21 @@ export default function PhrasePage() {
     hint?: string;
     onConfirm: () => void | Promise<void>;
   } | null>(null);
+  // 删除失败反馈：store 失败时只 console+重抛，此前界面零反馈（缺陷）。
+  // 对齐资源页 resource-feedback 短反馈条范式，自动消失、不引全局 toast。
+  const [deleteFailedVisible, setDeleteFailedVisible] = useState(false);
+  const deleteFailedTimerRef = useRef<number | null>(null);
+  const showDeleteFailed = useCallback(() => {
+    if (deleteFailedTimerRef.current !== null) window.clearTimeout(deleteFailedTimerRef.current);
+    setDeleteFailedVisible(true);
+    deleteFailedTimerRef.current = window.setTimeout(() => {
+      setDeleteFailedVisible(false);
+      deleteFailedTimerRef.current = null;
+    }, 2200);
+  }, []);
+  useEffect(() => () => {
+    if (deleteFailedTimerRef.current !== null) window.clearTimeout(deleteFailedTimerRef.current);
+  }, []);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameName, setRenameName] = useState("");
 
@@ -483,10 +498,17 @@ export default function PhrasePage() {
     (id: string) => {
       setConfirmState({
         message: t("phrases.confirmDelete"),
-        onConfirm: () => deletePhrase(id),
+        onConfirm: async () => {
+          try {
+            await deletePhrase(id);
+          } catch {
+            // 删除失败不再静默（store 只 console+重抛）：反馈条可见告知。
+            showDeleteFailed();
+          }
+        },
       });
     },
-    [deletePhrase, t],
+    [deletePhrase, showDeleteFailed, t],
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -496,11 +518,16 @@ export default function PhrasePage() {
       message: t("phrases.confirmDeleteSelected", { count: ids.length }),
       hint: t("phrases.confirmDeleteHint"),
       onConfirm: async () => {
-        await deletePhrases(ids);
-        exitSelection();
+        try {
+          await deletePhrases(ids);
+          exitSelection();
+        } catch {
+          // 失败时保留选择状态便于重试，反馈条告知失败。
+          showDeleteFailed();
+        }
       },
     });
-  }, [deletePhrases, exitSelection, selectedCount, selectedIds, t]);
+  }, [deletePhrases, exitSelection, selectedCount, selectedIds, showDeleteFailed, t]);
 
   const handleSearchChange = useCallback((value: string) => {
     exitSelection();
@@ -517,9 +544,13 @@ export default function PhrasePage() {
       message: t("phrases.confirmDeleteGroup"),
       hint: t("phrases.confirmDeleteHint"),
       onConfirm: async () => {
-        await deleteGroup(id);
-        if (groups.length <= 1) {
-          setManageGroupsOpen(false);
+        try {
+          await deleteGroup(id);
+          if (groups.length <= 1) {
+            setManageGroupsOpen(false);
+          }
+        } catch {
+          showDeleteFailed();
         }
       },
     });
@@ -561,6 +592,12 @@ export default function PhrasePage() {
           }
           backLabel={t("common.backToList")}
         />
+        {/* 详情视图同样可达删除（onDelete 通道），失败反馈两处都要渲染。 */}
+        {deleteFailedVisible && (
+          <div className="resource-feedback error" role="status" aria-live="polite">
+            {t("phrases.deleteFailed")}
+          </div>
+        )}
         {confirmState && (
           <ConfirmDialog
             message={confirmState.message}
@@ -694,6 +731,12 @@ export default function PhrasePage() {
         onClose={() => setManageGroupsOpen(false)}
         onAddGroup={openNewGroup}
       />
+
+      {deleteFailedVisible && (
+        <div className="resource-feedback error" role="status" aria-live="polite">
+          {t("phrases.deleteFailed")}
+        </div>
+      )}
 
       {confirmState && (
         <ConfirmDialog

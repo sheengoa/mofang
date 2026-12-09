@@ -606,6 +606,10 @@ export function createRecordsStore() {
         await invoke("set_clipboard_record_pinned", { ids, pinned });
       } catch (e) {
         console.error("Failed to set clipboard record pinned:", e);
+        // 失败同样重载：乐观打标被后端口径回滚，星标不停留在假成功态；
+        // 重抛给调用方呈现可见反馈（此前只 console，用户无从感知）。
+        get().loadRecords();
+        throw e;
       }
       get().loadRecords();
     },

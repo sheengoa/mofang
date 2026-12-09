@@ -55,7 +55,19 @@ export function ConfirmDialog({ message, hint, onConfirm, onCancel, onDismiss }:
             className="dialog-btn save"
             onClick={() => {
               onCancel();
-              void onConfirm();
+              // onConfirm 可能是 async（删除/取消等异步操作）：保持同步派发
+              // （点击即执行，既有调用方与测试都按同步语义断言），返回的
+              // Promise 统一兜底接住拒绝，同步抛错一并兜进 catch——不再产生
+              // Unhandled Rejection。失败的可见反馈由各调用方在 onConfirm
+              // 内自行呈现（资源/剪切板/快捷输入页有反馈条）。
+              try {
+                const result = onConfirm();
+                if (result instanceof Promise) {
+                  void result.catch(() => {});
+                }
+              } catch {
+                // 同步抛错兜底。
+              }
             }}
           >
             {t("common.confirm")}

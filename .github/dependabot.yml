@@ -1,0 +1,16 @@
+# 第三方 Action 的钉版升级：两个工作流里的 `uses:` 都钉在提交哈希上
+# （理由见 ci.yml 顶部注释），哈希本身不会自己往前走——这里按月检查一次，
+# 有新版本就提 PR。行尾注释 `# vX.Y.Z` / `# master` 是 Dependabot 认的
+# 跟踪目标：前者跟到同大版本的最新标签，后者跟到分支最新提交。
+#
+# 按月而非按天：这些 Action 的更新对本项目几乎没有功能意义，高频 PR 只是
+# 噪音；安全补丁类更新 GHSA 公告时手动提前跑一次即可。
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "ci"
+      include: "scope"

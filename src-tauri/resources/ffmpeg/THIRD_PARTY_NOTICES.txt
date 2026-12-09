@@ -1,0 +1,86 @@
+MoFang (墨坊) — Third-Party Notices
+===================================
+
+MoFang itself is licensed under the MIT License. The application also ships
+with third-party software under other licenses. This file gives the notices
+for those components, and covers only the components named below.
+
+  本目录的 ffmpeg 是第三方软件，按 LGPL-3.0-or-later 许可分发。许可证全文在
+  本目录（COPYING.LGPLv3、COPYING.GPLv3），对应源码的获取地址见下文；以下
+  英文内容为准。
+
+
+FFmpeg
+------
+
+Product      FFmpeg (https://ffmpeg.org)
+File         ffmpeg.exe (Windows x64) / ffmpeg (Linux x64)
+Used by      MoFang for video frame extraction, video trimming, GIF
+             conversion and audio-track extraction for transcription.
+             MoFang starts it as a separate program; it is not linked into
+             the MoFang application.
+License      GNU Lesser General Public License, version 3 or later
+             (LGPL-3.0-or-later). The LGPL version 3 incorporates the terms
+             of the GNU General Public License, version 3. Full copies of
+             both licenses are included in this directory:
+               COPYING.LGPLv3 — GNU Lesser General Public License v3
+               COPYING.GPLv3  — GNU General Public License v3
+Copyright    The ffmpeg program and the libraries compiled into it are
+             copyrighted by their respective authors. Their copyright and
+             license notices are part of the corresponding source code.
+No warranty  This program is distributed in the hope that it will be
+             useful, but WITHOUT ANY WARRANTY; see the license texts for
+             details.
+
+Origin of this copy
+
+  The file shipped here is an unmodified copy taken from a build published
+  by the FFmpeg-Builds project (formerly known as BtbN/FFmpeg-Builds). It is
+  the "lgpl" variant, which leaves out the libraries that are licensed under
+  the GNU GPL only (for example x264 and x265).
+
+    Build project    https://github.com/FFmpeg-Builds/FFmpeg-Builds
+    Release          https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45
+    FFmpeg version   N-129410-g7deb6639f9
+    Archives taken from
+                     ffmpeg-N-129410-g7deb6639f9-win64-lgpl.zip
+                       SHA-256  b63089a6e0f4f5d15f5e7f84b230277dedbe1d5db23f0ab0b21200589ce58237
+                     ffmpeg-N-129410-g7deb6639f9-linux64-lgpl.tar.xz
+                       SHA-256  0b657db17dd40917b19e8cf79a5c8808f15f1d9c21150d731df4fd9bb6ecba8b
+    Files shipped here, with their SHA-256
+                     ffmpeg.exe  b129fd21a9a826c4dfc1c01327cf36b50cb4b7aca026f15a1cfb32573c2fa8f5
+                     ffmpeg      903905295dd9eb183a49be14248f3d78cfc34eaf2a53a653cff18b5e750a06b2
+
+Corresponding source code
+
+  The corresponding source of this binary is public. It is not operated by
+  the MoFang project.
+
+  1. FFmpeg, at the exact revision this binary was built from:
+       https://github.com/FFmpeg/FFmpeg/commit/7deb6639f90c4adaa43084c0cd268bb7ab711f19
+     This is the GitHub mirror of the official repository
+       https://git.ffmpeg.org/ffmpeg.git
+
+  2. The third-party libraries compiled into the binary, and the scripts
+     that build them, as used by the build project at the time of this
+     build. Each script in the scripts.d/ directory names the upstream
+     source and revision of one library:
+       https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/c749f2e6531ef8ff4b83c5babe7af739d5243aa6
+
+Your rights
+
+  You may use, copy and redistribute this program under the terms of the
+  license. You may replace it with any other build of ffmpeg, including a
+  modified one: MoFang uses the ffmpeg in this directory only if it starts
+  successfully, and otherwise falls back to an ffmpeg found on the system
+  PATH.
+
+Libraries inside this ffmpeg binary
+
+  The build statically links third-party libraries (codecs and support
+  libraries) that come from their own projects under their own licenses:
+  permissive licenses, older versions of the LGPL, and other weak copyleft
+  licenses. `ffmpeg -version` prints the configuration of this binary.
+  FFmpeg's overview of its own licensing, and of its optional libraries, is
+  at https://ffmpeg.org/legal.html. That page also covers patent and
+  trademark matters, which these notices do not address.

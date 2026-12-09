@@ -79,11 +79,142 @@ pub(crate) fn serialize_resource_record(
         .map_err(|e| format!("序列化记录失败: {e}"))
 }
 
-/// 事务内落 trash_items 行（与记录删除同事务，保证原子性）。
+/// 回收站条目随带的文本历史体积预算（单条记录，字节）：单版上限 10 MB ×
+/// 最多 20 版的记录不设限会让一条回收站记录膨胀到上百 MB；超出只带最新的
+/// 若干版（标注与标签体积很小，全量携带）。
+const TRASH_TEXT_VERSIONS_BUDGET: i64 = 256 * 1024;
+
+/// 侧表随行序列化：标注 / 文本历史 / 标签都挂在 record_id 上，记录行删除时
+/// 级联清掉，不带上的话「删除 → 从回收站恢复」就静默丢数据。结果另存
+/// trash_items.side_json，不混进 record_json——record_json 整列随回收站列表
+/// 读取；且旧版本二进制会把陌生键当列名拼进回插 INSERT、整条恢复失败，
+/// 独立列下旧版本只是照旧不带侧表。三类全空返回 None；读取失败只记日志
+/// 并当作没有（不阻断删除，与 api_key_label 同口径）。
+pub(crate) fn serialize_record_side_tables(
+    conn: &rusqlite::Connection,
+    record_id: &str,
+) -> Result<Option<String>, String> {
+    let mut side = serde_json::Map::new();
+    for (key, rows) in [
+        ("annotations", trash_annotations_json(conn, record_id)),
+        ("text_versions", trash_text_versions_json(conn, record_id)),
+        (
+            "tags",
+            get_record_tags_conn(conn, record_id)
+                .map(|names| names.into_iter().map(serde_json::Value::from).collect()),
+        ),
+    ] {
+        match rows {
+            Ok(rows) if !rows.is_empty() => {
+                side.insert(key.to_string(), serde_json::Value::Array(rows));
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("回收站记录随带 {key} 失败（record={record_id}）: {e}"),
+        }
+    }
+    if side.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(&serde_json::Value::Object(side))
+        .map(Some)
+        .map_err(|e| format!("序列化侧表失败: {e}"))
+}
+
+/// 查询列形态的 side_json（COALESCE 成空串）转回可选引用：空串即无侧表。
+fn side_json_arg(raw: &str) -> Option<&str> {
+    (!raw.is_empty()).then_some(raw)
+}
+
+/// 标注随行序列化（旧 → 新，按写入顺序）。
+fn trash_annotations_json(
+    conn: &rusqlite::Connection,
+    record_id: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, start_offset, length, kind, anchor_text, created_at
+             FROM resource_annotations WHERE record_id = ?1 ORDER BY rowid",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![record_id], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "start_offset": row.get::<_, i64>(1)?,
+                "length": row.get::<_, i64>(2)?,
+                "kind": row.get::<_, String>(3)?,
+                "anchor_text": row.get::<_, String>(4)?,
+                "created_at": row.get::<_, String>(5)?,
+            }))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+/// 文本历史随行序列化：输出按旧 → 新（回插按数组顺序进行，rowid 时序即
+/// 版本时序）。预算语义是「最新的连续一段」：从最新一版往旧累加，遇到装
+/// 不下的一版即止——最新一版本身就超预算时一版都不带，其后更小的旧版本
+/// 也不带（宁可少带，不留下时序空洞）。先只取 id 与字节数定下范围，再按
+/// 主键取内容：直接 SELECT content 会把全部版本（10 MB × 20 版）物化进
+/// 内存，预算只裁了输出没裁读取。
+fn trash_text_versions_json(
+    conn: &rusqlite::Connection,
+    record_id: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let mut budget_stmt = conn
+        .prepare(
+            "SELECT id, byte_size FROM resource_text_versions
+             WHERE record_id = ?1 ORDER BY rowid DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = budget_stmt
+        .query_map(params![record_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut kept: Vec<String> = Vec::new();
+    let mut budget = TRASH_TEXT_VERSIONS_BUDGET;
+    for row in rows {
+        let (id, byte_size) = row.map_err(|e| e.to_string())?;
+        if byte_size > budget {
+            break;
+        }
+        budget -= byte_size;
+        kept.push(id);
+    }
+    drop(budget_stmt);
+    let mut out = Vec::with_capacity(kept.len());
+    for id in &kept {
+        let version = conn
+            .query_row(
+                "SELECT id, content, byte_size, source, created_at
+                 FROM resource_text_versions WHERE id = ?1",
+                params![id],
+                |row| {
+                    Ok(serde_json::json!({
+                        "id": row.get::<_, String>(0)?,
+                        "content": row.get::<_, String>(1)?,
+                        "byte_size": row.get::<_, i64>(2)?,
+                        "source": row.get::<_, String>(3)?,
+                        "created_at": row.get::<_, String>(4)?,
+                    }))
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        out.push(version);
+    }
+    out.reverse();
+    Ok(out)
+}
+
+/// 事务内落 trash_items 行（与记录删除同事务，保证原子性）。side_json 是随
+/// 行携带的侧表数据（serialize_record_side_tables），调用方必须在记录行
+/// 删除之前序列化——侧表随记录行级联清除。
 pub(crate) fn insert_trash_item_in_tx(
     tx: &rusqlite::Transaction,
     record_id: &str,
     record_json: &str,
+    side_json: Option<&str>,
     resource_path: &str,
     library_root: &Path,
 ) -> Result<TrashedResourceFile, String> {
@@ -102,12 +233,13 @@ pub(crate) fn insert_trash_item_in_tx(
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default();
     tx.execute(
-        "INSERT INTO trash_items (id, record_id, record_json, file_name, original_group, original_path, trash_dir, trashed_at, trashed_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO trash_items (id, record_id, record_json, side_json, file_name, original_group, original_path, trash_dir, trashed_at, trashed_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             trash_id,
             record_id,
             record_json,
+            side_json,
             file_name,
             original_group,
             resource_path,
@@ -375,6 +507,8 @@ pub(crate) fn archive_resource_record_to_trash(
     resource_path: &str,
 ) -> Result<(), String> {
     let record_json = serialize_resource_record(conn, record_id)?;
+    // 侧表同样在记录行删除之前序列化（随行级联清除）。
+    let side_json = serialize_record_side_tables(conn, record_id)?;
     let now_ms = now_ms();
     let trash_id = uuid::Uuid::new_v4().to_string();
     let trash_dir = format!(
@@ -389,12 +523,13 @@ pub(crate) fn archive_resource_record_to_trash(
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default();
     conn.execute(
-        "INSERT INTO trash_items (id, record_id, record_json, file_name, original_group, original_path, trash_dir, trashed_at, trashed_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO trash_items (id, record_id, record_json, side_json, file_name, original_group, original_path, trash_dir, trashed_at, trashed_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             trash_id,
             record_id,
             record_json,
+            side_json.as_deref(),
             file_name,
             original_group,
             resource_path,
@@ -417,25 +552,27 @@ fn compensate_trash_item<R: Runtime>(app: &AppHandle<R>, trash_id: &str) {
     let Ok(conn) = state.conn.lock() else {
         return;
     };
-    let record_json: Option<String> = conn
+    let trashed: Option<(String, String)> = conn
         .query_row(
-            "SELECT record_json FROM trash_items WHERE id = ?1",
+            "SELECT record_json, COALESCE(side_json, '') FROM trash_items WHERE id = ?1",
             params![trash_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .ok();
     let _ = conn.execute("DELETE FROM trash_items WHERE id = ?1", params![trash_id]);
-    if let Some(json) = record_json {
-        if let Err(e) = reinsert_record_from_json(&conn, &json) {
+    if let Some((json, side_json)) = trashed {
+        if let Err(e) = reinsert_record_from_json(&conn, &json, side_json_arg(&side_json)) {
             log::warn!("回收站补偿回插记录失败（trash={trash_id}）: {e}");
         }
     }
 }
 
-/// 从 record_json 回插 clipboard_records 行；带回 api_key_label。
+/// 从 record_json 回插 clipboard_records 行；带回 api_key_label 与侧表
+/// （标注 / 文本历史 / 标签，取自 trash_items.side_json，旧条目为空）。
 pub(crate) fn reinsert_record_from_json(
     conn: &rusqlite::Connection,
     record_json: &str,
+    side_json: Option<&str>,
 ) -> Result<(), String> {
     let parsed: serde_json::Value =
         serde_json::from_str(record_json).map_err(|e| format!("解析记录失败: {e}"))?;
@@ -482,8 +619,8 @@ pub(crate) fn reinsert_record_from_json(
     );
     conn.execute(&sql, params_from_iter(values.iter()))
         .map_err(|e| format!("回插记录失败: {e}"))?;
+    let record_id = object.get("id").and_then(|v| v.as_str()).unwrap_or("");
     if let Some(serde_json::Value::String(label)) = label {
-        let record_id = object.get("id").and_then(|v| v.as_str()).unwrap_or("");
         if !record_id.is_empty() {
             let _ = conn.execute(
                 "INSERT OR REPLACE INTO api_key_labels (record_id, label) VALUES (?1, ?2)",
@@ -491,7 +628,89 @@ pub(crate) fn reinsert_record_from_json(
             );
         }
     }
+    // 侧表按回插后的最终 id 挂回：恢复路径可能已级联改写 JSON 里的 id
+    // （落位路径变化时 resource-file 形态的 id 随路径变）。旧条目没有
+    // side_json，自然跳过。
+    if let Some(side_json) = side_json.filter(|_| !record_id.is_empty()) {
+        restore_record_side_tables(conn, side_json, record_id);
+    }
     Ok(())
+}
+
+/// 回插侧表（标注 / 文本历史 / 标签，取自 trash_items.side_json）。前提是
+/// 主记录行已回插成功；此时侧表写失败只记日志、不中断恢复——少几条标注的
+/// 记录也好过整条恢复失败。同 id 现存行的侧表随主行替换（INSERT OR REPLACE
+/// 的隐式删除触发级联）一并被入桶时刻的数据覆盖，与主行整行覆盖同一语义。
+fn restore_record_side_tables(
+    conn: &rusqlite::Connection,
+    side_json: &str,
+    record_id: &str,
+) {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(side_json) else {
+        log::warn!("回收站恢复侧表失败：side_json 不是合法 JSON（record={record_id}）");
+        return;
+    };
+    let Some(object) = parsed.as_object() else {
+        return;
+    };
+    let text = |item: &serde_json::Value, key: &str| {
+        item.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string()
+    };
+    let number = |item: &serde_json::Value, key: &str| {
+        item.get(key).and_then(|v| v.as_i64()).unwrap_or_default()
+    };
+    if let Some(serde_json::Value::Array(annotations)) = object.get("annotations") {
+        for item in annotations {
+            let done = conn.execute(
+                "INSERT OR REPLACE INTO resource_annotations
+                 (id, record_id, start_offset, length, kind, anchor_text, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    text(item, "id"),
+                    record_id,
+                    number(item, "start_offset"),
+                    number(item, "length"),
+                    text(item, "kind"),
+                    text(item, "anchor_text"),
+                    text(item, "created_at"),
+                ],
+            );
+            if let Err(e) = done {
+                log::warn!("回收站恢复标注失败（record={record_id}）: {e}");
+            }
+        }
+    }
+    if let Some(serde_json::Value::Array(versions)) = object.get("text_versions") {
+        for item in versions {
+            let done = conn.execute(
+                "INSERT OR REPLACE INTO resource_text_versions
+                 (id, record_id, content, byte_size, source, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    text(item, "id"),
+                    record_id,
+                    text(item, "content"),
+                    number(item, "byte_size"),
+                    text(item, "source"),
+                    text(item, "created_at"),
+                ],
+            );
+            if let Err(e) = done {
+                log::warn!("回收站恢复文本历史失败（record={record_id}）: {e}");
+            }
+        }
+    }
+    if let Some(serde_json::Value::Array(tags)) = object.get("tags") {
+        let names: Vec<String> = tags
+            .iter()
+            .filter_map(|tag| tag.as_str().map(str::to_string))
+            .collect();
+        if !names.is_empty() {
+            if let Err(e) = relink_record_tags(conn, record_id, &names) {
+                log::warn!("回收站恢复标签失败（record={record_id}）: {e}");
+            }
+        }
+    }
 }
 
 pub(crate) fn list_trash_items_internal<R: Runtime>(
@@ -559,9 +778,12 @@ pub(crate) fn list_trash_items_internal<R: Runtime>(
         .collect())
 }
 
+/// 回收站列表命令壳：async + 卸载。同步版本的函数体跑在 UI 线程上，而
+/// 列表要先枚举系统回收站（Windows 上走 Shell COM，条目多时上百毫秒）再
+/// 逐条对账——打开回收站面板就卡住窗口与全部 IPC。
 #[tauri::command]
-pub fn list_trash_items(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
-    list_trash_items_internal(&app)
+pub async fn list_trash_items(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    blocking_io(move || list_trash_items_internal(&app)).await
 }
 
 fn record_json_has_attachments(record_json: &str) -> bool {
@@ -663,11 +885,12 @@ pub(crate) fn restore_trash_item_on_conn(
     ops: &dyn TrashBackend,
     id: &str,
 ) -> Result<RestoreOutcome, String> {
-    let (record_id, record_json, original_path, trash_dir): (String, String, String, String) = conn
-        .query_row(
-            "SELECT record_id, record_json, original_path, trash_dir FROM trash_items WHERE id = ?1",
+    let (record_id, record_json, side_json, original_path, trash_dir): (String, String, String, String, String) =
+        conn.query_row(
+            "SELECT record_id, record_json, COALESCE(side_json, ''), original_path, trash_dir
+             FROM trash_items WHERE id = ?1",
             params![id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )
         .map_err(|e| format!("回收站条目不存在: {e}"))?;
 
@@ -751,7 +974,7 @@ pub(crate) fn restore_trash_item_on_conn(
         }
     }
 
-    reinsert_record_from_json(conn, &updated_json)?;
+    reinsert_record_from_json(conn, &updated_json, side_json_arg(&side_json))?;
     // 文件已实际回位/改指到存在的文件：缺失标志清零（record_json 带回的
     // 是入桶前的旧值，对 MetadataOnly 保留——文件仍缺失，如实维持）。
     // 用生效 id：id 已级联改写时旧 id 不再对应任何行。
@@ -915,18 +1138,19 @@ pub(crate) fn revive_trash_record_onto_path(
         return false;
     }
     let Ok(mut stmt) = conn.prepare(
-        "SELECT id, record_id, record_json FROM trash_items
+        "SELECT id, record_id, record_json, COALESCE(side_json, '') FROM trash_items
          WHERE file_name = ?1 COLLATE NOCASE
          ORDER BY trashed_ms DESC
          LIMIT 1",
     ) else {
         return false;
     };
-    let (trash_id, record_id, record_json) = match stmt.query_row(params![name], |row| {
+    let (trash_id, record_id, record_json, side_json) = match stmt.query_row(params![name], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
         ))
     }) {
         Ok(row) => row,
@@ -971,7 +1195,7 @@ pub(crate) fn revive_trash_record_onto_path(
         log::warn!("按名复活清理幽灵行失败（{new_text}）: {error}");
         return false;
     }
-    if let Err(error) = reinsert_record_from_json(conn, &updated_json) {
+    if let Err(error) = reinsert_record_from_json(conn, &updated_json, side_json_arg(&side_json)) {
         log::warn!("按名复活回插记录失败（{}）: {error}", new_path.display());
         return false;
     }

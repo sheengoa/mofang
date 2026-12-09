@@ -197,12 +197,24 @@ pub async fn ai_text_generate(
     // 取消注册：与生图共用一张注册表与同一个取消命令（ai_cancel_generation）。
     let notify = Arc::new(tokio::sync::Notify::new());
     cancel_registry().lock().unwrap().insert(request_id.clone(), notify.clone());
+    // 同一份取消等待贯穿全部渠道尝试（同生图槽位）：注册先于每次尝试前的
+    // 注册表核对，不存在「核对通过之后、新等待注册之前」被取消却唤不到的
+    // 窗口。
+    let cancel_fut = notify.notified();
+    tokio::pin!(cancel_fut);
 
     // 代理是 Client 级配置：按渠道最终代理各建一份流式 Client。
     let mut result_text = String::new();
     let mut last_error = String::new();
     let mut used_channel: Option<String> = None;
     for target in &targets {
+        // 每次尝试前核对取消注册表（同生图槽位）：本命令首次执行到这里的
+        // 等待尚未注册时发生的取消唤不到它（notify_waiters 不存许可），注册
+        // 表里查无此请求即为已取消；其后的取消由上面贯穿的等待直接生效。
+        if cancel_registry().lock().unwrap().get(&request_id).is_none() {
+            last_error = "__cancelled__".to_string();
+            break;
+        }
         let proxy = resolve_channel_proxy(&target.proxy, &settings.proxy);
         let client = match build_stream_client(proxy.as_deref()) {
             Ok(c) => c,
@@ -228,18 +240,18 @@ pub async fn ai_text_generate(
                 &target.model,
                 system.as_deref().unwrap_or(""),
                 prompt.trim(),
-                |delta| {
-                    acc.push_str(delta);
-                    *emitted_flag = true;
-                    let _ = app2.emit(
-                        "ai-text-chunk",
-                        json!({ "requestId": request_id2, "delta": delta }),
-                    );
-                },
-                notify.clone(),
-                settings.timeout_secs,
-            )
-            .await
+                    |delta| {
+                        acc.push_str(delta);
+                        *emitted_flag = true;
+                        let _ = app2.emit(
+                            "ai-text-chunk",
+                            json!({ "requestId": request_id2, "delta": delta }),
+                        );
+                    },
+                    &mut cancel_fut,
+                    settings.timeout_secs,
+                )
+                .await
         };
         match stream_result {
             Ok(_) => {

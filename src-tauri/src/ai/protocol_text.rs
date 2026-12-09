@@ -171,10 +171,10 @@ fn gemini_chat_full(payload: &Value) -> Result<String, String> {
 // ── 流式执行 ──
 
 /// 文本流式请求（双协议共用骨架）：连接/首包阶段按 ai_timeout 总超时；
-/// 读流阶段空闲超时 + 硬墙。取消用单个 pin 住的 notified 挂在每个等待点
-/// 上——Notified 首次 poll 后即持续注册在 Notify 的等待队列，直到被唤醒
-/// 或丢弃，notify_waiters 不会因任务在同步段运行而丢失（跨等待点的取消
-/// 永不漏）。增量经 on_delta 逐块回传；成功返回全文。
+/// 读流阶段空闲超时 + 硬墙。取消等待由调用方传入——同一份 pin 住的
+/// Notified 贯穿本次请求的全部等待点与全部渠道尝试（注册先于调用方的注册
+/// 表核对，不存在「核对通过之后、新等待注册之前」被取消却唤不到的窗口；
+/// 跨等待点的取消永不漏）。增量经 on_delta 逐块回传；成功返回全文。
 pub(super) async fn stream_chat(
     client: &reqwest::Client,
     protocol: &str,
@@ -184,7 +184,7 @@ pub(super) async fn stream_chat(
     system: &str,
     prompt: &str,
     mut on_delta: impl FnMut(&str),
-    notify: Arc<tokio::sync::Notify>,
+    cancel: &mut (impl std::future::Future<Output = ()> + Unpin),
     timeout_secs: u64,
 ) -> Result<String, String> {
     let is_gemini = protocol == "gemini";
@@ -207,13 +207,12 @@ pub(super) async fn stream_chat(
         request = request.bearer_auth(key);
     }
 
-    let mut cancel_fut = std::pin::pin!(notify.notified());
     let resp = tokio::select! {
         r = tokio::time::timeout(Duration::from_secs(timeout_secs.max(1)), request.send()) => match r {
             Ok(inner) => inner.map_err(|e| format!("请求失败：{}", reqwest_cause(&e)))?,
             Err(_) => return Err(format!("连接超时（{}s 没有响应）：可在 设置 → 画布 → 超时 调大", timeout_secs)),
         },
-        _ = &mut cancel_fut => return Err("__cancelled__".to_string()),
+        _ = &mut *cancel => return Err("__cancelled__".to_string()),
     };
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
@@ -237,7 +236,7 @@ pub(super) async fn stream_chat(
         // 中转站忽略 stream=true：整包兜底（取消钩子不撤）。
         let bytes = tokio::select! {
             r = resp.bytes() => r.map_err(|e| format!("响应读取失败：{e}"))?,
-            _ = &mut cancel_fut => return Err("__cancelled__".to_string()),
+            _ = &mut *cancel => return Err("__cancelled__".to_string()),
         };
         let payload: Value = serde_json::from_slice(&bytes).map_err(|e| format!("响应解析失败：{e}"))?;
         return if is_gemini { gemini_chat_full(&payload) } else { openai_chat_full(&payload) };
@@ -262,7 +261,7 @@ pub(super) async fn stream_chat(
             // 数据 chunk 竞速（未 biased 时随机择一，取消可能被排队数据
             // 拖到下一个等待点之后）。
             biased;
-            _ = &mut cancel_fut => return Err("__cancelled__".to_string()),
+            _ = &mut *cancel => return Err("__cancelled__".to_string()),
             r = tokio::time::timeout(idle, next_fut) => match r {
                 Ok(Some(c)) => c.map_err(|e| format!("响应读取失败：{}", reqwest_cause(&e)))?,
                 Ok(None) => break,
@@ -305,6 +304,17 @@ pub(super) async fn stream_chat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 永不触发的取消等待：Notify 持有在具名局部上（Notified 借用它），
+    /// tokio::pin! 的理由见 cancel 模块顶部。
+    macro_rules! never_cancel {
+        ($cancel:ident) => {
+            let notify = Arc::new(tokio::sync::Notify::new());
+            let cancel_fut = notify.notified();
+            tokio::pin!(cancel_fut);
+            let $cancel = &mut cancel_fut;
+        };
+    }
 
     #[test]
     fn sse_buffer_multibyte_split_across_chunks() {
@@ -449,6 +459,7 @@ mod tests {
         ]);
         let client = reqwest::Client::new();
         let mut seen = String::new();
+        never_cancel!(cancel);
         let text = stream_chat(
             &client,
             "openai",
@@ -458,7 +469,7 @@ mod tests {
             "",
             "打个招呼",
             |delta| seen.push_str(delta),
-            Arc::new(tokio::sync::Notify::new()),
+            cancel,
             30,
         )
         .await
@@ -475,6 +486,7 @@ mod tests {
             "data: [DONE]\n\n",
         ]);
         let client = reqwest::Client::new();
+        never_cancel!(cancel);
         let text = stream_chat(
             &client,
             "gemini",
@@ -484,7 +496,7 @@ mod tests {
             "",
             "续写",
             |_| {},
-            Arc::new(tokio::sync::Notify::new()),
+            cancel,
             30,
         )
         .await
@@ -501,6 +513,7 @@ mod tests {
             r#"{"choices":[{"message":{"content":"整包全文"}}]}"#,
         );
         let client = reqwest::Client::new();
+        never_cancel!(cancel);
         let text = stream_chat(
             &client,
             "openai",
@@ -510,7 +523,7 @@ mod tests {
             "",
             "p",
             |_| {},
-            Arc::new(tokio::sync::Notify::new()),
+            cancel,
             30,
         )
         .await
@@ -530,6 +543,8 @@ mod tests {
         let notify = Arc::new(tokio::sync::Notify::new());
         let notify2 = notify.clone();
         let task = tokio::spawn(async move {
+            let cancel_fut = notify.notified();
+            tokio::pin!(cancel_fut);
             stream_chat(
                 &client,
                 "openai",
@@ -544,7 +559,7 @@ mod tests {
                         notify2.notify_waiters();
                     }
                 },
-                notify,
+                &mut cancel_fut,
                 30,
             )
             .await
@@ -557,6 +572,7 @@ mod tests {
     async fn auth_error_against_mock() {
         let base = crate::ai::test_support::spawn_mock(401, r#"{"error":{"message":"bad key"}}"#);
         let client = reqwest::Client::new();
+        never_cancel!(cancel);
         let err = stream_chat(
             &client,
             "openai",
@@ -566,7 +582,7 @@ mod tests {
             "",
             "p",
             |_| {},
-            Arc::new(tokio::sync::Notify::new()),
+            cancel,
             30,
         )
         .await

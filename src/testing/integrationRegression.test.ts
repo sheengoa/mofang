@@ -315,12 +315,18 @@ describe("integration regressions", () => {
     // 使用（粘贴/整组粘贴/拖出）写入使用时间后必须发事件，主窗口与径向
     // 菜单才能实时刷新徽标与「最近使用」排序；无实际变更不发。
     const touchStart = dbSource.indexOf("pub(crate) fn touch_clipboard_usage_internal");
+    expect(touchStart, "锚点 touch_clipboard_usage_internal 应存在").toBeGreaterThan(-1);
     const touchBlock = dbSource.slice(touchStart, dbSource.indexOf("pub(crate) fn", touchStart + 10));
     expect(touchBlock).toContain("emit_usage_updated(app,");
     const groupTouchStart = dbSource.indexOf("pub(crate) fn touch_resource_group_usage_internal");
+    expect(groupTouchStart, "锚点 touch_resource_group_usage_internal 应存在").toBeGreaterThan(-1);
+    // 结束锚点必须与起点同域文件（resource.rs 里紧随的函数）：此前拿
+    // clipboard.rs 的 touch_clipboard_usage 当终点，而拼接序里 clipboard.rs
+    // 在前，indexOf 恒为 -1，slice(start, -1) 把其后三个文件全圈了进来，
+    // 断言空转（本文件顶部「起止标记位于同一域文件内」的不变式）。
     const groupTouchBlock = dbSource.slice(
       groupTouchStart,
-      dbSource.indexOf("pub fn touch_clipboard_usage", groupTouchStart),
+      dbSource.indexOf("pub fn get_resource_library_path", groupTouchStart),
     );
     expect(groupTouchBlock).toContain("emit_usage_updated(app,");
 
@@ -678,7 +684,8 @@ describe("integration regressions", () => {
     const createDialog = readSource("../components/ClipboardCreateDialog/index.tsx");
     const pruneBlock = dbSource.slice(
       dbSource.indexOf("pub fn prune_old_records"),
-      dbSource.indexOf("pub fn list_clipboard_records"),
+      // 锚点随命令壳改 async 更新（2026-12-09：列表查询卸载到阻塞线程池）。
+      dbSource.indexOf("pub async fn list_clipboard_records"),
     );
 
     expect(dbSource).toContain("resource_library_path");
@@ -1108,5 +1115,86 @@ describe("integration regressions", () => {
       "(record.tags ?? []).some",
     );
     expect(searchBlock).toContain("toLowerCase().includes(query)");
+  });
+
+  it("renders the clipboard store loadError with a retry entry", () => {
+    // store 的 loadError 此前在剪切板页零消费（列表失败呈现「暂无记录」
+    // 假象）：对齐资源页，必须渲染失败条与重试入口，文案走独立键。
+    const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
+    const resourcePage = readSource("../pages/ResourcePage.tsx");
+    expect(resourcePage, "资源页失败条是本契约的基准形态").toContain(
+      'className="resource-load-error"',
+    );
+    expect(clipboardPage).toContain('className="resource-load-error"');
+    expect(clipboardPage).toContain("{loadError && (");
+    expect(clipboardPage).toContain('t("clipboard.loadError")');
+    expect(clipboardPage).toContain('t("common.retry")');
+    expect(clipboardPage).toContain("onClick={() => void loadRecords(false)}");
+  });
+
+  it("keeps delete and favorite failures visible on the clipboard and phrase pages", () => {
+    // 删除/收藏失败此前只留 console（用户无从感知）：两页对齐资源页
+    // resource-feedback 范式，在 onConfirm 内 catch 并给可见反馈条。
+    const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
+    const phrasePage = readSource("../pages/PhrasePage/index.tsx");
+    expect(clipboardPage).toContain('showActionError("deleteFailed")');
+    expect(clipboardPage).toContain('t("clipboard.deleteFailed")');
+    expect(clipboardPage).toContain('t("clipboard.pinFailed")');
+    expect(clipboardPage).toContain("resource-feedback error");
+    expect(phrasePage).toContain("showDeleteFailed");
+    expect(phrasePage).toContain('t("phrases.deleteFailed")');
+    expect(phrasePage).toContain("resource-feedback error");
+    // 剪切板详情视图是提前 return 的独立分支，列表分支的反馈条渲染不到，
+    // 必须自带一条。
+    expect(
+      (clipboardPage.match(/\{actionError && \(/g) ?? []).length,
+      "剪切板页列表与详情两个分支各需一条操作失败反馈条",
+    ).toBe(2);
+    // 删除分组：store 此前只 console 不重抛，页面的 catch 永不触发，失败
+    // 反馈是死路径。
+    const phraseStore = readSource("../stores/phraseStore.ts");
+    const deleteGroupBlock = phraseStore.slice(
+      phraseStore.indexOf("deleteGroup: async"),
+      phraseStore.indexOf("createPhrase: async"),
+    );
+    expect(deleteGroupBlock, "deleteGroup 失败必须重抛给页面做可见反馈").toContain("throw e;");
+  });
+
+  it("confirms single-item trash purge and catches fire-and-forget invokes", () => {
+    // 单条「彻底删除」与清空/批量彻底删除同为不可逆操作：行内按钮只开
+    // 确认框，直接执行只允许存在于确认框 onConfirm 内一处。
+    const trashPanel = readSource("../pages/ResourcePage/TrashPanel.tsx");
+    expect(trashPanel).toContain("onClick={() => setConfirmPurgeItem(item)}");
+    expect(trashPanel).toContain('t("resources.trashPurgeConfirm"');
+    expect(trashPanel).toContain('hint={t("resources.trashPurgeHint")}');
+    expect(
+      (trashPanel.match(/purge_trash_items", \{ ids: \[item\.id\] \}/g) ?? []).length,
+      "purge 单条命令只允许出现在确认框 onConfirm 内",
+    ).toBe(1);
+
+    // fire-and-forget invoke 一律带 catch（此前 11 处 void invoke 直弃，
+    // 失败产生 Unhandled Rejection）；隐藏菜单类失败可静默，但必须接住。
+    for (const file of [
+      "../components/RadialMenu/index.tsx",
+      "../components/RadialMenu/useRadialDrag.ts",
+      "../components/RadialMenu/useRadialPaste.ts",
+      "../components/RadialMenu/useRadialSchedule.ts",
+    ]) {
+      expect(
+        readSource(file),
+        `${file} 不得再有裸 void invoke("hide_radial_menu")`,
+      ).not.toContain('void invoke("hide_radial_menu");');
+    }
+    expect(readSource("../components/AiTextPanel/useAiTextStream.ts")).toContain(
+      'void invoke("ai_cancel_generation", { requestId: requestIdRef.current }).catch(',
+    );
+    expect(readSource("../components/settings/TranscriptionSettingsCard.tsx")).toContain(
+      'void invoke("transcription_cancel_download", { requestId: progress.requestId }).catch(',
+    );
+    // ConfirmDialog 统一兜底 onConfirm 的 Promise（异步 onConfirm reject
+    // 不再产生 Unhandled Rejection）；可见反馈由调用方在 onConfirm 内呈现。
+    expect(readSource("../components/ConfirmDialog.tsx")).toContain(
+      "result instanceof Promise",
+    );
   });
 });

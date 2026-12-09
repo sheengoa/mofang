@@ -37,6 +37,9 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [confirmPurgeAll, setConfirmPurgeAll] = useState(false);
   const [confirmPurgeSelected, setConfirmPurgeSelected] = useState(false);
+  // 单条彻底删除的确认：与「清空回收站 / 批量彻底删除」同级破坏性操作，
+  // 此前直接执行是三处唯一无确认的删除入口。
+  const [confirmPurgeItem, setConfirmPurgeItem] = useState<TrashItem | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -308,9 +311,7 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
                       type="button"
                       className="trash-row-btn trash-row-danger"
                       disabled={busy}
-                      onClick={() =>
-                        void act("purge", () => invoke("purge_trash_items", { ids: [item.id] }))
-                      }
+                      onClick={() => setConfirmPurgeItem(item)}
                     >
                       {t("resources.trashPurge")}
                     </button>
@@ -350,6 +351,19 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
             void act("purge", () => invoke("purge_trash_items", { ids: [] }));
           }}
           onCancel={() => setConfirmPurgeAll(false)}
+        />
+      )}
+
+      {confirmPurgeItem && (
+        <ConfirmDialog
+          message={t("resources.trashPurgeConfirm", { name: confirmPurgeItem.file_name })}
+          hint={t("resources.trashPurgeHint")}
+          onConfirm={() => {
+            const item = confirmPurgeItem;
+            setConfirmPurgeItem(null);
+            if (item) void act("purge", () => invoke("purge_trash_items", { ids: [item.id] }));
+          }}
+          onCancel={() => setConfirmPurgeItem(null)}
         />
       )}
 

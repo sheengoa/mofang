@@ -141,6 +141,31 @@ describe("useAiTextStream", () => {
     expect(result.current.partial).toBe(false);
   });
 
+  it("取消命令失败：error 行原地提示一次（终态返回后覆盖），不逃逸未处理拒绝", async () => {
+    let resolveRun: (value: unknown) => void = () => undefined;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "ai_cancel_generation") return Promise.reject("cancel invoke failed");
+      return new Promise((resolve) => { resolveRun = resolve; });
+    });
+    const { result } = renderHook(() => useAiTextStream());
+    let runPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      runPromise = result.current.run({ system: "", instruction: "i", sourceText: "s", channelId: "", model: "" });
+    });
+    await waitFor(() => expect(result.current.running).toBe(true));
+    await act(async () => {
+      result.current.cancel();
+    });
+    // 取消失败不能静默（用户会误以为已停止）：面板 error 行提示一次。
+    await waitFor(() => expect(result.current.error).toContain("cancel invoke failed"));
+    await act(async () => {
+      resolveRun({ text: "终值", error: "", cancelled: false, channel: "" });
+      await runPromise;
+    });
+    // 生成终态返回后覆盖临时提示。
+    expect(result.current.error).toBe("");
+  });
+
   it("半文失败：partial 置位、错误与文本并存", async () => {
     invokeMock.mockResolvedValue({ text: "半", error: "渠道「A」：HTTP 500（已生成部分文本，因出错中止）", cancelled: false, channel: "A" });
     const { result } = renderHook(() => useAiTextStream());

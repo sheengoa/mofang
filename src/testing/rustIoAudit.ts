@@ -304,6 +304,21 @@ const PATH_BEFORE_RE = /((?:[A-Za-z_][A-Za-z0-9_]*::)*)$/;
 const THREAD_SPAWN_BEFORE_RE = /(?:(?:std::)?thread::|\)\s*\.|async_runtime::|runtime::|tokio::)$/;
 
 /**
+ * 以函数值传入的 crate 内自由函数：`.map(helper)` / `.and_then(helper)` 这类
+ * 适配器实参没有 `(`，CALL_RE 扫不到，但被调函数同样在同一线程上执行。
+ * 真实漏报：资源搜索 `.and_then(resource_search_text_lower)` 让同步的列表
+ * 命令逐个读文件正文，审计一直没报。只认「适配器方法( + 可选路径 + 标识符
+ * + , 或 )」这一种形态：闭包以 `|` 开头不命中（闭包体内的调用仍由 CALL_RE
+ * 扫到）；外部路径（`Path::new` / `str::to_lowercase`）同 CALL_RE 的路径规则
+ * 不产生调用边。
+ */
+const FN_VALUE_ARG_RE = new RegExp(
+  "\\.(?:map|and_then|filter_map|find_map|flat_map|for_each|then|or_else|ok_or_else|unwrap_or_else|get_or_insert_with)" +
+    "\\(\\s*((?:[A-Za-z_][A-Za-z0-9_]*::)*)?([A-Za-z_][A-Za-z0-9_]*)\\s*[,)]",
+  "g",
+);
+
+/**
  * 卸载区：blocking_io(…) / spawn_blocking(…) 与线程 / 异步任务 spawn(…) 的括号区。
  * blocking_io 是本项目对 spawn_blocking 的统一封装（src-tauri/src/offload.rs）。
  * 同步上下文里两者只能经 block_on 兑现，仍卡在当前线程，不算卸载。
@@ -431,6 +446,21 @@ export function auditCommandIo(projectRoot: string, asyncToo = false): IoOffense
             }
           }
           for (const callee of byName.get(match[1]) ?? []) {
+            stack.push({ fn: callee, asyncCtx: asyncCtx || callee.isAsync, chain: [...chain, callee.name] });
+          }
+        }
+        // 函数值实参（FN_VALUE_ARG_RE）：没有 `(` 的调用边，路径规则同上。
+        for (const match of body.matchAll(FN_VALUE_ARG_RE)) {
+          const offset = fn.bodyStart + match.index;
+          if (inRanges(ranges, offset)) continue;
+          const pathPrefix = match[1] || "";
+          if (pathPrefix) {
+            const head = pathPrefix.split("::")[0];
+            if (head !== "crate" && head !== "self" && head !== "super" && !crateModules.has(head)) {
+              continue;
+            }
+          }
+          for (const callee of byName.get(match[2]) ?? []) {
             stack.push({ fn: callee, asyncCtx: asyncCtx || callee.isAsync, chain: [...chain, callee.name] });
           }
         }

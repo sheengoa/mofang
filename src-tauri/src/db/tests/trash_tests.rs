@@ -108,6 +108,130 @@
         assert!(list_trash_items_internal(&handle).unwrap().is_empty());
     }
 
+    // 回收站往返带上侧表：标注 / 文本历史 / 标签另存 trash_items.side_json
+    // （不混进 record_json），删除时随记录行级联清掉，恢复后原样回来——此前
+    // 三者一经「删除 → 恢复」即静默丢失。
+    #[test]
+    fn restore_brings_back_annotations_text_versions_and_tags() {
+        let (app, library) = trash_test_app();
+        let handle = app.handle().clone();
+        let group_dir = library.join("笔记");
+        std::fs::create_dir_all(&group_dir).unwrap();
+        let file = group_dir.join("大纲.md");
+        std::fs::write(&file, "第二稿").unwrap();
+        insert_external_record(&app, "r1", &file, &[]);
+        {
+            // 生产库开启外键级联（测试夹具默认没开），侧表随记录行删除。
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+            conn.execute(
+                "INSERT INTO resource_annotations
+                 (id, record_id, start_offset, length, kind, anchor_text, created_at)
+                 VALUES ('ann-1', 'r1', 0, 3, 'highlight', '第二稿', '2026-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+            crate::db::add_text_version(&conn, "r1", "第一稿", "init").unwrap();
+            crate::db::add_text_version(&conn, "r1", "第二稿", "edit").unwrap();
+            crate::db::set_record_tags_conn(&conn, "r1", &["draft".to_string(), "focus".to_string()]).unwrap();
+        }
+
+        delete_clipboard_records_internal(&handle, &["r1".to_string()]).unwrap();
+
+        assert_eq!(record_count(&app, "r1"), 0);
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            let side_count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+            assert_eq!(side_count("SELECT COUNT(*) FROM resource_annotations WHERE record_id = 'r1'"), 0, "标注随记录行级联清除");
+            assert_eq!(side_count("SELECT COUNT(*) FROM resource_text_versions WHERE record_id = 'r1'"), 0, "文本历史随记录行级联清除");
+            assert_eq!(side_count("SELECT COUNT(*) FROM record_tags WHERE record_id = 'r1'"), 0, "标签链接随记录行级联清除");
+        }
+
+        let items = list_trash_items_internal(&handle).unwrap();
+        assert_eq!(items.len(), 1);
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            let (record_json, side_json): (String, Option<String>) = conn
+                .query_row("SELECT record_json, side_json FROM trash_items", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .unwrap();
+            let parsed: serde_json::Value = serde_json::from_str(&record_json).unwrap();
+            assert!(parsed.get("__annotations").is_none(), "侧表不混进 record_json（旧版本二进制仍按旧格式读）");
+            let side: serde_json::Value =
+                serde_json::from_str(side_json.as_deref().expect("侧表数据落在 side_json")).unwrap();
+            assert_eq!(side["tags"], serde_json::json!(["draft", "focus"]));
+            assert_eq!(side["text_versions"].as_array().unwrap().len(), 2);
+        }
+        restore_trash_item_internal(&handle, items[0]["id"].as_str().unwrap()).unwrap();
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let annotation: (i64, i64, String, String) = conn
+            .query_row(
+                "SELECT start_offset, length, kind, anchor_text FROM resource_annotations WHERE record_id = 'r1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(annotation, (0, 3, "highlight".to_string(), "第二稿".to_string()));
+        let mut stmt = conn
+            .prepare("SELECT content, source FROM resource_text_versions WHERE record_id = 'r1' ORDER BY rowid")
+            .unwrap();
+        let versions: Vec<(String, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            versions,
+            vec![("第一稿".to_string(), "init".to_string()), ("第二稿".to_string(), "edit".to_string())],
+            "版本时序保持（旧 → 新）"
+        );
+        assert_eq!(crate::db::get_record_tags_conn(&conn, "r1").unwrap(), vec!["draft", "focus"]);
+    }
+
+    // 文本历史体积预算：超预算的最旧几版不随行携带，带走的仍是完整版本且
+    // 时序不变（单条回收站记录不能无上限）。
+    #[test]
+    fn trash_record_keeps_newest_text_versions_within_budget() {
+        let (app, library) = trash_test_app();
+        let handle = app.handle().clone();
+        let file = library.join("长文.md");
+        std::fs::write(&file, "c").unwrap();
+        insert_external_record(&app, "r1", &file, &[]);
+        {
+            let state = app.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            for (content, source, size) in [("a", "v1", 200 * 1024), ("b", "v2", 100 * 1024), ("c", "v3", 1)] {
+                crate::db::add_text_version(&conn, "r1", &content.repeat(size), source).unwrap();
+            }
+        }
+
+        delete_clipboard_records_internal(&handle, &["r1".to_string()]).unwrap();
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let side_json: String = conn
+            .query_row(
+                "SELECT COALESCE(side_json, '') FROM trash_items WHERE record_id = 'r1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&side_json).unwrap();
+        let versions: Vec<&str> = parsed["text_versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|version| version["source"].as_str().unwrap())
+            .collect();
+        assert_eq!(versions, vec!["v2", "v3"], "最旧的 200 KB 版超预算不带，其余按时序保留");
+    }
+
     // 历史回收桶遗留（迁移前的旧条目）：恢复走旧桶路径，文件移回原位、
     // 桶目录清理。
     #[test]

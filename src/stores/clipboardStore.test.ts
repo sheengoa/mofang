@@ -158,6 +158,29 @@ describe("clipboardStore pinning", () => {
     expect(useClipboardStore.getState().loading).toBe(false);
     expect(useClipboardStore.getState().records[0]?.pinned).toBe(true);
   });
+
+  it("reloads and rethrows when the pin command fails so callers can surface feedback", async () => {
+    // 收藏失败不再静默：先重载回滚乐观打标（星标不停留在假成功态），
+    // 再把失败重抛给调用方（主窗口转反馈条，径向侧 catch 留痕）。
+    invokeMock
+      .mockRejectedValueOnce(new Error("pin persist failed")) // set_clipboard_record_pinned
+      .mockResolvedValueOnce(records); // 失败后的回滚重载
+    useClipboardStore.setState({
+      records: [{ ...records[0], pinned: true }, records[1]],
+    });
+
+    await expect(
+      useClipboardStore.getState().setRecordsPinned(["clip-1"], false),
+    ).rejects.toThrow("pin persist failed");
+
+    // 等失败触发的回滚重载结算，乐观标记被后端口径覆盖。
+    await vi.waitFor(() => {
+      expect(useClipboardStore.getState().records.map((record) => record.pinned)).toEqual([
+        undefined,
+        undefined,
+      ]);
+    });
+  });
 });
 
 describe("clipboardStore stash image paste routing", () => {

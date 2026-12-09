@@ -228,9 +228,32 @@ pub fn prune_old_records<R: Runtime>(
     Ok(())
 }
 
+/// 列表查询命令壳：async + 卸载。此前是同步命令——函数体跑在 UI 线程上，
+/// 资源分支带搜索词时会逐个读文本文件的正文（resource_row_matches_query
+/// → resource_search_text_lower），万级库里搜一次就是成百上千次读盘卡住
+/// 整个窗口与全部 IPC。
 #[tauri::command]
-pub fn list_clipboard_records(
+pub async fn list_clipboard_records(
     app: AppHandle,
+    search: Option<String>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    category: Option<String>,
+    resource_group: Option<String>,
+    sort_by: Option<String>,
+    tag: Option<String>,
+) -> Result<Vec<serde_json::Value>, String> {
+    blocking_io(move || {
+        list_clipboard_records_blocking(
+            &app, search, limit, offset, category, resource_group, sort_by, tag,
+        )
+    })
+    .await
+}
+
+/// list_clipboard_records 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn list_clipboard_records_blocking<R: Runtime>(
+    app: &AppHandle<R>,
     search: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
@@ -241,9 +264,9 @@ pub fn list_clipboard_records(
 ) -> Result<Vec<serde_json::Value>, String> {
     // 标签过滤是资源域特性：资源分支直达并携带；其余分支无标签可过滤。
     if category.as_deref() == Some("resources") {
-        return get_resource_records_inner(&app, search, limit, offset, resource_group, sort_by, tag);
+        return get_resource_records_inner(app, search, limit, offset, resource_group, sort_by, tag);
     }
-    get_clipboard_records_inner(&app, search, limit, offset, category, resource_group, sort_by)
+    get_clipboard_records_inner(app, search, limit, offset, category, resource_group, sort_by)
 }
 
 /// 内容列表排序子句：pinned 收藏恒定浮顶；created=现状时间序；recent=最近
@@ -507,68 +530,77 @@ pub(crate) fn enrich_api_key_records(
 }
 
 /// 记录剪贴板/资源记录的使用时间：粘贴成功与拖出成功放下共用。
-/// 自动发现（未入库）的资源记录不在数据库中，直接 UPDATE 会静默丢失；
-/// 对 `resource-file:` 虚拟 id 在持锁前先解析文件路径，未命中时按文件
-/// 路径查找既有记录（避免按 id 补建造成同一文件出现两行），找到则更新
-/// 其使用时间，确实没有记录才补建入库（与备注、移动功能同一机制）。
+/// 先按主键逐条更新——已入库记录（库内文件的正式 id 就是 `resource-file:`
+/// 形态）的常态路径只花一次主键写。未命中的 id 才走「解析文件路径 → 按
+/// 路径找既有记录（避免按 id 补建造成同一文件出现两行）→ 确实没有才补建
+/// 入库」的兜底（自动发现、尚未入库的资源；与备注、移动功能同一机制）。
+/// 此前凡带 `resource-file:` 前缀都跳过主键直走兜底，万级库里每粘贴一次
+/// 库内文件都要全表扫资源记录并逐条 canonicalize。
 pub(crate) fn touch_clipboard_usage_internal<R: Runtime>(
     app: &AppHandle<R>,
     ids: &[String],
 ) -> Result<(), String> {
     let now = now_rfc3339();
     let now_ms = now_ms();
+    let state = app.state::<DbState>();
+    let mut missed: Vec<&str> = Vec::new();
+    let mut touched = false;
+    {
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        for id in ids {
+            let changed = conn.execute(
+                "UPDATE clipboard_records SET last_used_at = ?1, use_count = COALESCE(use_count, 0) + 1,
+                        touched_ms = ?2 WHERE id = ?3",
+                params![&now, now_ms, id],
+            )
+            .map_err(|e| e.to_string())?;
+            if changed > 0 {
+                touched = true;
+            } else {
+                missed.push(id.as_str());
+            }
+        }
+    }
+    // 路径解析要读设置（会再次获取数据库锁），必须在持锁之前完成，所以
+    // 主键段先放锁。
     let mut discovered: HashMap<&str, PathBuf> = HashMap::new();
-    for id in ids {
+    for id in missed.iter().copied() {
         if !id.starts_with(RESOURCE_FILE_ID_PREFIX) {
             continue;
         }
         if let Ok(Some(path)) = resource_file_path_from_id(app, id) {
-            discovered.insert(id.as_str(), path);
+            discovered.insert(id, path);
         }
-    }
-    let state = app.state::<DbState>();
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let mut touched = false;
-    for id in ids {
-        if discovered.contains_key(id.as_str()) {
-            // 未入库资源（resource-file: 虚拟 id）由下方按路径去重处理，
-            // 这里跳过以免既有记录被重复计数。
-            continue;
-        }
-        let changed = conn.execute(
-            "UPDATE clipboard_records SET last_used_at = ?1, use_count = COALESCE(use_count, 0) + 1,
-                    touched_ms = ?2 WHERE id = ?3",
-            params![&now, now_ms, id],
-        )
-        .map_err(|e| e.to_string())?;
-        touched |= changed > 0;
     }
     if discovered.is_empty() {
         emit_usage_updated(app, ids, touched);
         return Ok(());
     }
-    // 库中全部资源记录的路径键 → 记录 id，用于按文件路径去重。
-    let mut by_path: HashMap<PathBuf, String> = HashMap::new();
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, resource_path FROM clipboard_records
-             WHERE storage_mode = 'resource'
-               AND COALESCE(resource_path, '') <> ''",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-    for row in rows {
-        let (id, resource_path) = row.map_err(|e| e.to_string())?;
-        by_path.insert(resource_path_key(Path::new(&resource_path)), id);
-    }
-    drop(stmt);
+    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+    let mut by_path: Option<HashMap<PathBuf, String>> = None;
     for (id, path) in &discovered {
-        let key = resource_path_key(path);
-        let changed = if let Some(existing_id) = by_path.get(&key) {
+        let path_text = path.to_string_lossy();
+        // 先按路径原文走索引精确匹配（自动发现产出的路径与库内记录同一
+        // 写法，常态即命中）；未命中才建「规范路径键 → id」索引做宽松匹配
+        // （盘符大小写、符号链接、分隔符写法不同的同一文件），一次调用至多
+        // 建一次。
+        let mut existing_id = conn
+            .query_row(
+                "SELECT id FROM clipboard_records
+                 WHERE storage_mode = 'resource' AND resource_path = ?1 LIMIT 1",
+                params![path_text.as_ref()],
+                |row| row.get::<_, String>(0),
+            )
+            .ok();
+        if existing_id.is_none() {
+            if by_path.is_none() {
+                by_path = Some(resource_path_index(&conn)?);
+            }
+            existing_id = by_path
+                .as_ref()
+                .and_then(|index| index.get(&resource_path_key(path)).cloned());
+        }
+        let changed = if let Some(existing_id) = existing_id {
             conn.execute(
                 "UPDATE clipboard_records SET last_used_at = ?1, use_count = COALESCE(use_count, 0) + 1,
                         touched_ms = ?2 WHERE id = ?3",
@@ -576,7 +608,6 @@ pub(crate) fn touch_clipboard_usage_internal<R: Runtime>(
             )
             .map_err(|e| e.to_string())?
         } else {
-            let path_text = path.to_string_lossy();
             conn.execute(
                 "INSERT INTO clipboard_records
                  (id, type, content, source_app, created_at, storage_mode, resource_path,
@@ -592,6 +623,30 @@ pub(crate) fn touch_clipboard_usage_internal<R: Runtime>(
     Ok(())
 }
 
+/// 库中全部资源记录的「规范路径键 → 记录 id」索引（按文件路径宽松匹配
+/// 用）。逐条 canonicalize，开销与库内资源记录数成正比——只在精确匹配未
+/// 命中时才建。
+fn resource_path_index(conn: &Connection) -> Result<HashMap<PathBuf, String>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, resource_path FROM clipboard_records
+             WHERE storage_mode = 'resource'
+               AND COALESCE(resource_path, '') <> ''",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut by_path: HashMap<PathBuf, String> = HashMap::new();
+    for row in rows {
+        let (id, resource_path) = row.map_err(|e| e.to_string())?;
+        by_path.insert(resource_path_key(Path::new(&resource_path)), id);
+    }
+    Ok(by_path)
+}
+
 /// 使用变化（次数 / 最近使用时间）只写库不发前端可见的返回值：统一在此
 /// 发 `clipboard-record-updated`，让主窗口与径向菜单重载列表，徽标与
 /// 「最近使用」排序实时更新。无实际变更（如 id 均未命中记录）不发，
@@ -603,9 +658,11 @@ pub(crate) fn emit_usage_updated<R: Runtime>(app: &AppHandle<R>, ids: &[String],
 }
 
 /// 粘贴成功后记录剪贴板/资源记录的使用时间（整组粘贴一次记全部记录）。
+/// 命令壳 async：使用记录不是「粘贴成功」的判据，数据库写与（未入库资源
+/// 的）路径解析没有理由占着 UI 线程。
 #[tauri::command]
-pub fn touch_clipboard_usage(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
-    touch_clipboard_usage_internal(&app, &ids)
+pub async fn touch_clipboard_usage(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    blocking_io(move || touch_clipboard_usage_internal(&app, &ids)).await
 }
 
 /// 粘贴成功后记录短语的使用时间。
@@ -785,12 +842,15 @@ pub(crate) fn delete_clipboard_records_internal<R: Runtime>(
                 continue;
             };
 
-            // 资源记录先在删除前序列化整行（含 API Key 标签），trash_items
-            // 与删除同事务落库。
-            let record_json = if is_resource_record(&storage_mode) {
-                Some(serialize_resource_record(&tx, id)?)
+            // 资源记录先在删除前序列化整行（含 API Key 标签）与侧表（标注 /
+            // 文本历史 / 标签随记录行级联清除），trash_items 与删除同事务落库。
+            let (record_json, side_json) = if is_resource_record(&storage_mode) {
+                (
+                    Some(serialize_resource_record(&tx, id)?),
+                    serialize_record_side_tables(&tx, id)?,
+                )
             } else {
-                None
+                (None, None)
             };
 
             tx.execute(
@@ -811,6 +871,7 @@ pub(crate) fn delete_clipboard_records_internal<R: Runtime>(
                     &tx,
                     id,
                     &record_json,
+                    side_json.as_deref(),
                     &resource_path,
                     &trash_library_root,
                 )?;

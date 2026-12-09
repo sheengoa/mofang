@@ -992,7 +992,9 @@ export function CanvasSettings() {
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
             if (expanded === pendingDelete.id) setExpanded(null);
-            void settings.deleteAiChannel(pendingDelete.id);
+            // Promise 交还给确认框兜底：在回调里 void 掉的话，删除失败会
+            // 变成未处理拒绝（渠道仍留在列表里即失败的可见结果）。
+            return settings.deleteAiChannel(pendingDelete.id);
           }}
         />
       )}

@@ -32,7 +32,7 @@ export function useRadialPaste({
     // 先收起菜单再触发粘贴：后端的焦点沉降等待与窗口隐藏并行，
     // 点击到粘贴落地的延迟显著降低（原来串行等待粘贴命令返回后才隐藏）。
     resetState();
-    void invoke("hide_radial_menu");
+    void invoke("hide_radial_menu").catch(() => {});
     const ids = Array.isArray(itemIds) ? itemIds : [itemIds];
 
     if (ids.length > 1) {
@@ -231,13 +231,16 @@ export function useRadialPaste({
       }
     }
     resetState();
-    void invoke("hide_radial_menu");
+    void invoke("hide_radial_menu").catch(() => {});
   }, [resetState, resourceGroupRef]);
 
   // 收藏/取消收藏（与主窗口共用 store action）：本地即时打标 + 落库后重载，
-  // pinned DESC 浮顶由共享查询自然生效。
+  // pinned DESC 浮顶由共享查询自然生效。store 失败时重抛（主窗口据此给
+  // 反馈条）；径向窗口无对应反馈落点，此处只留痕，乐观标记随重载回滚。
   const toggleRecordPinned = useCallback((id: string, pinned: boolean) => {
-    void useClipboardStore.getState().setRecordsPinned([id], !pinned);
+    void useClipboardStore.getState().setRecordsPinned([id], !pinned).catch(() => {
+      flog(`pin-failed record=${id}`);
+    });
   }, []);
 
   return { handleItemPaste, handlePasteGroup, toggleRecordPinned };

@@ -31,7 +31,8 @@
                  original_path TEXT DEFAULT '',
                  trash_dir TEXT NOT NULL,
                  trashed_at TEXT NOT NULL,
-                 trashed_ms INTEGER NOT NULL DEFAULT 0
+                 trashed_ms INTEGER NOT NULL DEFAULT 0,
+                 side_json TEXT
              );",
         )
         .unwrap();

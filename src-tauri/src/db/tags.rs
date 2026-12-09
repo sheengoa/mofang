@@ -176,6 +176,24 @@ pub(crate) fn set_record_tags_conn(
     record_tags_after(conn, record_id)
 }
 
+/// 回收站恢复专用：按标签名重建一条记录的链接（记录行删除时链接随行
+/// 级联清掉，标签名随 record_json 带回）。不校验上限、不开事务——调用点
+/// 在持锁的恢复/补偿路径上，其中部分已处在外层事务内，
+/// unchecked_transaction 不能嵌套；失败由调用方记日志。
+pub(crate) fn relink_record_tags(conn: &Connection, record_id: &str, tags: &[String]) -> Result<(), String> {
+    conn.execute("DELETE FROM record_tags WHERE record_id = ?1", params![record_id])
+        .map_err(|e| e.to_string())?;
+    for name in tags {
+        let tag_id = ensure_tag_id(conn, name)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO record_tags (record_id, tag_id) VALUES (?1, ?2)",
+            params![record_id, tag_id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// 追加打标（批量选择的语义：与既有标签取并集）。
 pub(crate) fn add_record_tags_conn(
     conn: &Connection,

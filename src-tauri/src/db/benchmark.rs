@@ -15,6 +15,8 @@
 #[cfg(test)]
 mod benchmark {
     use crate::db::{ensure_schema, DbState};
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use base64::Engine as _;
     use rusqlite::{params, Connection};
     use std::sync::Mutex;
     use std::time::Instant;
@@ -269,5 +271,143 @@ mod benchmark {
             }
         });
         report("写入·单条插入×100（含 FTS 触发器）", median);
+        drop(insert_conn);
+
+        // 8. 使用记录（粘贴成功后记使用时间，粘贴热路径）。
+        //    a) 已入库的库内文件 ×5——id 即 resource-file: 形态，主键路径：
+        //       不解析路径、不扫表。
+        let recorded_ids: Vec<String> = (0..5)
+            .map(|n| format!("resource-file:D:/bench-library/组/asset-{n}.png"))
+            .collect();
+        {
+            let state = handle.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "INSERT INTO clipboard_records
+                     (id, type, content, created_at, storage_mode, resource_path)
+                     VALUES (?1, 'file', ?2, '2026-01-01T00:00:00Z', 'resource', ?2)",
+                )
+                .unwrap();
+            for id in &recorded_ids {
+                let path = id.trim_start_matches("resource-file:").to_string();
+                stmt.execute(params![id, path]).unwrap();
+            }
+        }
+        let median = bench(|| {
+            crate::db::touch_clipboard_usage_internal(&handle, &recorded_ids).unwrap();
+        });
+        report("使用记录·已入库资源 ×5（主键路径）", median);
+
+        //    b) 未入库的自动发现文件 ×5——解析路径 + 按路径匹配 + 补建入库
+        //       （兜底路径；每轮换新文件，保证走不到主键）。文件创建在计时外。
+        let library =
+            std::env::temp_dir().join(format!("mofang-bench-library-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&library).unwrap();
+        {
+            let state = handle.state::<DbState>();
+            let conn = state.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('resource_library_path', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![library.to_string_lossy().as_ref()],
+            )
+            .unwrap();
+        }
+        let mut samples: Vec<f64> = Vec::with_capacity(5);
+        for round in 0..6 {
+            let ids: Vec<String> = (0..5)
+                .map(|n| {
+                    let file = library.join(format!("discovered-{round}-{n}.png"));
+                    std::fs::write(&file, b"png").unwrap();
+                    format!("resource-file:{}", file.to_string_lossy())
+                })
+                .collect();
+            let start = Instant::now();
+            crate::db::touch_clipboard_usage_internal(&handle, &ids).unwrap();
+            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+            if round > 0 {
+                samples.push(elapsed_ms);
+            }
+        }
+        samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        report("使用记录·未入库资源 ×5（解析 + 匹配 + 补建）", samples[2]);
+
+        // 9. 查重聚类：全部已建哈希的资源记录两两比较（O(n²)：2000 张是
+        //    200 万对，万级库按 25 倍外推）。哈希用固定种子随机 8 字节。
+        {
+            let state = handle.state::<DbState>();
+            let mut conn = state.conn.lock().unwrap();
+            let hashed_ids: Vec<String> = {
+                let mut stmt = conn
+                    .prepare("SELECT id FROM clipboard_records WHERE storage_mode = 'resource'")
+                    .unwrap();
+                let ids = stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap();
+                ids
+            };
+            let mut rng = Rng(0x1234_5678_9ABC_DEF0);
+            let tx = conn.transaction().unwrap();
+            {
+                let mut stmt = tx
+                    .prepare("UPDATE clipboard_records SET phash_b64 = ?1, phash_state = 1 WHERE id = ?2")
+                    .unwrap();
+                for id in &hashed_ids {
+                    let bytes: Vec<u8> = (0..8).map(|_| rng.next_u64() as u8).collect();
+                    stmt.execute(params![BASE64.encode(bytes), id]).unwrap();
+                }
+            }
+            tx.commit().unwrap();
+        }
+        let median = bench(|| {
+            crate::phash::find_duplicate_image_groups_blocking(&handle, 5).unwrap();
+        });
+        report("查重·聚类 2000 张（两两比较）", median);
+
+        // 10. 回收站列表：500 条回收站记录（逐条解析 record_json、与系统
+        //     回收站快照对账——测试环境为空快照的 fake 后端）。
+        {
+            let state = handle.state::<DbState>();
+            let mut conn = state.conn.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO trash_items
+                         (id, record_id, record_json, file_name, original_path, trash_dir,
+                          trashed_at, trashed_ms)
+                         VALUES (?1, ?2, ?3, ?4, ?5, '.trash/bench', '2026-01-01T00:00:00Z', 1)",
+                    )
+                    .unwrap();
+                for n in 0..500 {
+                    let path = format!("D:/bench-library/组/trashed-{n}.png");
+                    let record = serde_json::json!({
+                        "id": format!("t-{n}"),
+                        "type": "file",
+                        "content": path,
+                        "storage_mode": "resource",
+                        "resource_path": path,
+                        "attachments": "[]",
+                    });
+                    stmt.execute(params![
+                        format!("trash-{n}"),
+                        format!("t-{n}"),
+                        record.to_string(),
+                        format!("trashed-{n}.png"),
+                        path
+                    ])
+                    .unwrap();
+                }
+            }
+            tx.commit().unwrap();
+        }
+        let median = bench(|| {
+            crate::db::list_trash_items_internal(&handle).unwrap();
+        });
+        report("回收站·列表 500 条（对账）", median);
+        let _ = std::fs::remove_dir_all(&library);
     }
 }

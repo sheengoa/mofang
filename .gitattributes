@@ -1,0 +1,4 @@
+# 随包分发的许可证全文是上游原文的逐字节副本（来源与哈希见
+# src-tauri/resources/ffmpeg/README.txt「许可材料」，完整性由架构守卫
+# 规则 33 断言）——关闭换行转换，任何平台检出、打包都保持原样。
+src-tauri/resources/ffmpeg/COPYING.* -text

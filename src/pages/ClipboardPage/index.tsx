@@ -37,6 +37,7 @@ export default function ClipboardPage() {
     records,
     search,
     loading,
+    loadError,
     loadedOnce,
     hasMore,
     category,
@@ -53,6 +54,7 @@ export default function ClipboardPage() {
       records: s.records,
       search: s.search,
       loading: s.loading,
+      loadError: s.loadError,
       loadedOnce: s.loadedOnce,
       hasMore: s.hasMore,
       category: s.category,
@@ -72,6 +74,21 @@ export default function ClipboardPage() {
     onConfirm: () => void | Promise<void>;
   } | null>(null);
   const [deletingSelected, setDeletingSelected] = useState(false);
+  // 行动失败反馈（删除/收藏）：此前失败只留 console，用户无从感知。
+  // 对齐资源页 resource-feedback 短反馈条范式，自动消失、不引全局 toast。
+  const [actionError, setActionError] = useState<"deleteFailed" | "pinFailed" | null>(null);
+  const actionErrorTimerRef = useRef<number | null>(null);
+  const showActionError = useCallback((next: "deleteFailed" | "pinFailed") => {
+    if (actionErrorTimerRef.current !== null) window.clearTimeout(actionErrorTimerRef.current);
+    setActionError(next);
+    actionErrorTimerRef.current = window.setTimeout(() => {
+      setActionError(null);
+      actionErrorTimerRef.current = null;
+    }, 2200);
+  }, []);
+  useEffect(() => () => {
+    if (actionErrorTimerRef.current !== null) window.clearTimeout(actionErrorTimerRef.current);
+  }, []);
   const categoriesScrollRef = useRef<HTMLDivElement>(null);
   const searchEffectInitializedRef = useRef(false);
 
@@ -138,9 +155,10 @@ export default function ClipboardPage() {
 
   const handleSetPinned = useCallback(
     (id: string, pinned: boolean) => {
-      void setRecordsPinned([id], pinned);
+      // store 失败时重抛（乐观标记随重载回滚）：此处转成可见反馈。
+      void setRecordsPinned([id], pinned).catch(() => showActionError("pinFailed"));
     },
-    [setRecordsPinned],
+    [setRecordsPinned, showActionError],
   );
 
   const openClipboardCreate = useCallback(async () => {
@@ -307,12 +325,14 @@ export default function ClipboardPage() {
           try {
             await deleteRecord(id);
           } catch (error) {
+            // 失败不再只留 console：反馈条可见告知（对齐资源页范式）。
             console.error("Failed to delete clipboard record:", error);
+            showActionError("deleteFailed");
           }
         },
       });
     },
-    [deleteRecord, t],
+    [deleteRecord, showActionError, t],
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -330,7 +350,8 @@ export default function ClipboardPage() {
           await deleteRecords(ids);
           cancelClipboardSelection();
         } catch {
-          // 删除失败时保留选择状态，便于用户重试。
+          // 删除失败时保留选择状态，便于用户重试；反馈条告知失败。
+          showActionError("deleteFailed");
         } finally {
           setDeletingSelected(false);
         }
@@ -343,6 +364,7 @@ export default function ClipboardPage() {
     selectingAll,
     selectedCount,
     selectedIds,
+    showActionError,
     t,
   ]);
 
@@ -384,6 +406,15 @@ export default function ClipboardPage() {
           onSaveContent={handleSaveDetailContent}
           backLabel={t("common.backToList")}
         />
+        {/* 详情视图的删除/收藏失败同样要可见：反馈条渲染在列表分支里，
+            这个提前 return 的分支得自带一条。 */}
+        {actionError && (
+          <div className="resource-feedback error" role="status" aria-live="polite">
+            {actionError === "deleteFailed"
+              ? t("clipboard.deleteFailed")
+              : t("clipboard.pinFailed")}
+          </div>
+        )}
         {confirmState && (
           <ConfirmDialog
             message={confirmState.message}
@@ -461,8 +492,8 @@ export default function ClipboardPage() {
           onCancel={cancelClipboardSelection}
           busy={selectingAll || deletingSelected}
           busyLabel={deletingSelected ? t("common.deleting") : t("common.loading")}
-          onPin={() => void setRecordsPinned([...selectedIds], true)}
-          onUnpin={() => void setRecordsPinned([...selectedIds], false)}
+          onPin={() => void setRecordsPinned([...selectedIds], true).catch(() => showActionError("pinFailed"))}
+          onUnpin={() => void setRecordsPinned([...selectedIds], false).catch(() => showActionError("pinFailed"))}
         />
       )}
 
@@ -473,6 +504,25 @@ export default function ClipboardPage() {
           onConfirm={confirmState.onConfirm}
           onCancel={() => setConfirmState(null)}
         />
+      )}
+
+      {/* 列表加载失败条（对齐资源页）：store 的 loadError 此前零消费，
+          失败时页面只剩「暂无记录」的空态假象；重试按当前视图重载。 */}
+      {loadError && (
+        <div className="resource-load-error" role="alert">
+          <span>{t("clipboard.loadError")}</span>
+          <button type="button" onClick={() => void loadRecords(false)}>
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="resource-feedback error" role="status" aria-live="polite">
+          {actionError === "deleteFailed"
+            ? t("clipboard.deleteFailed")
+            : t("clipboard.pinFailed")}
+        </div>
       )}
 
       {clipboardPaused && (

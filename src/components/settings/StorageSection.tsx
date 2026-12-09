@@ -44,17 +44,25 @@ export function StorageSection({
   };
 
   const applyStoragePath = async (folder: string, migrate: boolean) => {
-    if (migrate) {
-      await invoke("set_setting", { key: "storage_path", value: folder });
-    } else {
-      // Just update the path without migrating data
-      await invoke("set_setting_skip_migrate", {
-        key: "storage_path",
-        value: folder,
-      });
+    try {
+      if (migrate) {
+        await invoke("set_setting", { key: "storage_path", value: folder });
+      } else {
+        // Just update the path without migrating data
+        await invoke("set_setting_skip_migrate", {
+          key: "storage_path",
+          value: folder,
+        });
+      }
+      setStoragePath(folder);
+      setNeedRestart(true);
+    } catch (e) {
+      // 改路径 / 迁移失败必须可见：迁移是重操作，静默失败会让用户以为
+      // 数据已经搬走。不重抛——两处调用点都是确认框回调（onCancel 不接
+      // Promise），抛出去只会变成未处理拒绝。
+      console.error("apply storage path failed:", e);
+      setError(String(e));
     }
-    setStoragePath(folder);
-    setNeedRestart(true);
   };
 
   return (

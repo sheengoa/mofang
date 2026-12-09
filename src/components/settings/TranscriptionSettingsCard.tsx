@@ -109,6 +109,9 @@ export function TranscriptionSettingsCard() {
     setProgress({ requestId, modelId: model, received: 0, total: 0 });
     try {
       await invoke("transcription_model_download", { modelId: model, requestId });
+      // 下载成功即清掉进行期间可能留下的提示（如「取消失败」），不让过期
+      // 文案和已完成的下载并存。
+      setError(null);
     } catch (e) {
       setError(typeof e === "string" ? e : String(e));
     } finally {
@@ -119,7 +122,11 @@ export function TranscriptionSettingsCard() {
 
   const cancelDownload = () => {
     if (!progress) return;
-    void invoke("transcription_cancel_download", { requestId: progress.requestId });
+    // 取消失败时下载继续跑：沿用本卡 error 行反馈一次（进度条仍在，
+    // 用户可再点取消或等命令终态），不能静默吞掉。
+    void invoke("transcription_cancel_download", { requestId: progress.requestId }).catch(
+      (e) => setError(typeof e === "string" ? e : String(e)),
+    );
   };
 
   const activeModel = status?.models.find((m) => m.id === model);

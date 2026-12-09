@@ -4,6 +4,9 @@
   "version": "0.1.10",
   "type": "module",
   "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "scripts": {
     "preinstall": "npx only-allow pnpm",
     "dev": "vite",

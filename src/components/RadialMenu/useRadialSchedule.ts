@@ -187,7 +187,7 @@ export function useRadialSchedule({
         closeSchedulePanel();
         // 与粘贴后行为一致：收起菜单把焦点还给用户去点目标输入框。
         resetStateRef.current();
-        void invoke("hide_radial_menu");
+        void invoke("hide_radial_menu").catch(() => {});
       } catch (error) {
         console.error("Failed to create scheduled paste:", error);
         setPanelError(error instanceof Error ? error.message : String(error));

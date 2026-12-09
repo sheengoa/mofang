@@ -545,3 +545,60 @@
         let n: i64 = count(&conn, "SELECT COUNT(*) FROM canvas_nodes WHERE type IN ('text','ref','image')");
         assert_eq!(n, 0);
     }
+
+    #[test]
+    fn stale_generating_nodes_are_reset_on_startup() {
+        let conn = canvas_conn();
+        let canvas = crate::db::canvas::create_canvas(&conn, "画布").unwrap();
+        let canvas_id = canvas["id"].as_str().unwrap();
+        let stuck = crate::db::canvas::create_node(
+            &conn, canvas_id, "gen_image", "卡住", 0.0, 0.0, None, None, "", "",
+        )
+        .unwrap();
+        let done = crate::db::canvas::create_node(
+            &conn, canvas_id, "gen_image", "已完成", 0.0, 0.0, None, None, "", "",
+        )
+        .unwrap();
+        let text = crate::db::canvas::create_node(
+            &conn, canvas_id, "load_text", "文本", 0.0, 0.0, None, None, "", "",
+        )
+        .unwrap();
+        // 模拟进程异常退出：一个节点停在 generating，另一个已有终态。
+        conn.execute(
+            "UPDATE canvas_nodes SET metadata = ?1 WHERE id = ?2",
+            params![
+                r#"{"kind":"gen_image","params":{"model":"m","size":"1:1","count":2},"status":"generating","error":"","images":[]}"#,
+                stuck["id"].as_str().unwrap(),
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE canvas_nodes SET metadata = ?1 WHERE id = ?2",
+            params![
+                r#"{"kind":"gen_image","params":{"model":"m","size":"1:1","count":2},"status":"done","error":"","images":[{"resource_path":"a.png"}]}"#,
+                done["id"].as_str().unwrap(),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(crate::db::canvas::reset_stale_generating_nodes_on_conn(&conn).unwrap(), 1);
+
+        let metadata = |id: &str| -> serde_json::Value {
+            let raw: String = conn
+                .query_row("SELECT metadata FROM canvas_nodes WHERE id = ?1", params![id], |r| r.get(0))
+                .unwrap();
+            serde_json::from_str(&raw).unwrap()
+        };
+        let stuck_meta = metadata(stuck["id"].as_str().unwrap());
+        assert_eq!(stuck_meta["status"], "error", "卡在生成中的节点改回失败态");
+        assert_eq!(stuck_meta["images"], serde_json::json!([]));
+        assert_eq!(stuck_meta["params"]["count"], 2, "生成参数保留");
+        assert!(!stuck_meta["error"].as_str().unwrap().is_empty(), "给出可读的失败原因");
+        let done_meta = metadata(done["id"].as_str().unwrap());
+        assert_eq!(done_meta["status"], "done", "已有终态的节点不动");
+        assert_eq!(done_meta["images"].as_array().unwrap().len(), 1);
+        assert_eq!(metadata(text["id"].as_str().unwrap())["kind"], "load_text", "非图片节点不动");
+
+        // 幂等：已无 generating 节点时无事可做。
+        assert_eq!(crate::db::canvas::reset_stale_generating_nodes_on_conn(&conn).unwrap(), 0);
+    }

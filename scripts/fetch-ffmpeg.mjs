@@ -4,8 +4,11 @@
 //
 // 为什么要有这个脚本（2026-12-05 供应链加固）：
 // - 此前 CI 从 BtbN 的 `latest` 滚动标签下载 master 构建，每天内容都不同，
-//   且没有任何校验——发版产物里混进什么全凭上游当天状态。现固定到 BtbN
-//   的月度保留标签（日构建标签约两周后被清理，每月最后一个构建长期保留），
+//   且没有任何校验——发版产物里混进什么全凭上游当天状态。现固定到上游
+//   （仓库已迁至 FFmpeg-Builds/FFmpeg-Builds，旧地址 BtbN/FFmpeg-Builds 重定向）
+//   的月度保留标签（日构建标签只留最近 14 个，每月最后一个构建保留两年——
+//   见其 README 的 Release Retention Policy；到期后资产下线，靠固定文件里的
+//   哈希与上游提交号仍然指得清「发出去的是哪个构建、源码在哪」），
 //   压缩包与解出的可执行文件各自钉死 SHA-256，摘要取自 GitHub 资产接口的
 //   digest 字段并经本地实算复核。
 // - Linux 此前直接拷 runner 上 apt 装的 /usr/bin/ffmpeg：动态链接 runner
@@ -24,9 +27,18 @@
 // GitHub 下载镜像——例如 https://ghproxy.net/ ——脚本会在固定地址前拼上该
 // 前缀。哈希是唯一信任根：镜像下回来的包过不了校验就不会被采用。
 //
-// 升级版本：改 config/ffmpeg-pins.json（tag / asset / 两个 sha256），摘要取
-// `gh api repos/BtbN/FFmpeg-Builds/releases/tags/<tag>` 里对应资产的 digest；
-// 解出的可执行文件哈希用 `sha256sum` 实算后填入 binarySha256。
+// 升级版本：改 config/ffmpeg-pins.json（tag / asset / 两个 sha256，以及
+// ffmpegCommit / buildScriptsCommit），摘要取
+// `gh api repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/<tag>` 里对应资产的
+// digest；解出的可执行文件哈希用 `sha256sum` 实算后填入 binarySha256。
+// ffmpegCommit 取新 version 串里 `-g` 之后那段短哈希的完整形式
+// （`gh api repos/FFmpeg/FFmpeg/commits/<短哈希>`）；buildScriptsCommit 取
+// 构建时刻上游默认分支的最新提交——标签名即构建的 UTC 起始时刻
+// （autobuild-2026-11-30-12-45 →
+// `gh api "repos/FFmpeg-Builds/FFmpeg-Builds/commits?until=2026-11-30T12:45:00Z&per_page=1"`）。
+// 随后同步改随包的第三方声明 src-tauri/resources/ffmpeg/THIRD_PARTY_NOTICES.txt
+// （取值全部抄自固定文件；背景见同目录 README.txt「许可材料」）——架构守卫
+// 规则 33 校验两处一致，漏改即红。
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {

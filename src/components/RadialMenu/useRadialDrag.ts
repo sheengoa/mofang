@@ -72,7 +72,7 @@ export function useRadialDrag({
     // （只翻 visible，不清拖拽会话状态——原生拖拽还在进行中）。
     visibleRef.current = false;
     setVisible(false);
-    void invoke("hide_radial_menu");
+    void invoke("hide_radial_menu").catch(() => {});
     const dragId = next.dragIds ? JSON.stringify(next.dragIds) : next.itemId;
     flog(`invoking start_radial_file_drag session=${next.sessionId} item=${dragId}`);
     void invoke("start_radial_file_drag", {
@@ -90,7 +90,7 @@ export function useRadialDrag({
         || current.sessionId !== next.sessionId
       ) return;
       resetState(true);
-      void invoke("hide_radial_menu");
+      void invoke("hide_radial_menu").catch(() => {});
       console.error("Failed to start radial file drag:", error);
     });
   }, [nativeDragRef, resetState, setVisible, visibleRef]);
@@ -331,7 +331,7 @@ export function useRadialDrag({
     activeDragSessionIdRef.current = null;
     setDraggingItemId(null);
     resetState(true);
-    void invoke("hide_radial_menu");
+    void invoke("hide_radial_menu").catch(() => {});
   }, [activeDragSessionIdRef, dragActiveRef, nativeDragRef, resetState, setDraggingItemId]);
 
   const handleDocumentPointerDown = useCallback((e: PointerEvent) => {

@@ -1,6 +1,8 @@
 // 架构守卫测试：把「领域规则必须全局共享」的约束固化为 CI 断言。
 // 规则编号以本文件的守卫规则清单为准；约束说明见 src/domain/README.md。
 // 允许清单显式列出——新增例外必须修改本测试（= 强制过评审）。
+// 规则 33：随包许可证全文的 SHA-256 断言（逐字节保持上游原文）。
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
@@ -986,5 +988,92 @@ describe("架构守卫：领域规则必须全局共享", () => {
     const offending = new Set(offenses.map((offense) => offense.command));
     const stale = [...allowed.keys()].filter((command) => !offending.has(command));
     expect(stale, "IO 豁免清单存在陈旧条目（命令已不再同步做文件 IO）：修复完成后删除对应豁免行").toEqual([]);
+  });
+
+  it("规则 33：随包的 FFmpeg 许可材料与固定版本一致，许可证全文保持上游原文", () => {
+    // 回归锚点（2026-12-09）：四个安装包都内置上游的 LGPL 静态 ffmpeg，仓库
+    // 里却没有任何许可声明——LGPL 要求许可证全文随二进制分发，并指明对应
+    // 源码的获取位置。三处易漂移，逐一钉住：
+    // ① 声明（THIRD_PARTY_NOTICES.txt）里的版本 / 标签 / 资产 / 哈希 / 上游
+    //    提交是手抄的，升级固定版本时漏改，随包的许可信息就指向另一个构建；
+    // ② 许可证全文（COPYING.*）是上游原文的逐字节副本，换行转换或手滑改动
+    //    都让它不再「原样」（.gitattributes 关闭换行转换，哈希断言兜底）；
+    // ③ tauri.conf.json 必须仍把本目录映射进安装资源，否则材料齐全却不随包。
+    if (!existsSync(join(projectRoot, "src-tauri", "tauri.conf.json"))) return; // 前端仓单独检出时跳过
+    const ffmpegDir = join(projectRoot, "src-tauri", "resources", "ffmpeg");
+    const pins = JSON.parse(
+      readFileSync(join(projectRoot, "config", "ffmpeg-pins.json"), "utf8"),
+    ) as {
+      tag: string;
+      version: string;
+      ffmpegCommit: string;
+      buildScriptsCommit: string;
+      targets: Record<string, { asset: string; sha256: string; binarySha256: string }>;
+    };
+    const notice = readFileSync(join(ffmpegDir, "THIRD_PARTY_NOTICES.txt"), "utf8");
+    // 版本串是 FFmpeg 的 git describe 形式（N-129410-g7deb6639f9）：-g 之后是
+    // 短提交号，ffmpegCommit 必须是它的 40 位完整形式。
+    const shortCommit = /-g([0-9a-f]+)$/.exec(pins.version)?.[1] ?? "";
+    expect(shortCommit, "ffmpeg-pins.json 的 version 应为 …-g<短提交号> 形式").toMatch(
+      /^[0-9a-f]{7,40}$/,
+    );
+    expect(pins.ffmpegCommit, "ffmpeg-pins.json 的 ffmpegCommit 应为完整提交号").toMatch(
+      /^[0-9a-f]{40}$/,
+    );
+    expect(
+      pins.ffmpegCommit,
+      "ffmpeg-pins.json 的 ffmpegCommit 应是 version 串里短提交号的完整形式",
+    ).toMatch(new RegExp(`^${shortCommit}[0-9a-f]*$`));
+    expect(pins.buildScriptsCommit, "ffmpeg-pins.json 的 buildScriptsCommit 应为完整提交号").toMatch(
+      /^[0-9a-f]{40}$/,
+    );
+    // 逐目标三件：压缩包名、压缩包哈希、解出的可执行文件哈希——声明里列全
+    // 这条校验链，接收方才能核对随包文件确实取自所写的上游构建。
+    const expected = [
+      pins.tag,
+      pins.version,
+      pins.ffmpegCommit,
+      pins.buildScriptsCommit,
+      "LGPL-3.0-or-later",
+      ...Object.values(pins.targets).flatMap((target) => [
+        target.asset,
+        target.sha256,
+        target.binarySha256,
+      ]),
+    ];
+    const stale = expected.filter((value) => !notice.includes(value));
+    expect(
+      stale,
+      "随包的第三方声明与 config/ffmpeg-pins.json 不一致：升级固定版本时漏改 src-tauri/resources/ffmpeg/THIRD_PARTY_NOTICES.txt",
+    ).toEqual([]);
+
+    // 许可证全文 = 上游原文的 SHA-256（LGPLv3 即 FFmpeg 源码树的 COPYING.LGPLv3，
+    // 与上游压缩包自带的 LICENSE.txt 逐字节相同；GPLv3 即同树的 COPYING.GPLv3）。
+    const licenseTexts: Array<[string, string]> = [
+      ["COPYING.LGPLv3", "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"],
+      ["COPYING.GPLv3", "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"],
+    ];
+    const drifted = licenseTexts
+      .filter(([file, hash]) => {
+        const path = join(ffmpegDir, file);
+        return (
+          !existsSync(path) ||
+          createHash("sha256").update(readFileSync(path)).digest("hex") !== hash ||
+          !notice.includes(file)
+        );
+      })
+      .map(([file]) => file);
+    expect(
+      drifted,
+      "许可证全文缺失、被改动或未在声明中列出：必须与上游原文逐字节一致（恢复原文件；换行转换由 .gitattributes 关闭）",
+    ).toEqual([]);
+
+    const tauriConf = JSON.parse(
+      readFileSync(join(projectRoot, "src-tauri", "tauri.conf.json"), "utf8"),
+    ) as { bundle?: { resources?: Record<string, string> } };
+    expect(
+      tauriConf.bundle?.resources?.["resources/ffmpeg"],
+      "tauri.conf.json 必须把 src-tauri/resources/ffmpeg 映射进安装资源：许可材料要与 ffmpeg 可执行文件一起分发",
+    ).toBe("ffmpeg");
   });
 });

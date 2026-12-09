@@ -193,7 +193,7 @@ New scripts default to Node (toolchain) or Rust (needs to ship with installers);
 
 ### Prerequisites
 
-- Node.js (18+ recommended), pnpm, Rust 1.90+ (stable), Tauri CLI
+- Node.js 22.22.2+ (22.x) / 24.15+ (24.x) / 26+ (the floor follows the dependencies — `engines` in `package.json` is authoritative; CI runs 22), pnpm (version pinned by the `packageManager` field), Rust 1.90+ (stable), Tauri CLI
 - Linux system dependencies:
 
 ```bash
@@ -257,5 +257,7 @@ The extension list is a single configuration source: `config/media-types.json` t
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
+
+The ffmpeg binary bundled with the installers is third-party software licensed under the [LGPL-3.0-or-later](https://www.gnu.org/licenses/lgpl-3.0.html) — an unmodified copy of an `lgpl` build by [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), which omits GPL-only libraries. The app runs it as a separate program and does not link it into its own code. The license texts, the build origin and the location of the corresponding source are in [THIRD_PARTY_NOTICES.txt](src-tauri/resources/ffmpeg/THIRD_PARTY_NOTICES.txt), which ships with every installer. Recipients may replace the binary with another build, including a modified one.
 
 Forked from [hu-qi-jia/copy-creator](https://github.com/hu-qi-jia/copy-creator) — thanks to the original author and contributors for their open-source work.

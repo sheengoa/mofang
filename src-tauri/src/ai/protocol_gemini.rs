@@ -67,8 +67,9 @@ pub(super) async fn request_gemini(
     prompt: &str,
     reference_data_urls: &[String],
     size: &str,
-    notify: Arc<tokio::sync::Notify>,
+    cancel: &mut (impl std::future::Future<Output = ()> + Unpin),
 ) -> Result<Vec<String>, String> {
+    // 取消等待由调用方传入并贯穿全部等待点（理由见 request_openai）。
     let mut parts = vec![json!({ "text": prompt })];
     for data_url in reference_data_urls {
         let rest = data_url.strip_prefix("data:").unwrap_or_default();
@@ -91,17 +92,16 @@ pub(super) async fn request_gemini(
         gemini_base_url(base),
         gemini_model_name(model)
     );
-    let fut = client
-        .post(url)
-        .header("x-goog-api-key", key)
-        .json(&body)
-        .send();
-    let resp = tokio::select! {
-        r = fut => r.map_err(|e| format!("请求失败：{}", reqwest_cause(&e)))?,
-        _ = notify.notified() => return Err("__cancelled__".to_string()),
-    };
+    let resp = send_or_cancel(
+        client
+            .post(url)
+            .header("x-goog-api-key", key)
+            .json(&body),
+        cancel,
+    )
+    .await?;
     let status = resp.status().as_u16();
-    let payload: Value = resp.json().await.map_err(|e| format!("响应解析失败：{e}"))?;
+    let payload = read_payload_or_cancel(resp, status, cancel).await?;
     if !(200..300).contains(&status) {
         let msg = read_api_error_message(&payload);
         return Err(if msg.is_empty() {
@@ -110,7 +110,7 @@ pub(super) async fn request_gemini(
             msg
         });
     }
-    parse_gemini_payload(&payload)
+    materialize_url_images(client, parse_gemini_payload(&payload)?, cancel).await
 }
 
 
@@ -123,6 +123,10 @@ mod tests {
         let body = r#"{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"QUJD"}}]}}]}"#;
         let base = spawn_mock(200, body);
         let client = reqwest::Client::new();
+        // 永不触发的取消等待（具名局部 + tokio::pin!，理由见 cancel 模块顶部）。
+        let notify = Arc::new(tokio::sync::Notify::new());
+        let cancel_fut = notify.notified();
+        tokio::pin!(cancel_fut);
         let images = request_gemini(
             &client,
             &base,
@@ -131,7 +135,7 @@ mod tests {
             "a cat",
             &[],
             "auto",
-            Arc::new(tokio::sync::Notify::new()),
+            &mut cancel_fut,
         )
         .await
         .unwrap();

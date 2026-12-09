@@ -193,7 +193,7 @@ sudo dpkg -i mofang_*.deb
 
 ### 环境准备
 
-- Node.js（推荐 18+）、pnpm、Rust 1.90+（stable）、Tauri CLI
+- Node.js 22.22.2+（22.x）/ 24.15+（24.x）/ 26+（下限随依赖走，以 `package.json` 的 `engines` 为准；CI 跑 22）、pnpm（版本由 `packageManager` 字段固定）、Rust 1.90+（stable）、Tauri CLI
 - Linux 系统依赖：
 
 ```bash
@@ -259,5 +259,7 @@ pnpm smoke         # 真机冒烟：以隔离数据目录启动 release 二进�
 ## 许可证
 
 本项目采用 [MIT 许可证](LICENSE) 开源。
+
+安装包内置的 ffmpeg 是按 [LGPL-3.0-or-later](https://www.gnu.org/licenses/lgpl-3.0.html) 分发的第三方软件（[FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) 的 `lgpl` 构建原样副本，不含仅 GPL 的库）。应用以独立进程调用它，不与本项目代码链接；许可证全文、构建来源与对应源码地址见随每个安装包分发的 [THIRD_PARTY_NOTICES.txt](src-tauri/resources/ffmpeg/THIRD_PARTY_NOTICES.txt)。接收方可以把它替换成其他构建，包括自行修改的版本。
 
 Forked from [hu-qi-jia/copy-creator](https://github.com/hu-qi-jia/copy-creator)，感谢原作者与贡献者的开源付出。

@@ -23,6 +23,7 @@ use base64::Engine as _;
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::db::{get_setting_sync, DbState};
+use crate::offload::blocking_io;
 
 /// 单文件大小上限（与 OCR 同值）：超大图解码慢且收益低，归失败终态。
 const PHASH_FILE_MAX_BYTES: u64 = 20 * 1024 * 1024;
@@ -269,23 +270,35 @@ pub fn spawn(app: &AppHandle) {
 /// 过滤）→ 阈值聚类 → 组列表。条目载荷带 id/标题/路径/时间——前端按 id
 /// 对接资源 store 补缩略图；组内 minDistance=0 标「完全相同」。
 /// threshold 由前端映射档位（严格 2 / 标准 5 / 宽松 8），0 = 只认完全相同。
+/// 命令壳 async + 卸载：聚类是两两比较（O(n²)），同步版本跑在 UI 线程上，
+/// 万级库要卡住窗口一两秒。
 #[tauri::command]
-pub fn find_duplicate_image_groups(
+pub async fn find_duplicate_image_groups(
     app: AppHandle,
     threshold: u32,
 ) -> Result<serde_json::Value, String> {
-    let state = app.state::<DbState>();
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, COALESCE(content, ''), COALESCE(resource_path, ''),
-                    COALESCE(created_at, ''), COALESCE(phash_b64, '')
-             FROM clipboard_records
-             WHERE storage_mode = 'resource' AND COALESCE(phash_state, 0) = 1",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows: Vec<(String, String, String, String, String)> = stmt
-        .query_map([], |row| {
+    blocking_io(move || find_duplicate_image_groups_blocking(&app, threshold)).await
+}
+
+/// find_duplicate_image_groups 的同步实现：命令壳经 blocking_io 卸载到阻塞线程池后调用（守卫规则 32）。
+pub(crate) fn find_duplicate_image_groups_blocking<R: Runtime>(
+    app: &AppHandle<R>,
+    threshold: u32,
+) -> Result<serde_json::Value, String> {
+    // 库锁只覆盖查询：聚类是纯计算，不在持锁期间做（此前锁要到函数结束
+    // 才放，聚类期间后台回填线程等全部拿不到库）。
+    let rows: Vec<(String, String, String, String, String)> = {
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, COALESCE(content, ''), COALESCE(resource_path, ''),
+                        COALESCE(created_at, ''), COALESCE(phash_b64, '')
+                 FROM clipboard_records
+                 WHERE storage_mode = 'resource' AND COALESCE(phash_state, 0) = 1",
+            )
+            .map_err(|e| e.to_string())?;
+        stmt.query_map([], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
@@ -296,8 +309,8 @@ pub fn find_duplicate_image_groups(
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    drop(stmt);
+        .map_err(|e| e.to_string())?
+    };
 
     let mut hashes: Vec<Vec<u8>> = Vec::new();
     let mut items: Vec<serde_json::Value> = Vec::new();

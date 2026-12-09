@@ -157,7 +157,11 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
             original_path TEXT DEFAULT '',
             trash_dir TEXT NOT NULL,
             trashed_at TEXT NOT NULL,
-            trashed_ms INTEGER NOT NULL DEFAULT 0
+            trashed_ms INTEGER NOT NULL DEFAULT 0,
+            /* 随行携带的侧表（标注 / 文本历史 / 标签，见 db/trash.rs
+               serialize_record_side_tables）；旧条目与旧版本写入的行恒为
+               NULL。 */
+            side_json TEXT
         );
 
         /* 资源文本标注：字符偏移锚定 + 锚文本校验。外键双向级联——
@@ -420,6 +424,10 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
         "transcript_state",
         "INTEGER NOT NULL DEFAULT 0",
     );
+    // 回收站侧表（2026-12-09）：标注 / 文本历史 / 标签随记录行级联清除，
+    // 入回收站时另存 side_json，恢复时按最终 id 挂回。旧库幂等补列，存量
+    // 行为空（恢复时照旧不带侧表，与旧版行为一致）。
+    ensure_column(conn, "trash_items", "side_json", "TEXT");
     // 纠偏 resource-file 形态 id 与 resource_path 的错位（历史版本的
     // 同名复活/带序号落位，及曾不级联改写 id 的应用内改名/移动/分组
     // 操作所致：id 指旧路径、文件在新位置，以 id 提取路径的操作永远

@@ -317,6 +317,12 @@ pub fn run() {
                 log::error!("[secret] 应用数据目录解析失败，API Key 将无法封存");
             }
             db::init_db(app.handle())?;
+            // 生图节点启动复位：上次运行异常退出会留下 generating 终态，
+            // 不复位的话该节点再也无法生成（详见 reset_stale_generating_nodes）。
+            let stale_generating = db::reset_stale_generating_nodes(app.handle());
+            if stale_generating > 0 {
+                log::info!("[canvas] 启动复位：{stale_generating} 个生图节点停在生成中，已改回失败态");
+            }
             db::migrate_trash_out_of_library(app.handle());
             db::sanitize_file_record_contents(app.handle());
             db::prune_old_records(app.handle()).ok();

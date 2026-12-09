@@ -304,4 +304,52 @@ describe("auditCommandIo", () => {
     // 卸载区在 async 口径下同样成立。
     expect(summarize(sample(), true).map((offense) => offense.command)).not.toContain("async_offloaded");
   });
+
+  it("以函数值传入的 crate 内函数也是调用边（.and_then(helper) 没有括号，此前扫不到）", () => {
+    const root = fixture({
+      "src-tauri/src/lib.rs": `
+mod db;
+
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            db::sync_via_fn_value,
+            db::async_via_fn_value,
+        ])
+        .run(|_, _| {});
+}
+`,
+      "src-tauri/src/db/mod.rs": `
+use crate::offload::blocking_io;
+
+fn read_helper(path: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+fn matches_via_value(path: &std::path::Path) -> bool {
+    path.and_then(read_helper).is_some()
+}
+
+#[tauri::command]
+pub fn sync_via_fn_value(path: String) -> bool {
+    matches_via_value(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub async fn async_via_fn_value(path: String) -> bool {
+    blocking_io(move || matches_via_value(std::path::Path::new(&path))).await
+}
+`,
+    });
+    // 同步命令经函数值实参到达读盘助手 → 违规；卸载区内的同一调用边不跟。
+    expect(summarize(root)).toEqual([
+      {
+        command: "sync_via_fn_value",
+        isAsync: false,
+        chain: "sync_via_fn_value → matches_via_value → read_helper",
+        token: "fs::read_to_string",
+        where: "src-tauri/src/db/mod.rs:5",
+      },
+    ]);
+  });
 });

@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./styles/index.css";
 import "./i18n";
+import { CrashPanel } from "./components/CrashPanel";
 import { reportRenderCrash } from "./domain/errorReport";
 
 const params = window.location.search;
@@ -58,53 +59,26 @@ class RootErrorBoundary extends React.Component<
   }
 
   render() {
-    if (this.state.error) {
-      return (
-        <div
-          style={{
-            position: "fixed",
-            inset: "20px", // 与 --window-shadow-margin / WINDOW_SHADOW_MARGIN 一致
-            background: "#FFFFFF",
-            borderRadius: 18,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 12,
-            fontFamily: "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-          }}
-        >
-          <div style={{ color: "#1C1C1E", fontSize: 14 }}>界面出现异常</div>
-          <button
-            onClick={() => location.reload()}
-            style={{
-              padding: "8px 28px",
-              borderRadius: 10,
-              border: "none",
-              background: "#FFFFFF",
-              boxShadow:
-                "0 1px 3px rgba(0,0,0,0.06), 0 2px 10px rgba(0,0,0,0.10), 0 0 0 0.5px rgba(0,0,0,0.04)",
-              color: "#1C1C1E",
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            重新加载
-          </button>
-        </div>
-      );
-    }
+    if (this.state.error) return <CrashPanel />;
     return this.props.children;
   }
 }
 
-void boot().then((Root) => {
-  ReactDOM.createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>
-      <RootErrorBoundary>
-        <Root />
-      </RootErrorBoundary>
-    </React.StrictMode>,
-  );
-});
+void boot()
+  .then((Root) => {
+    ReactDOM.createRoot(document.getElementById("root")!).render(
+      <React.StrictMode>
+        <RootErrorBoundary>
+          <Root />
+        </RootErrorBoundary>
+      </React.StrictMode>,
+    );
+  })
+  .catch((error: unknown) => {
+    // 启动兜底：根组件 chunk 加载失败时 RootErrorBoundary 还没挂上，接不住
+    // ——透明窗口的空白同样是整个窗口隐形，而 Rust 看门狗只盯主窗口心跳，
+    // 径向菜单与新建窗口没有这层兜底（用户感知为快捷键没反应 / 窗口打不开）。
+    console.error("[root] boot failed:", error);
+    reportRenderCrash(error, "boot");
+    ReactDOM.createRoot(document.getElementById("root")!).render(<CrashPanel />);
+  });

@@ -80,7 +80,8 @@
                  original_path TEXT DEFAULT '',
                  trash_dir TEXT NOT NULL,
                  trashed_at TEXT NOT NULL,
-                 trashed_ms INTEGER NOT NULL DEFAULT 0
+                 trashed_ms INTEGER NOT NULL DEFAULT 0,
+                 side_json TEXT
              );
              CREATE TABLE api_key_labels (
                  record_id TEXT PRIMARY KEY,
@@ -2622,6 +2623,67 @@
             )
             .unwrap();
         assert!(!last_used_at.is_empty());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn touch_clipboard_usage_updates_recorded_resource_file_by_primary_key() {
+        // 已入库的库内文件（id 即 resource-file: 形态）：主键命中直接更新，
+        // 不走路径解析与全表扫，也不得补建出同一文件的第二行。
+        let (app, root) = test_app();
+        let file = root.join("recorded.png");
+        std::fs::write(&file, [1_u8, 2, 3]).unwrap();
+        let id = resource_file_id(&file);
+        insert_resource(&app, &id, 1.0, "", file.to_str().unwrap());
+
+        crate::db::touch_clipboard_usage_internal(app.handle(), &[id.clone()]).unwrap();
+        crate::db::touch_clipboard_usage_internal(app.handle(), &[id.clone()]).unwrap();
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let (rows, use_count): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), MAX(COALESCE(use_count, 0)) FROM clipboard_records
+                 WHERE resource_path = ?1",
+                [file.to_str().unwrap()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(rows, 1, "不得补建出第二行");
+        assert_eq!(use_count, 2);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn touch_clipboard_usage_reuses_existing_record_by_path() {
+        // 文件已有一条用户侧 id 的记录（非 resource-file 形态），按
+        // resource-file 虚拟 id 粘贴时：主键未命中 → 按路径复用既有记录，
+        // 不补建出同一文件的第二行。
+        let (app, root) = test_app();
+        let file = root.join("shared.png");
+        std::fs::write(&file, [1_u8, 2, 3]).unwrap();
+        insert_resource(&app, "user-id", 1.0, "", file.to_str().unwrap());
+
+        crate::db::touch_clipboard_usage_internal(app.handle(), &[resource_file_id(&file)]).unwrap();
+
+        let state = app.state::<DbState>();
+        let conn = state.conn.lock().unwrap();
+        let rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM clipboard_records WHERE resource_path = ?1",
+                [file.to_str().unwrap()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 1, "同一文件不得出现两行");
+        let use_count: i64 = conn
+            .query_row(
+                "SELECT COALESCE(use_count, 0) FROM clipboard_records WHERE id = 'user-id'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(use_count, 1, "使用次数记在既有记录上");
         cleanup(&root);
     }
 

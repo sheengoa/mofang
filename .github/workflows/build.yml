@@ -22,6 +22,13 @@ on:
     tags:
       - "v*"
 
+# 第三方 Action 钉到提交哈希（理由与升级方式见 ci.yml 与
+# .github/dependabot.yml）。
+# 最小权限（与 ci.yml 同口径）：默认只读；只有发布 Release 的 build job
+# 在 job 级覆盖为 contents: write。
+permissions:
+  contents: read
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -32,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # 秒级防呆：tag 与 package.json 版本不一致（tag 打错 commit / 版本没
       # 同步）在这里几秒拦下，不再等装完系统依赖才在别处失败。
@@ -48,22 +55,24 @@ jobs:
           fi
 
       - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: package.json
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
       - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
 
       - name: 缓存 Rust 编译产物
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
@@ -109,13 +118,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
 
       - name: 缓存 Rust 编译产物
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
@@ -156,25 +167,27 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           package_json_file: package.json
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
       - name: 安装 Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
 
       - name: Rust 构建缓存
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
@@ -223,7 +236,7 @@ jobs:
       # soname，用户机器不一致就加载失败。现两平台都是 BtbN 的静态 LGPL
       # 构建（Linux 侧经 ELF 解析确认无解释器、无动态依赖）。
       - name: 缓存 ffmpeg（固定配置未变则命中，脚本校验后直接复用）
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             src-tauri/resources/ffmpeg/ffmpeg.exe
@@ -243,7 +256,7 @@ jobs:
         run: pnpm bundle:ctl
 
       - name: 构建并发布
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 密钥未配置时为空串：此时更新产物未启用，签名路径不会执行
@@ -257,7 +270,7 @@ jobs:
           args: ${{ env.TAURI_UPDATER_ARGS }}
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: 墨坊 MoFang ${{ github.ref_name }}
-          releaseBody: "双平台构建：Linux（deb / AppImage）与 Windows（exe / msi）。"
+          releaseBody: "双平台构建：Linux（deb / AppImage）与 Windows（exe / msi）。内置 ffmpeg（LGPL-3.0-or-later）的许可声明、许可证全文与对应源码地址见安装目录 ffmpeg/ 下的 THIRD_PARTY_NOTICES.txt（仓库内：src-tauri/resources/ffmpeg/）。"
           releaseDraft: false
           prerelease: false
 
@@ -272,7 +285,7 @@ jobs:
         run: node scripts/smoke.mjs --exe src-tauri/target/release/mofang.exe
 
       - name: 上传构建产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bundles-${{ matrix.os }}
           if-no-files-found: error
@@ -379,7 +392,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: 提交新版本到 AUR（mofang-bin）
         env:

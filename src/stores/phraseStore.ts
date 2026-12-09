@@ -291,6 +291,9 @@ export const usePhraseStore = create<PhraseState>()((set, get) => {
       }
     } catch (e) {
       console.error("Failed to delete group:", e);
+      // 重抛给调用方做可见反馈（与 deletePhrases 同口径）；页面 catch 后
+      // 保留分组与选择，便于重试。
+      throw e;
     }
   },
 

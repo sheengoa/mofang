@@ -428,7 +428,7 @@ export default function RadialMenu() {
         resetState();
         // Linux 窗口常驻映射，前端不得直接 unmap（会触发窗管偏心退场
         // 动画）；走后端停泊，由后端归还焦点。
-        void invoke("hide_radial_menu");
+        void invoke("hide_radial_menu").catch(() => {});
       }
     };
 
@@ -443,7 +443,7 @@ export default function RadialMenu() {
       ) {
         finishPendingPointerDrag(pending);
         resetState();
-        void invoke("hide_radial_menu");
+        void invoke("hide_radial_menu").catch(() => {});
         return;
       }
       // 系统截图会暂时抢走焦点；扩展预览仍由整个弹出窗口承载，不能因此关闭。
@@ -466,7 +466,7 @@ export default function RadialMenu() {
             && !nativeDragRef.current
           ) {
             resetState();
-            void invoke("hide_radial_menu");
+            void invoke("hide_radial_menu").catch(() => {});
           }
         }, 150);
       }

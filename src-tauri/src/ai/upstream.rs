@@ -209,6 +209,58 @@ pub(super) fn data_url_decode(data_url: &str) -> Result<(String, Vec<u8>), Strin
     Ok((mime, bytes))
 }
 
+/// url 形态产物的下载上限：上游只给图片链接时由本机拉取，异常上游不得借
+/// 链接把任意大文件灌进内存。
+const URL_IMAGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// 解析层放行 url 形态（flux / mj 类中转站、Gemini files API 常见），而
+/// 落盘层只认 data URL——此前这类渠道每张都「解析成功、保存失败」。这里
+/// 把链接产物经同一渠道 Client 拉回（代理与超时同口径）转成 data URL；
+/// 内联数据原样透传。
+pub(super) async fn materialize_url_images(
+    client: &reqwest::Client,
+    images: Vec<String>,
+    cancel: &mut (impl std::future::Future<Output = ()> + Unpin),
+) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(images.len());
+    for image in images {
+        if image.starts_with("data:") {
+            out.push(image);
+        } else {
+            out.push(download_url_image(client, &image, cancel).await?);
+        }
+    }
+    Ok(out)
+}
+
+async fn download_url_image(
+    client: &reqwest::Client,
+    url: &str,
+    cancel: &mut (impl std::future::Future<Output = ()> + Unpin),
+) -> Result<String, String> {
+    // 只放行 http(s)：解析层对非内联字段原样透传，别的串不得被当成地址去取。
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("上游返回了无法识别的图片数据（既不是内联数据也不是 http 链接）".to_string());
+    }
+    let resp = match send_or_cancel(client.get(url), cancel).await {
+        Ok(resp) => resp,
+        Err(e) if e == "__cancelled__" => return Err(e),
+        Err(e) => return Err(format!("下载生成图片失败：{e}")),
+    };
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(format!("下载生成图片失败（HTTP {status}）"));
+    }
+    if resp.content_length().is_some_and(|len| len > URL_IMAGE_MAX_BYTES) {
+        return Err(format!("生成图片超过 {} MB，已放弃下载", URL_IMAGE_MAX_BYTES / 1024 / 1024));
+    }
+    let bytes = read_bytes_limited_or_cancel(resp, URL_IMAGE_MAX_BYTES, cancel).await?;
+    // 魔数判型：链接指向的可能是错误页等非图片内容，落盘前拦下。
+    let format = image::guess_format(&bytes)
+        .map_err(|_| "下载生成图片失败：链接指向的内容不是图片".to_string())?;
+    Ok(format!("data:{};base64,{}", format.to_mime_type(), BASE64.encode(bytes)))
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -298,4 +350,57 @@ mod tests {
                 PathBuf::from("C:\\cache\\canvas-gen\\u2.mp4"),
             ]
         );
-    }}
+    }
+
+    /// url 形态产物经同一 Client 拉回并转 data URL；内联数据原样透传。
+    #[tokio::test]
+    async fn url_images_are_downloaded_as_data_urls() {
+        use crate::ai::test_support::spawn_mock_bytes;
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png_bytes = png.into_inner();
+        let base = spawn_mock_bytes(200, "image/png", png_bytes.clone());
+        let client = reqwest::Client::new();
+        let notify = Arc::new(tokio::sync::Notify::new());
+        let cancel_fut = notify.notified();
+        tokio::pin!(cancel_fut);
+        let images = materialize_url_images(
+            &client,
+            vec![format!("{base}/out.png"), "data:image/png;base64,QUJD".to_string()],
+            &mut cancel_fut,
+        )
+        .await
+        .unwrap();
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[1], "data:image/png;base64,QUJD", "内联数据原样透传");
+        assert!(images[0].starts_with("data:image/png;base64,"), "{}", images[0]);
+        let (_, decoded) = data_url_decode(&images[0]).unwrap();
+        assert_eq!(decoded, png_bytes);
+    }
+
+    /// 非 http(s) 串不发起请求直接报错；链接指向非图片内容在落盘前拦下。
+    #[tokio::test]
+    async fn url_images_reject_non_http_and_non_image() {
+        use crate::ai::test_support::spawn_mock_bytes;
+        let client = reqwest::Client::new();
+        let notify = Arc::new(tokio::sync::Notify::new());
+        let cancel_fut = notify.notified();
+        tokio::pin!(cancel_fut);
+        let err = materialize_url_images(
+            &client,
+            vec!["file:///etc/passwd".to_string()],
+            &mut cancel_fut,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("无法识别"), "{err}");
+
+        let base = spawn_mock_bytes(200, "text/html", b"<html>err</html>".to_vec());
+        let err = materialize_url_images(&client, vec![format!("{base}/out.png")], &mut cancel_fut)
+            .await
+            .unwrap_err();
+        assert!(err.contains("不是图片"), "{err}");
+    }
+}

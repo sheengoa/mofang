@@ -122,7 +122,11 @@ export function useAiTextStream() {
 
   const cancel = useCallback(() => {
     if (!requestIdRef.current) return;
-    void invoke("ai_cancel_generation", { requestId: requestIdRef.current });
+    // 取消命令失败时生成仍在跑：error 行原样提示一次（生成终态返回后
+    // 自然覆盖），不能静默吞掉——用户会误以为已停止。
+    void invoke("ai_cancel_generation", { requestId: requestIdRef.current }).catch((e) => {
+      setError(typeof e === "string" ? e : String(e));
+    });
   }, []);
 
   const reset = useCallback(() => {
