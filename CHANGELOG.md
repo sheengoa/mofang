@@ -8,6 +8,41 @@
 
 <!-- 新版本插入位置 -->
 
+## [0.1.11] - 2026-12-09
+
+### 功能
+- 备份密码加密——整库备份包可选 age 全包裹，离开本机不再可读。动机：ai_channels 的 API Key、剪藏正文、资源文件路径（分组名进库内路径）全在 data.db 与存储树里，0.1.8 起每周自动备份把它们打成裸 zip 落用户指定目录（云同步/移动盘常见落点），包体单独泄露即全裸；zip 内建 AES 只加密内容不加密文件名，分组名等隐私仍走光，故选 age（passphrase/scrypt + ASCII armor）全包裹——密文自描述（-----BEGIN AGE ENCRYPTED FILE----- 头）、纯 Rust 零系统依赖、文件名随全包一并隐藏。
+- AI 文本生成 + 语音转写检索 + 重复图检测三连——①AI 文本生成（补「只有生图、没有文本 AI」缺口）：渠道新列 text_model + 全局 ai_text_model 兜底，调度复用渠道地基（manual 策略下显式指定渠道仍直用所选渠道——面板点名渠道时不该被策略过滤拦下，审查补的测试钉住）；SSE 解析走字节缓冲按完整行切（UTF-8 多字节被网络 chunk 拦腰截断的开源踩坑经验），流中 60s 空闲超时（每 chunk 重置）替代 Client 总超时（长生成不被掐死），取消与生图同构（pinned notified + biased select + "__cancelled__" 哨兵，复用 ai_cancel_generation）；首个 delta 落地前允许渠道 failover，已出字后失败保留半文加「因出错中止」后缀。两入口共用 AiTextPanel：提示词节点「AI 扩写」（扩写/精简/译英，替换/光标处插入写回节点 metadata，源文点击瞬间捕获防 stale commit）、剧本详情窗「AI 润色 / 续写」（润色/续写/精简，插入=文末追加经 write_resource_text_content 写回文件）。②语音转写检索（本地 whisper，零上传与 OCR 同定位）：ffmpeg -vn -ac 1 -ar 16000 直出 wav（音频视频一条命令通吃，复用 canvas_media 的 resolve/spawn 工具），whisper-rs 0.16（Windows 需 bindgen→libclang：CI 两平台补 LLVM），模型目录 small/large-v3-turbo-q5_0/自定义路径，下载 hf-mirror 镜像优先自动回退 huggingface（实测 hf 直连超时场景），流式下载+可取消（pinned cancel_fut 修「notified 在同步间隙错过 notify_waiters」竞态）、临时文件+rename 原子落位、进度走事件对齐 dev mock 基建；后台轮询克隆 OCR 生命周期（状态机 0/1/2、60s 新文件窗、空闲退避），转写文本进检索但不进列表 payload（与 OCR 同口径，测试钉住）；设置默认关（有模型下载成本），设置卡含开关/语言/模型状态+下载进度+取消、下载中禁切模型档。③重复图检测：image_hasher dHash 64-bit 落库（全 0/全 255 无效哈希过滤，Czkawka 经验），两两 hamming + 并查集传递闭包聚类（10k 图毫秒级，无需 BK-tree），资源库「重复检查」入口三档阈值（严格 2/标准 5/宽松 8），组内逐张删除+「保留一张其余入回收站」（删除走既有回收站可还原）。工程：Cargo 新增 futures-util/image_hasher/whisper-rs/hound；clipboard_records 加 4 列（phash_b64/phash_state/transcript_text/transcript_state，ensure_column 幂等，旧库自愈）；CI ci/build 补 libclang（Linux apt、Windows choco llvm + LIBCLANG_PATH）。测试：Rust 412（SSE 多字节截断/TCP mock 流全链路+取消/聚类传递闭包/镜像 URL 序/文本模型解析与所选渠道规则）、vitest 797（AiTextPanel 状态机 11 例、dupes hook 5 例、剧本详情 AI 入口 2 例——详情窗双击手势在浏览器自动化难稳定触发，以确定性单测钉住）、e2e 19 全绿、tsc/eslint/gen:check 干净；浏览器 mock 实测视觉与交互全流程（面板流式打字/停止/写回两入口、重复图审查、设置转写卡下载进度，其间修 9 个缺失 i18n 键与 mock 下载态不持久）。
+- 径向菜单数字键速贴——呼出后按 1-9 直贴当前列表第 N 条
+
+### 修复
+- ffmpeg 与转写模型的供应链固定——CI 由「滚动 latest、零校验」改为固定版本 + 压缩包/可执行文件双重 SHA-256 校验（scripts/fetch-ffmpeg.mjs + config/ffmpeg-pins.json + 按 pins 哈希缓存）；Linux 内置 ffmpeg 由 apt 动态版（换台机器就加载失败）改为静态构建，运行时先验证能启动再用、失败回退 PATH；精准剪辑的编码器按能力协商（随包 LGPL 构建没有 libx264，已发布的 Windows 版该功能一直报 Unknown encoder）；whisper 模型下载地址钉到仓库提交，落位前校验 SHA-256
+- CI 首跑两处——phash 块尾临时值生命周期（E0597）与分组下拉测试缺 cleanup 的跨环境回调泄漏
+- main 的 Linux 编译自 12-05 起常红——canvas_media 门控错位（存量）+ spawn_mock_bytes 生命周期（本轮测试基建）
+
+### 重构
+- 后端错误码机制——用户可行动错误带稳定 [code:…] 前缀（首批三类：资源重名 / 分组失效 / 命名非法），前端解析器按码分发、旧子串匹配降级为兼容回退；此前前端靠 startsWith 中文文案识别结构，改个措辞就静默退化为「请重试」，重试对重名永远无效
+- db/mod.rs 拆出 schema 域——建表、列幂等补齐、版本门控迁移、启动数据修复（thumbs/临时文件记录清退）与剪贴板全文检索索引整体迁往 db/schema.rs（1975 → 1113 行，schema.rs 964 行）；mod.rs 此前离 2000 行守卫上限只差 25 行，再长一次就要破线
+
+### 工程
+- 分发管道就位——winget 自动提交、AUR 自动更新、Flathub 备料，全部按「Secrets 在场即启用、缺席 notice 跳过」门控，未开通时构建行为零变化。
+- e2e 扩面到 19 例（+7）钉住 Ctrl+K 三入口与标签搜索联动，mock 搜索过滤补齐标签名对齐真实后端。
+- rust-version 1.77.2 → 1.90——声明早已失真。锁定依赖图里 tauri 2.12.7 / tauri-build / tauri-macros / tauri-plugin / muda / tray-icon 均声明 rust-version = 1.90，image 0.25 要求 1.88，age 0.13 与 image_hasher 3.1 要求 1.87；用 1.77.2 工具链从源码构建会在解析 tauri 时被 cargo 直接拒绝，旧声明只会误导源码构建者。扫描 Cargo.lock 全部 789 个 registry 包（765 个本地有源码）取最大值定为 1.90；README 中英与 CONTRIBUTING 的环境准备同步写明下限。
+
+### 文档
+- 润色 0.1.10 更新日志——发布脚本草稿按提交全文直抓（数千字内部实现细节），按 0.1.9 用户可读口径重写：功能五条（标签系统/图片文字检索/匿名错误上报/自动更新通道就绪/工程视图 Beta 标识）、修复三条（标签大小写变体改名不再误清关联/OCR 扫描稳健性/三处分组树默认全折叠）、工程四条（测试拆分+守卫新规/性能基准/e2e 扩面/仓库门面）。段首置顶一条升级须知：本版本更换更新签名密钥，0.1.9 及更早安装的旧版不含新公钥无法自动升级，需手动下载安装一次，装好 0.1.10 后即可一直自动更新。格式对齐 0.1.9 润色实践（发布后补交，不影响已发产物）。
+
+### 其他
+- 交互+修复：工程视图预览与滚动三连改——①资料节点多图「一沓照片」堆叠预览：节点挂载集/主图头像/参考图集/形象绑定四源合并去重（任一入口挂图都成堆，修「永远只显最后一张」），主卡 contain 完整展示（虚影铺底沿用既有口径），后层与主卡同大从右缘固定像素探边（相纸描边+层间投影，最多露2层；初版 2°/4° 张角在拉宽节点上整层顶出主卡，实测后改像素错位恒定不失控），右下角张数徽标；拉伸态 width 扣除探边预留（DOM 实测 width:100%+margin 会被 overflow:hidden 裁掉一半探边）；组节点同步换用同一语言。②片段产出视频比例真实与就地播放：节点预览 64→100px 定框、cover→contain（VideoPoster 自带模糊帧铺底虚影），任意比例完整显示永不裁切；播放徽标独立按钮（钉右下角——居中会吃掉画布统一双击判定跳过 button 的落点，双击进详情回归；徽标吞 pointerdown/dblclick 两手势互不惊动）单击开灯箱（MediaRefLightbox 复用），封面退回 div 保住节点手势；详情窗产出区 contain+可点击开灯箱（片段/成片共用 ClickableVideoOutput，键盘 Enter/Space 可达）；灯箱 z 50→96（工程详情窗 z90 曾整层压住灯箱）；播放器卡片宽度随视频自适应上限 92vw/78vh（竖屏 1080×1920 实测 539×959，原固定 860px 卡竖屏仅约350px），标题行加显著关闭叉（屏角钮不显眼）。③剧本/提示词纸片滚动与盒语言：WheelGate 加 className 透传充当纸片盒（滚轮=滚正文不缩放画布、滚到底不带动画布，jsdom 断言不冒泡）；提示词正文默认约6行窗高超出滚动（拉伸态解除上限）；剧本盒语言对齐提示词（用户定案「滚动条贴盒边、与正文留间隙」）——盒自身滚动替代内层 p 滚动（内层滚动使滚动条悬在盒中且非合成层走系统经典粗条带箭头，5 组对照探针逐项排除结构/display/元素类型后定位），四周留边、去盒内重复文件名标题（节点头栏已承担）、正文排版 10.5px/1.7→12px/1.55 与提示词一致，pc-paper 死样式随之清退；WheelGate 其余调用方零影响（className 可选参数）。测试：新增 projectCanvasBodies 10 例（堆叠合并去重/挂载集优先/单图不堆/绑定图并入/灯箱点击路由/missing 禁用/封面非按钮/两纸片滚轮隔离），vitest 777、eslint/tsc/gen:check 干净、e2e 19 全绿；全程 CDP 直连真实 WebView 验收（层级 elementFromPoint、几何量测、双击手势手动指针序列）。
+- 性能+修复：同步命令的文件 IO 卸载出 UI 线程（38 条命令改 async + blocking_io）+ 存储迁移全程持库锁
+- 安全：AI 渠道 API Key 封存——落库即加密（Windows DPAPI / Linux 本机密钥文件 + age），旧明文启动补封并清残留，换机 / 换账户的库一律「需重新输入」；此前 Key 以明文躺在 SQLite 里，备份包、云同步的存储目录、被拷走的库文件都直接可读
+- 性能：缩略图传输编码统一 JPEG——两个缩略图命令（get_image_thumbnail / get_resource_file_thumbnail）恒回 JPEG base64（透明像素合成白底，q75），带磁盘传输缓存；此前传输 PNG，截图类缩略图比 JPEG 大 3.2 倍、照片类大 16 倍，列表按 base64 走 IPC，编码即载荷体积
+- 测试：真机冒烟——release 二进制以隔离数据目录启动，CI 发版构建自动验证「起得来、建库、写日志、无 panic、存活」；此前 GUI 应用的「编译过 ≠ 启动得了」没有真实启动验证，发布产物能否在干净环境跑起来全凭用户首启反馈
+- 复查：⑤ 错误码的展示面收尾——分组管理的四个错误出口（重命名 / 打开 / 删除 / 移动分组）此前仍 String(error) 原样展示，码化后会把 [code:…] 前缀透给用户；统一走 describeResourceSaveError 剥码，守卫规则 20 的展示面清单补入并注明「发新码接新界面时同步补清单」；describe 对未知码（解析器尚未认识的新码）兜底剥前缀，码先落地、界面后跟进的窗口期不再漏码。附带核对结论：update_resource_group 的重命名撞名返回无码明文「目标分组已存在」，无污染；径向拖出的 group_missing 只进开发日志，不达用户。测试：解析器 +1（未知码剥前缀 / 非码原样），vitest 810 / Rust 441 / e2e 19 / lint / tsc / gen:check 全绿（e2e 含本轮终树重跑；此前一次单例失败经隔离与全套重跑确认为滚动时序抖动，非回归）。
+- 加固：三线并进——前端异步失败零静默零未处理拒绝、粘贴热路径卸载出 UI 线程、ffmpeg 随包 LGPL 合规与 CI 供应链钉版
+- 决定收尾：ffmpeg 书面要约补入声明、wingetcreate 钉版+哈希、Node 支持线实测收敛 22/24、About 许可入口
+
+
 ## [0.1.10] - 2026-11-30
 
 > ⚠️ 从 0.1.9 及更早版本升级的用户：本版本更换了更新签名密钥，旧版无法自动升级到 0.1.10，**请到 [Releases](https://github.com/sheengoa/mofang/releases) 手动下载安装一次**；装好 0.1.10 之后即可一直自动更新。

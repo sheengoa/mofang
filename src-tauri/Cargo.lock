@@ -3373,7 +3373,7 @@ dependencies = [
 
 [[package]]
 name = "mofang"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "age",
  "arboard",
