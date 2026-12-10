@@ -1,6 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+
+// 「更多占位符」弹层的分组数据：token 以字面量写死（i18next 会把 {{x}}
+// 当插值变量），说明走 i18n key。展开在 Rust 侧粘贴/触发那一刻完成
+// （paste.rs expand_phrase_placeholders_with），偏移语法 ±N d/w/h/m。
+const MORE_PLACEHOLDER_GROUPS: {
+  labelKey: string;
+  items: { token: string; descKey: string }[];
+}[] = [
+  {
+    labelKey: "phrases.phGroupDate",
+    items: [
+      { token: "{{week}}", descKey: "phrases.phWeekDesc" },
+      { token: "{{year}}", descKey: "phrases.phYearDesc" },
+      { token: "{{month}}", descKey: "phrases.phMonthDesc" },
+      { token: "{{day}}", descKey: "phrases.phDayDesc" },
+      { token: "{{date_cn}}", descKey: "phrases.phDateCnDesc" },
+    ],
+  },
+  {
+    labelKey: "phrases.phGroupTime",
+    items: [{ token: "{{time_s}}", descKey: "phrases.phTimeSDesc" }],
+  },
+  {
+    labelKey: "phrases.phGroupOffset",
+    items: [
+      { token: "{{date+1d}}", descKey: "phrases.phOffsetTomorrow" },
+      { token: "{{date-7d}}", descKey: "phrases.phOffsetLastWeek" },
+      { token: "{{datetime+2h}}", descKey: "phrases.phOffsetTwoHours" },
+      { token: "{{time+30m}}", descKey: "phrases.phOffsetHalfHour" },
+      { token: "{{date_cn+3d}}", descKey: "phrases.phOffsetDateCn" },
+    ],
+  },
+  {
+    labelKey: "phrases.phGroupClipboard",
+    items: [{ token: "{{clipboard}}", descKey: "phrases.phClipboardDesc" }],
+  },
+];
 
 interface PhraseDialogProps {
   open: boolean;
@@ -54,7 +91,36 @@ export function PhraseDialog({
 }: PhraseDialogProps) {
   const { t } = useTranslation();
   const [dragActive, setDragActive] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const hasFile = Boolean(selectedFileName);
+
+  // 「更多占位符」弹层：点外部 / Esc 关闭（open 期间挂 document 级监听）。
+  useEffect(() => {
+    if (!moreOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [moreOpen]);
+
+  // 与现有 chips 同口径：追加到内容末尾（textarea 光标在受控组件外不可得）。
+  const insertToken = (token: string) => {
+    setPhraseContent(`${phraseContent}${token}`);
+  };
 
   // 主窗口 dragDropEnabled 默认开启，HTML5 drop 事件被拦截，
   // 文件路径需通过 Tauri 的 drag-drop 事件获取。
@@ -109,25 +175,62 @@ export function PhraseDialog({
         />
         {!hasFile && (
           // 占位符名以字面量渲染而非写进译文：i18next 会把 {{x}} 当插值变量。
-          // 点击 token 追加到内容末尾（textarea 光标位置在受控组件外不可得，
-          // 追加语义对快捷短语足够）。
-          <div className="phrase-placeholder-hint">
+          // 点击 token 追加到内容末尾；「更多」弹层同口径，附分组说明。
+          <div className="phrase-placeholder-hint" ref={moreRef}>
             {t("phrases.placeholderHint")}
             {["{{date}}", "{{time}}", "{{datetime}}", "{{clipboard}}"].map((token) => (
               <code
                 key={token}
                 role="button"
                 tabIndex={0}
-                onClick={() => setPhraseContent(`${phraseContent}${token}`)}
+                onClick={() => insertToken(token)}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" && e.key !== " ") return;
                   e.preventDefault();
-                  setPhraseContent(`${phraseContent}${token}`);
+                  insertToken(token);
                 }}
               >
                 {token}
               </code>
             ))}
+            <code
+              role="button"
+              tabIndex={0}
+              className={`phrase-placeholder-more${moreOpen ? " open" : ""}`}
+              onClick={() => setMoreOpen((v) => !v)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                setMoreOpen((v) => !v);
+              }}
+            >
+              {t("phrases.placeholderMore")}
+            </code>
+            {moreOpen && (
+              <div className="phrase-placeholder-panel">
+                {MORE_PLACEHOLDER_GROUPS.map((group) => (
+                  <div key={group.labelKey} className="phrase-placeholder-group">
+                    <div className="phrase-placeholder-group-title">
+                      {t(group.labelKey)}
+                    </div>
+                    {group.items.map((item) => (
+                      <button
+                        key={item.token}
+                        type="button"
+                        className="phrase-placeholder-row"
+                        onClick={() => {
+                          insertToken(item.token);
+                          setMoreOpen(false);
+                        }}
+                      >
+                        <code>{item.token}</code>
+                        <span>{t(item.descKey)}</span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div className="quick-input-file-row">
