@@ -84,7 +84,7 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 ### Quick input
 
 - Organize common phrases and code snippets by scenario groups
-- `{{date}}` `{{time}}` `{{datetime}}` `{{clipboard}}` placeholders, expanded on paste
+- 10 placeholders including `{{date}}` `{{time}}` `{{datetime}}` `{{clipboard}}`, expanded at paste time; time tokens support relative offsets and Chinese formatting — `{{date+1d}}` tomorrow, `{{date-7d}}` a week ago, `{{date_cn}}` 2026年12月10日, `{{week}}` weekday, `{{time_s}}` with seconds ("More" in the editor lists all; invalid tokens are kept verbatim)
 - Click to paste, no manual copying
 
 ### Project canvas (AI video production)
