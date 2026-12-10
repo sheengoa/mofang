@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
@@ -92,16 +93,38 @@ export function PhraseDialog({
   const { t } = useTranslation();
   const [dragActive, setDragActive] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // 弹层用 fixed 定位 + Portal 到 body（锚定「更多」chip 视口坐标，向上
+  // 展开）：对话框入场动画带 transform，transformed 祖先会把 fixed 变成
+  // 相对它定位并被其滚动容器裁切——直挂必错位（v0.1.12 审查实修，与
+  // RadialMenu 分组下拉 / SchedulePanel 的 portal 惯例同源）。
+  const [panelPos, setPanelPos] = useState<{ top: number; left: number } | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
+  const moreChipRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const hasFile = Boolean(selectedFileName);
 
+  // 打开时按 chip 视口坐标定位：底缘贴 chip 上方 8px，左右不越出视口。
+  const toggleMore = () => {
+    setMoreOpen((v) => {
+      if (!v) {
+        const rect = moreChipRef.current?.getBoundingClientRect();
+        if (rect) {
+          const left = Math.max(16, Math.min(rect.left, window.innerWidth - 352));
+          setPanelPos({ top: Math.max(16, rect.top - 8), left });
+        }
+      }
+      return !v;
+    });
+  };
+
   // 「更多占位符」弹层：点外部 / Esc 关闭（open 期间挂 document 级监听）。
+  // 面板是 Portal（DOM 上不在 moreRef 内），点击面板内部不算「外部」。
   useEffect(() => {
     if (!moreOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
-        setMoreOpen(false);
-      }
+      const target = e.target as Node;
+      if (moreRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      setMoreOpen(false);
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -196,41 +219,49 @@ export function PhraseDialog({
             <code
               role="button"
               tabIndex={0}
+              ref={moreChipRef}
               className={`phrase-placeholder-more${moreOpen ? " open" : ""}`}
-              onClick={() => setMoreOpen((v) => !v)}
+              onClick={toggleMore}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" && e.key !== " ") return;
                 e.preventDefault();
-                setMoreOpen((v) => !v);
+                toggleMore();
               }}
             >
               {t("phrases.placeholderMore")}
             </code>
-            {moreOpen && (
-              <div className="phrase-placeholder-panel">
-                {MORE_PLACEHOLDER_GROUPS.map((group) => (
-                  <div key={group.labelKey} className="phrase-placeholder-group">
-                    <div className="phrase-placeholder-group-title">
-                      {t(group.labelKey)}
+            {moreOpen &&
+              panelPos &&
+              createPortal(
+                <div
+                  ref={panelRef}
+                  className="phrase-placeholder-panel"
+                  style={{ top: panelPos.top, left: panelPos.left, transform: "translateY(-100%)" }}
+                >
+                  {MORE_PLACEHOLDER_GROUPS.map((group) => (
+                    <div key={group.labelKey} className="phrase-placeholder-group">
+                      <div className="phrase-placeholder-group-title">
+                        {t(group.labelKey)}
+                      </div>
+                      {group.items.map((item) => (
+                        <button
+                          key={item.token}
+                          type="button"
+                          className="phrase-placeholder-row"
+                          onClick={() => {
+                            insertToken(item.token);
+                            setMoreOpen(false);
+                          }}
+                        >
+                          <code>{item.token}</code>
+                          <span>{t(item.descKey)}</span>
+                        </button>
+                      ))}
                     </div>
-                    {group.items.map((item) => (
-                      <button
-                        key={item.token}
-                        type="button"
-                        className="phrase-placeholder-row"
-                        onClick={() => {
-                          insertToken(item.token);
-                          setMoreOpen(false);
-                        }}
-                      >
-                        <code>{item.token}</code>
-                        <span>{t(item.descKey)}</span>
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>,
+                document.body,
+              )}
           </div>
         )}
         <div className="quick-input-file-row">

@@ -403,17 +403,20 @@
 }
 
 .phrase-placeholder-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 20;
+  /* fixed + 内联坐标（组件按 chip 视口位置计算，向上展开）：absolute 会
+     溢出对话框滚动容器，撑出滚动条且被底边裁切。z-index 须高于
+     .dialog-overlay 的 1000——面板 Portal 到 body，与遮罩同层竞争。 */
+  position: fixed;
+  z-index: 1001;
   width: 320px;
-  max-height: 300px;
+  max-height: 240px;
   overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--separator);
   border-radius: 10px;
-  background: var(--bg-card);
+  /* 悬浮于对话框之上，底色必须不透明（暗色 --bg-card 是 6% 玻璃，
+     会透出下层 textarea 造成叠印观感）；--panel-bg 为暗色专用不透明色 */
+  background: var(--panel-bg, var(--bg-card));
   box-shadow: var(--shadow);
 }
 
