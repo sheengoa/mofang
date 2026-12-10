@@ -13,6 +13,7 @@ import SettingsContent from "./components/SettingsContent";
 import ApiKeyToast from "./components/ApiKeyToast";
 import ShortcutToast from "./components/ShortcutToast";
 import UpdateReadyToast from "./components/UpdateReadyToast";
+import CollectToasts from "./components/CollectToasts";
 import { runStartupUpdateCheck } from "./domain/updater";
 import { WindowResizeHandles } from "./components/WindowResizeHandles";
 import { usePersistWindowSize } from "./hooks/usePersistWindowSize";
@@ -372,6 +373,7 @@ function App() {
     <ApiKeyToast />
     <ShortcutToast />
     <UpdateReadyToast />
+    <CollectToasts />
     <GlobalSearch onNavigate={setActivePanel} />
     </>
   );

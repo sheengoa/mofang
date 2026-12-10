@@ -120,6 +120,27 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 - Crash records stay on-device (view the folder from Settings); anonymous error reporting is opt-in and off by default
 - Built-in paste-environment diagnostics in Settings (Linux injection tooling and install hints)
 
+### Browser collection (Chromium extension)
+
+- Hover a video or image on any webpage and a "folder + save" badge appears: click to collect into the default group, or open the panel to pick quality and target group, with an optional "copy to clipboard after collecting"
+- Right-click "Save to MoFang" covers text selections (.txt note), link bookmarks (.url), images and videos
+- Format boundaries: direct media links and HLS/DASH manifests (lossless remux via ffmpeg) are collectible; blob:/MSE streams rely on the extension sniffing the real manifest URL (with blind spots); DRM-protected (Widevine etc.) content is technically impossible to collect and legally off-limits — the app offers no bypass
+- Collection runs through a loopback service (127.0.0.1 + dedicated token + pairing code) with live progress toasts and retry on failure
+- Sideload: grab `MoFang-Extension.zip` from a Release, enable Developer Mode in chrome://extensions, load the unzipped folder, then pair via the pairing code in Settings → Collection
+
+### Screenshot & pins
+
+- A hotkey (default `Ctrl+Shift+A`) freezes the current screen with crosshair + region selection and four actions: save to library (default group configurable), copy to clipboard, pin as a floating always-on-top image, or extract text via local OCR
+- Pins can be dragged, zoomed with the wheel, and faded; hover reveals the pin toggle and close button
+- Platform forms: Windows / Linux X11 select in-app; **Linux Wayland goes through the system screenshot portal** (xdg-desktop-portal — the selection is made in the system screenshot UI and the cropped image comes back), which is the correct posture under the compositor security model and slightly differs from X11
+- Esc cancels; Enter runs the default action (configurable: save / copy / pin)
+
+### Phone upload (LAN)
+
+- Toggle it on in Settings, join the same Wi-Fi on your phone, scan the QR code (or type the URL) to reach the upload page: multi-select uploads with per-file progress and readable failures
+- Uploads land in the "Phone Upload" group of the resource library; name conflicts get numbered suffixes and the resource page refreshes instantly
+- Security trade-off: dedicated token + plain HTTP over LAN — the token keeps strangers on the same network from casually pushing files; regenerate the token any time (old one dies instantly), change the port, with built-in per-file size caps and concurrency limits
+
 ## Download
 
 ### System requirements

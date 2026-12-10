@@ -1606,3 +1606,83 @@
   width: 12px;
   height: 12px;
 }
+
+/* 采集进度 toast：复用 api-toast 家族骨架（第四层堆叠），进行中带细进度
+   条与阶段文案（下载中/合流中/入库中）；成功 4s 自动消失，失败驻留可重试。 */
+.collect-toast-container {
+  bottom: 182px;
+}
+
+.collect-toast-icon {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.collect-toast-icon.ok {
+  background: rgba(34, 197, 94, 0.12);
+  color: #22c55e;
+}
+
+.collect-toast-icon.failed {
+  background: rgba(255, 59, 48, 0.12);
+  color: var(--danger);
+}
+
+.collect-toast-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--chip-hover-bg);
+  margin-top: 6px;
+  overflow: hidden;
+}
+
+.collect-toast-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.collect-toast-percent {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.collect-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.collect-toast-actions .ui-btn {
+  padding: 4px 10px;
+  font-size: var(--text-xs);
+}
+
+.collect-toast-dismiss {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.collect-toast-dismiss:hover {
+  background: var(--separator);
+  color: var(--text-primary);
+}
+
+.collect-toast-dismiss svg {
+  width: 12px;
+  height: 12px;
+}

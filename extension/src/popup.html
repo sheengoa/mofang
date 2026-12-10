@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      width: 300px; margin: 0; padding: 0;
+      font-family: "PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+      font-size: 12px; color: #1C1C1E; background: #fff;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { color: #fff; background: #1E1E1E; }
+      .head, .item:hover { background: rgba(255,255,255,.06); }
+      .sub { color: #A1A1A6; }
+      .select { background: rgba(255,255,255,.06); color: inherit; }
+    }
+    .head { display: flex; align-items: center; gap: 8px; padding: 11px 12px; border-bottom: 1px solid rgba(128,128,128,.14); }
+    .head b { font-size: 13px; }
+    .status { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 11px; color: #8E8E93; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #C7C7CC; }
+    .dot.on { background: #34C759; box-shadow: 0 0 0 3px rgba(52,199,89,.14); }
+    .body { padding: 10px 12px; }
+    .label { color: #8E8E93; font-size: 11px; margin: 6px 0 5px; }
+    .select {
+      width: 100%; height: 30px; border: none; border-radius: 8px; padding: 0 9px;
+      background: rgba(0,0,0,.04); color: inherit; font-size: 12px; outline: none;
+    }
+    .list { margin-top: 4px; }
+    .item { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 8px; }
+    .item:hover { background: rgba(0,0,0,.04); }
+    .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { font-size: 10.5px; color: #8E8E93; margin-top: 1px; }
+    .state { margin-left: auto; font-size: 11px; flex-shrink: 0; }
+    .state.done { color: #34C759; }
+    .state.running { color: #007AFF; }
+    .state.failed { color: #FF3B30; }
+    .empty { text-align: center; color: #C7C7CC; font-size: 11px; padding: 12px 0; }
+    .foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid rgba(128,128,128,.14); font-size: 10.5px; color: #8E8E93; }
+    .foot a { color: inherit; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <svg width="18" height="18" viewBox="0 0 28 28" fill="none"><rect width="28" height="28" rx="7" fill="#007AFF"/><path d="M10 5h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="rgba(255,255,255,0.2)"/><rect x="9" y="3" width="10" height="5" rx="2" fill="rgba(255,255,255,0.9)"/><polyline points="10 15 13 18 18 12" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    <b>墨坊采集</b>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">连接中…</span></div>
+  </div>
+  <div class="body">
+    <div class="label">默认分组</div>
+    <select class="select" id="group"></select>
+    <div class="label">最近采集</div>
+    <div class="list" id="list"><div class="empty">加载中…</div></div>
+  </div>
+  <div class="foot"><span>网页悬停徽章已开启</span><a href="#" id="optionsLink">配对设置</a></div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

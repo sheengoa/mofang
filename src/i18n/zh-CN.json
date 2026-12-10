@@ -15,6 +15,7 @@
       "shortcut": "快捷键",
       "clipboard": "剪切板",
       "radial": "径向菜单",
+      "collect": "采集",
       "canvas": "画布",
       "storage": "存储",
       "backup": "备份",
@@ -258,7 +259,43 @@
     "transcriptionLangRu": "俄语",
     "transcriptionLangEs": "西班牙语",
     "transcriptionLangFr": "法语",
-    "transcriptionLangDe": "德语"
+    "transcriptionLangDe": "德语",
+    "collectExtensionCard": "浏览器扩展",
+    "collectConnStatus": "连接状态",
+    "collectConnected": "已连接 · {{origin}}",
+    "collectNotRunning": "未运行（端口被占用或服务未启动）",
+    "collectPairingCode": "配对码",
+    "collectRegenerate": "重新生成",
+    "collectExtensionHint": "Chrome / Edge（Chromium）扩展从 Release 页下载、开发者模式加载；本页配对码供扩展一次性配对，重新生成即踢掉旧配对。口令仅用于本机回环通信。",
+    "screenshotCard": "截图与贴图",
+    "screenshotHotkey": "截图快捷键",
+    "screenshotDefaultAction": "默认动作",
+    "screenshotAction": {
+      "save": "入库",
+      "copy": "复制",
+      "pin": "贴图"
+    },
+    "screenshotDefaultGroup": "默认分组",
+    "screenshotPinOpacity": "贴图不透明度",
+    "screenshotHint": "截取当前屏幕选区，可入库、复制、贴成置顶小图或提取图内文字。Wayland 下走系统截图门户（选区由系统 UI 完成）。",
+    "lanShareCard": "局域网分享",
+    "lanShareEnable": "手机上传",
+    "lanShareOff": "关",
+    "lanShareOn": "开",
+    "lanShareUrl": "上传地址",
+    "lanShareQrHint": "手机连同一 Wi-Fi，扫二维码或输入地址即可上传；照片与视频存入资源库「手机上传」分组。",
+    "lanShareQrAlt": "上传地址二维码",
+    "lanShareRegenerate": "重新生成口令",
+    "lanSharePort": "端口",
+    "lanSharePortApply": "应用",
+    "lanSharePortInvalid": "端口必须是 1-65535 的整数",
+    "lanShareUnavailable": "本机没有可用的局域网地址",
+    "lanShareHint": "手机经浏览器上传文件到资源库「手机上传」分组。局域网明文 HTTP，口令防陌生设备乱投；重生成口令即刻踢掉旧配对。"
+  },
+  "collect": {
+    "ungrouped": "未分组",
+    "ingested": "已入库",
+    "retry": "重试"
   },
   "clipboard": {
     "search": "搜索剪切板...",
@@ -994,6 +1031,8 @@
     "deleting": "删除中...",
     "restoring": "恢复中...",
     "close": "关闭",
+    "copy": "复制",
+    "copied": "已复制",
     "hide": "隐藏",
     "minimize": "最小化",
     "maximize": "最大化",
@@ -1322,5 +1361,20 @@
     "presetScriptPolish": "润色",
     "presetScriptContinue": "续写",
     "presetScriptCondense": "压缩"
+  },
+  "screenshot": {
+    "save": "入库",
+    "copy": "复制",
+    "pin": "贴图",
+    "ocr": "识图取字",
+    "cancel": "取消",
+    "hint": "Esc 取消 · Enter {{action}}",
+    "ocrTitle": "识图结果",
+    "ocrCopy": "复制",
+    "ocrEmpty": "未识别到文字",
+    "ungrouped": "未分组（库根）",
+    "unpin": "取消置顶",
+    "pinTop": "保持置顶",
+    "close": "关闭贴图"
   }
 }

@@ -1,0 +1,519 @@
+//! 截图与贴图编排层：快捷键触发 → 抓帧 → 遮罩窗选区 → 四动作
+//! （入库 / 复制 / 贴图 / 识图取字）+ 贴图窗生命周期。
+//!
+//! 数据流（v1，单光标屏口径）：
+//!   trigger（快捷键/托盘/IPC）→ capture（平台抓帧，见 capture.rs）
+//!   → 帧存 SESSION_FRAME + PNG 落 {存储目录}/screenshot/frame-*.png
+//!   → 遮罩窗（screenshot-overlay，启动预建隐藏）铺满该屏
+//!   → 前端 emit "screenshot-session" 拿文件路径加载显示、框选
+//!   → 动作命令以图像像素坐标裁剪 SESSION_FRAME，不再碰屏幕。
+//!
+//! 会话生命周期：trigger 再按一次 = 取消（toggle 语义）；任一落盘动作
+//! 成功后自动收场（hide_session）。OCR 例外——结果面板还挂在遮罩上，
+//! 保持会话给用户继续框选。
+
+mod capture;
+mod pins;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+use crate::offload::blocking_io;
+
+/// 会话帧推送事件：遮罩窗监听并加载帧文件显示。
+const SESSION_EVENT: &str = "screenshot-session";
+/// 抓帧工作文件目录名（{存储目录}/screenshot）。存储目录在媒体服务
+/// 应用管理目录白名单内，帧文件无需额外授权即可被遮罩窗加载。
+const FRAME_DIR_NAME: &str = "screenshot";
+/// 帧工作文件的保留期：会话结束后文件即无引用，但立刻删会打断极端慢
+/// 的加载；过期清理交给下次会话与启动时的 prune（24h）。
+const FRAME_KEEP_MS: i64 = 24 * 60 * 60 * 1000;
+
+pub(crate) struct Frame {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// 进行中的会话：完整帧（内存，供裁剪）+ 帧文件路径（遮罩显示用）。
+struct SessionFrame {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    path: String,
+}
+
+static SESSION_FRAME: Mutex<Option<SessionFrame>> = Mutex::new(None);
+static TRIGGERING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_wayland() -> bool {
+    std::env::var("WAYLAND_DISPLAY")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
+}
+
+/// RAII：触发进行中标志必定复位（抓帧/portal 等待中途失败也不卡死
+/// 后续触发）。
+struct TriggerGuard;
+
+impl Drop for TriggerGuard {
+    fn drop(&mut self) {
+        TRIGGERING.store(false, Ordering::SeqCst);
+    }
+}
+
+// ── 会话帧工作文件 ──────────────────────────────────────────────────
+
+fn frame_dir<R: tauri::Runtime>(app: &AppHandle<R>) -> PathBuf {
+    crate::db::get_storage_dir(app).join(FRAME_DIR_NAME)
+}
+
+/// 清理过期的帧工作文件（frame-/pin-/shot-/ocr- 前缀都算本模块产物）。
+/// 只清 24h 前的文件：活跃会话/贴图窗可能还在引用新文件。
+fn prune_stale_files(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let cutoff = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+        .saturating_sub(FRAME_KEEP_MS);
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let fresh = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .is_some_and(|modified| modified > cutoff);
+        if !fresh {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// 启动清理（lib.rs setup 调用）：上一轮残留的帧/贴图文件不跨天堆积。
+pub fn init(app: &AppHandle) {
+    let dir = frame_dir(app);
+    if dir.is_dir() {
+        prune_stale_files(&dir);
+    }
+}
+
+// ── 触发与会话编排 ──────────────────────────────────────────────────
+
+/// 快捷键 / 托盘 / IPC 的统一入口。遮罩窗已显示时再按 = 取消当前会话；
+/// 否则后台线程起会话（抓帧在 Windows/X11 是百毫秒级，Wayland portal
+/// 会阻塞到用户在系统 UI 里完成选区——绝不能占住快捷键分发线程）。
+pub fn trigger(app: &AppHandle) {
+    if TRIGGERING.swap(true, Ordering::SeqCst) {
+        log::info!("[screenshot] trigger skipped (re-entrant)");
+        return;
+    }
+    // toggle 取消路径不走后台线程：收场动作轻，立刻放行下次触发。
+    if let Some(overlay) = app.get_webview_window("screenshot-overlay") {
+        if crate::radial_window::is_popup_visible_for_toggle(&overlay) {
+            log::info!("[screenshot] overlay visible — canceling session");
+            hide_session(app);
+            TRIGGERING.store(false, Ordering::SeqCst);
+            return;
+        }
+    }
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("screenshot-trigger".into())
+        .spawn(move || {
+            let _guard = TriggerGuard;
+            start_session(&handle);
+        });
+    if spawned.is_err() {
+        TRIGGERING.store(false, Ordering::SeqCst);
+        log::error!("[screenshot] trigger thread spawn failed");
+    }
+}
+
+/// 光标所在显示器的全屏矩形（物理像素，任务栏也算进选区背景）。
+fn monitor_rect_containing(
+    window: &WebviewWindow,
+    cursor_x: i32,
+    cursor_y: i32,
+) -> Option<(i32, i32, u32, u32)> {
+    let monitors = window.available_monitors().ok()?;
+    monitors
+        .into_iter()
+        .find(|monitor| {
+            let pos = monitor.position();
+            let size = monitor.size();
+            cursor_x >= pos.x
+                && cursor_x < pos.x + size.width as i32
+                && cursor_y >= pos.y
+                && cursor_y < pos.y + size.height as i32
+        })
+        .map(|monitor| {
+            let pos = monitor.position();
+            let size = monitor.size();
+            (pos.x, pos.y, size.width, size.height)
+        })
+}
+
+/// 交互帧（portal 回传即成图）的显示尺寸：钳进光标屏工作区的 80%，
+/// 不放大只缩小。纯函数便于单测。
+fn fit_display_size(width: u32, height: u32, max_w: f64, max_h: f64) -> (f64, f64) {
+    let (w, h) = (f64::from(width), f64::from(height));
+    if w <= 0.0 || h <= 0.0 {
+        return (1.0, 1.0);
+    }
+    let scale = (max_w / w).min(max_h / h).min(1.0).max(0.01);
+    ((w * scale).round().max(1.0), (h * scale).round().max(1.0))
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionPayload {
+    /// 帧文件绝对路径（前端经媒体服务 URL 加载）。
+    path: String,
+    width: u32,
+    height: u32,
+    /// false = portal 已带选区（Wayland），前端直接展示整帧动作条；
+    /// true = 前端自行框选。
+    selectable: bool,
+}
+
+fn start_session(app: &AppHandle) {
+    let Some(overlay) = app.get_webview_window("screenshot-overlay") else {
+        log::warn!("[screenshot] overlay window not found");
+        return;
+    };
+    let cursor = crate::radial_window::get_cursor_position();
+    let interactive = cfg!(target_os = "linux") && is_wayland();
+    let request = if interactive {
+        capture::CaptureRequest::Interactive
+    } else {
+        match monitor_rect_containing(&overlay, cursor.0, cursor.1) {
+            Some((x, y, width, height)) => capture::CaptureRequest::Region { x, y, width, height },
+            None => {
+                log::warn!("[screenshot] no monitor found for cursor ({}, {})", cursor.0, cursor.1);
+                return;
+            }
+        }
+    };
+    let frame = match capture::capture(request) {
+        Ok(frame) => frame,
+        Err(error) => {
+            log::warn!("[screenshot] capture failed: {error}");
+            return;
+        }
+    };
+    let dir = frame_dir(app);
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        log::warn!("[screenshot] create frame dir failed: {error}");
+        return;
+    }
+    prune_stale_files(&dir);
+    let path = dir.join(format!("frame-{}.png", uuid::Uuid::new_v4()));
+    match capture::encode_png(&frame).and_then(|png| std::fs::write(&path, png).map_err(|e| format!("写入帧文件失败: {e}"))) {
+        Ok(()) => {}
+        Err(error) => {
+            log::warn!("[screenshot] {error}");
+            return;
+        }
+    }
+
+    let frame_w = frame.width;
+    let frame_h = frame.height;
+    *SESSION_FRAME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(SessionFrame {
+        rgba: frame.rgba,
+        width: frame_w,
+        height: frame_h,
+        path: path.to_string_lossy().into_owned(),
+    });
+    let payload = SessionPayload {
+        path: path.to_string_lossy().into_owned(),
+        width: frame_w,
+        height: frame_h,
+        selectable: !interactive,
+    };
+
+    if interactive {
+        // 系统选区回传：遮罩窗收缩为图片适配尺寸，居中于光标屏。
+        let monitor = monitor_rect_containing(&overlay, cursor.0, cursor.1);
+        let scale = overlay
+            .current_monitor()
+            .ok()
+            .flatten()
+            .map(|m| m.scale_factor())
+            .unwrap_or(1.0);
+        let (max_w, max_h) = monitor.map_or(
+            (1000.0, 700.0),
+            |(_, _, w, h)| (f64::from(w) / scale * 0.8, f64::from(h) / scale * 0.8),
+        );
+        let (dw, dh) = fit_display_size(frame_w, frame_h, max_w, max_h);
+        let _ = overlay.set_size(tauri::LogicalSize::new(dw, dh));
+        if let Some((x, y, w, h)) = monitor {
+            let _ = overlay.set_position(tauri::PhysicalPosition::new(
+                x + ((f64::from(w) - dw * scale) / 2.0).round() as i32,
+                y + ((f64::from(h) - dh * scale) / 2.0).round() as i32,
+            ));
+        }
+    } else {
+        let _ = overlay.set_size(tauri::PhysicalSize::new(frame_w, frame_h));
+        if let Some((x, y, _, _)) = monitor_rect_containing(&overlay, cursor.0, cursor.1) {
+            let _ = overlay.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+    // 置顶 + 激活（X11 pager 激活；Windows 后台进程 force focus）。
+    crate::radial_window::raise_always_on_top(&overlay);
+    #[cfg(target_os = "windows")]
+    crate::win_hook::force_focus_window(&overlay);
+    let _ = app.emit(SESSION_EVENT, &payload);
+    log::info!(
+        "[screenshot] session started {frame_w}x{frame_h} interactive={interactive}"
+    );
+}
+
+fn hide_session(app: &AppHandle) {
+    *SESSION_FRAME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    if let Some(overlay) = app.get_webview_window("screenshot-overlay") {
+        let _ = overlay.hide();
+    }
+}
+
+/// 取选区对应的裁剪帧（无会话/无交集报错）。
+fn take_selection(x: i64, y: i64, width: i64, height: i64) -> Result<Frame, String> {
+    let guard = SESSION_FRAME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let session = guard.as_ref().ok_or("没有进行中的截图会话")?;
+    capture::crop_rgba(&session.rgba, session.width, session.height, x, y, width, height)
+        .ok_or_else(|| "选区与截图无交集".to_string())
+}
+
+/// 动作成功后的统一收场（帧文件保留至过期清理）。
+fn finish_session(app: &AppHandle) {
+    hide_session(app);
+}
+
+// ── 动作命令（全走 blocking_io，守卫规则 32）───────────────────────
+
+#[tauri::command]
+pub fn screenshot_cancel(app: AppHandle) -> Result<(), String> {
+    hide_session(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn screenshot_save_to_library(
+    app: AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || screenshot_save_to_library_blocking(&app, x, y, width, height)).await
+}
+
+fn screenshot_save_to_library_blocking(
+    app: &AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<serde_json::Value, String> {
+    let crop = take_selection(x, y, width, height)?;
+    let png = capture::encode_png(&crop)?;
+    let dir = frame_dir(app);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
+    let temp = dir.join(format!("shot-{}.png", uuid::Uuid::new_v4()));
+    std::fs::write(&temp, png).map_err(|e| format!("写入截图失败: {e}"))?;
+    let group = crate::db::get_setting_sync(app, "screenshot_default_group").unwrap_or_default();
+    let base_name = format!(
+        "截图 {}",
+        chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
+    );
+    let result = crate::db::import_file_into_library_opts(
+        app,
+        temp.to_string_lossy().as_ref(),
+        group.trim(),
+        &base_name,
+    );
+    // 入库已复制走临时文件，无论成败都删（失败时避免残留）。
+    let _ = std::fs::remove_file(&temp);
+    let (relative, _kind, name) = result?;
+    finish_session(app);
+    log::info!("[screenshot] saved to library: {relative}");
+    Ok(json!({ "path": relative, "name": name }))
+}
+
+#[tauri::command]
+pub async fn screenshot_copy_clipboard(
+    app: AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<(), String> {
+    blocking_io(move || screenshot_copy_clipboard_blocking(&app, x, y, width, height)).await
+}
+
+fn screenshot_copy_clipboard_blocking(
+    app: &AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<(), String> {
+    let crop = take_selection(x, y, width, height)?;
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("初始化图片剪切板失败: {e:?}"))?;
+    clipboard
+        .set_image(arboard::ImageData {
+            width: crop.width as usize,
+            height: crop.height as usize,
+            bytes: std::borrow::Cow::Borrowed(&crop.rgba),
+        })
+        .map_err(|e| format!("写入图片剪切板失败: {e:?}"))?;
+    crate::clipboard::sync_monitor_image(&crop.rgba);
+    finish_session(app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn screenshot_pin(
+    app: AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || screenshot_pin_blocking(&app, x, y, width, height)).await
+}
+
+fn screenshot_pin_blocking(
+    app: &AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<serde_json::Value, String> {
+    let crop = take_selection(x, y, width, height)?;
+    let png = capture::encode_png(&crop)?;
+    let dir = frame_dir(app);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
+    let path = dir.join(format!("pin-{}.png", uuid::Uuid::new_v4()));
+    std::fs::write(&path, png).map_err(|e| format!("写入贴图文件失败: {e}"))?;
+    let opacity = crate::db::get_setting_sync(app, "screenshot_pin_opacity")
+        .and_then(|raw| raw.trim().parse::<u8>().ok())
+        .unwrap_or(80)
+        .clamp(20, 100);
+    let label = pins::spawn_pin(
+        app,
+        pins::PendingPin {
+            path: path.to_string_lossy().into_owned(),
+            width: crop.width,
+            height: crop.height,
+            opacity,
+        },
+    )?;
+    finish_session(app);
+    Ok(json!({ "label": label }))
+}
+
+#[tauri::command]
+pub async fn screenshot_ocr(
+    app: AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<serde_json::Value, String> {
+    blocking_io(move || screenshot_ocr_blocking(&app, x, y, width, height)).await
+}
+
+/// OCR 例外：不收场会话（结果面板挂在遮罩上，用户可继续框选）。
+fn screenshot_ocr_blocking(
+    app: &AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+) -> Result<serde_json::Value, String> {
+    let crop = take_selection(x, y, width, height)?;
+    let png = capture::encode_png(&crop)?;
+    let dir = frame_dir(app);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
+    let temp = dir.join(format!("ocr-{}.png", uuid::Uuid::new_v4()));
+    std::fs::write(&temp, png).map_err(|e| format!("写入截图失败: {e}"))?;
+    let raw = crate::ocr::extract_text(&temp);
+    let _ = std::fs::remove_file(&temp);
+    let text = crate::ocr::normalize_ocr_text(&raw?);
+    Ok(json!({ "text": text }))
+}
+
+// ── 贴图窗命令（窗口操作轻量，同步命令即可）────────────────────────
+
+#[tauri::command]
+pub fn screenshot_pin_data(window: WebviewWindow) -> Result<pins::PendingPin, String> {
+    pins::peek_pending(window.label()).ok_or_else(|| "贴图数据不存在或已被消费".to_string())
+}
+
+#[tauri::command]
+pub fn screenshot_pin_fit(
+    window: WebviewWindow,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let width = width.clamp(40.0, 16_000.0);
+    let height = height.clamp(40.0, 16_000.0);
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|e| e.to_string())?;
+    // 首次 fit 即显示：置顶但不抢焦点（贴图是「放在手边看」的参照物）。
+    let _ = window.show();
+    crate::radial_window::raise_always_on_top_without_focus(&window);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn screenshot_pin_close(window: WebviewWindow) -> Result<(), String> {
+    let label = window.label().to_string();
+    let result = window.close().map_err(|e| e.to_string());
+    // 关闭即清理待展示数据（读取侧 peek 不删，StrictMode 双 mount 安全）；
+    // close 已失败（重复关）也要清，别留悬挂条目。
+    pins::drop_pending(&label);
+    result
+}
+
+#[tauri::command]
+pub fn screenshot_pin_set_top(window: WebviewWindow, pinned: bool) -> Result<(), String> {
+    window.set_always_on_top(pinned).map_err(|e| e.to_string())
+}
+
+// ── 测试 ────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod screenshot_tests {
+    use super::*;
+
+    #[test]
+    fn fit_display_size_shrinks_but_never_enlarges() {
+        // 大图钳进预算。
+        assert_eq!(fit_display_size(2000, 1000, 1000.0, 800.0), (1000.0, 500.0));
+        // 小图保持原尺寸（不放大）。
+        assert_eq!(fit_display_size(400, 300, 1000.0, 800.0), (400.0, 300.0));
+        // 极端比例：单边贴满，另一边按比例。
+        assert_eq!(fit_display_size(4000, 100, 1000.0, 800.0), (1000.0, 25.0));
+        // 零尺寸兜底。
+        assert_eq!(fit_display_size(0, 0, 100.0, 100.0), (1.0, 1.0));
+    }
+}

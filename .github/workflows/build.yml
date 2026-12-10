@@ -96,6 +96,12 @@ jobs:
         run: pnpm typecheck
         working-directory: .
 
+      # 浏览器扩展类型检查随构建一并跑（extension/ 不在前端 tsc -b 解内），
+      # 类型坏在 gate 拦下而不是发版时。
+      - name: 构建浏览器扩展（含类型检查）
+        run: pnpm bundle:extension
+        working-directory: .
+
       - name: 前端测试（含架构守卫）
         run: pnpm test
         working-directory: .
@@ -279,6 +285,17 @@ jobs:
           releaseBody: "双平台构建：Linux（deb / AppImage）与 Windows（exe / msi）。内置 ffmpeg（LGPL-3.0-or-later）的许可声明、许可证全文与对应源码地址见安装目录 ffmpeg/ 下的 THIRD_PARTY_NOTICES.txt（仓库内：src-tauri/resources/ffmpeg/）。"
           releaseDraft: false
           prerelease: false
+
+      # 浏览器扩展 zip：与安装包同走 Release（第五类资产）。官网同步
+      # （sync-site）的「恰好 4 个资产」校验按安装包模式过滤，zip 不计入。
+      # 只在 Linux job 构建上传一次，双跑会对同一资产重复上传。
+      - name: 构建浏览器扩展 zip 并上传 Release
+        if: matrix.os == 'ubuntu-latest' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          pnpm bundle:extension --zip
+          gh release upload "$GITHUB_REF_NAME" extension/MoFang-Extension.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       # 真机冒烟（Windows）：tauri build 产出的 release 二进制以隔离数据
       # 目录启动（MOFANG_DATA_DIR，app_dirs.rs 全量路由；单实例守卫对隔离

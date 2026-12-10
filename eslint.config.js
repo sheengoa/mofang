@@ -78,6 +78,14 @@ export default defineConfig([
     },
   },
   {
+    // 浏览器扩展（MV3）：chrome.* 全局 + node 全局（构建脚本独立走 Node，
+    // 不在本块）；扩展不经 tauri invoke，上面的命令收口规则自然不命中。
+    files: ['extension/**/*.ts'],
+    languageOptions: {
+      globals: { ...globals.browser, chrome: 'readonly' },
+    },
+  },
+  {
     // Playwright e2e 与其配置跑在 Node（process/env、文件系统），补 node 全局
     files: ['e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: {

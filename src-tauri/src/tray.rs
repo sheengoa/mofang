@@ -11,10 +11,10 @@ fn build_tray_menu(
     app: &AppHandle,
     lang: &str,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, Box<dyn std::error::Error>> {
-    let (show_text, quit_text) = if lang == "en" {
-        ("Show Window", "Quit")
+    let (show_text, quit_text, screenshot_text) = if lang == "en" {
+        ("Show Window", "Quit", "Screenshot")
     } else {
-        ("显示窗口", "退出")
+        ("显示窗口", "退出", "截图")
     };
     let paused = crate::db::get_setting_sync(app, "clipboard_paused").as_deref() == Some("1");
     let pause_text = match (lang == "en", paused) {
@@ -25,10 +25,12 @@ fn build_tray_menu(
     };
 
     let show = MenuItemBuilder::with_id("show", show_text).build(app)?;
+    let screenshot = MenuItemBuilder::with_id("screenshot", screenshot_text).build(app)?;
     let toggle_pause = MenuItemBuilder::with_id("toggle_pause", pause_text).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", quit_text).build(app)?;
     MenuBuilder::new(app)
         .item(&show)
+        .item(&screenshot)
         .item(&toggle_pause)
         .separator()
         .item(&quit)
@@ -68,6 +70,9 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => {
                 crate::show_main_window(app, "tray-menu", false);
+            }
+            "screenshot" => {
+                crate::screenshot::trigger(app);
             }
             "toggle_pause" => {
                 let current = crate::db::get_setting_sync(app, "clipboard_paused")

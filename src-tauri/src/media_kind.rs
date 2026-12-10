@@ -11,6 +11,20 @@ use crate::media_types_generated::{
     PREVIEWABLE_IMAGE_EXTENSIONS, TEXT_EXTENSIONS, VIDEO_EXTENSIONS,
 };
 
+/// 网络采集（collect.rs）的清单类 URL 判定：HLS/DASH 播放列表是「抓取
+/// 目标」语义，与本机收录清单（生成物）是两回事，不进生成物配置；按守
+/// 规则 8，`ends_with` 扩展名判定集中在本文件。
+pub(crate) fn is_playlist_url(url: &str) -> bool {
+    let bare = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    bare.ends_with(".m3u8") || bare.ends_with(".m3u") || bare.ends_with(".mpd")
+}
+
+/// 划词/链接直写（collect.rs）允许的扩展名白名单：纯文本摘记与 URL 书签。
+pub(crate) fn is_note_extension(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".txt") || lower.ends_with(".url")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MediaKind {
     Image,

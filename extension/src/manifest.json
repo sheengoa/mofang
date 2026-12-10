@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "墨坊采集",
+  "version": "0.1.0",
+  "description": "把网页上的视频与图片一键收进墨坊资源库（需与本机墨坊应用配对）。",
+  "permissions": ["contextMenus", "storage", "webRequest"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "墨坊采集" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -15,6 +15,7 @@
       "shortcut": "Shortcuts",
       "clipboard": "Clipboard",
       "radial": "Radial Menu",
+      "collect": "Collect",
       "canvas": "Canvas",
       "storage": "Storage",
       "backup": "Backup",
@@ -258,7 +259,43 @@
     "transcriptionLangRu": "Russian",
     "transcriptionLangEs": "Spanish",
     "transcriptionLangFr": "French",
-    "transcriptionLangDe": "German"
+    "transcriptionLangDe": "German",
+    "collectExtensionCard": "Browser Extension",
+    "collectConnStatus": "Connection",
+    "collectConnected": "Connected · {{origin}}",
+    "collectNotRunning": "Not running (port occupied or service stopped)",
+    "collectPairingCode": "Pairing code",
+    "collectRegenerate": "Regenerate",
+    "collectExtensionHint": "Chrome / Edge (Chromium) extension: download from Releases and load unpacked; paste the pairing code shown here once to pair. Regenerating kicks old pairings. The token is only used for local loopback communication.",
+    "screenshotCard": "Screenshot & Pins",
+    "screenshotHotkey": "Screenshot shortcut",
+    "screenshotDefaultAction": "Default action",
+    "screenshotAction": {
+      "save": "Save",
+      "copy": "Copy",
+      "pin": "Pin"
+    },
+    "screenshotDefaultGroup": "Default group",
+    "screenshotPinOpacity": "Pin opacity",
+    "screenshotHint": "Capture a screen region to save, copy, pin on top, or extract text. On Wayland the system screenshot portal provides the selection.",
+    "lanShareCard": "LAN Share",
+    "lanShareEnable": "Phone upload",
+    "lanShareOff": "Off",
+    "lanShareOn": "On",
+    "lanShareUrl": "Upload URL",
+    "lanShareQrHint": "Join the same Wi-Fi, scan the QR code or type the URL to upload; photos and videos land in the \"Phone Upload\" group.",
+    "lanShareQrAlt": "Upload URL QR code",
+    "lanShareRegenerate": "Regenerate token",
+    "lanSharePort": "Port",
+    "lanSharePortApply": "Apply",
+    "lanSharePortInvalid": "Port must be an integer between 1 and 65535",
+    "lanShareUnavailable": "No usable LAN address on this machine",
+    "lanShareHint": "Phones upload into the \"Phone Upload\" group via a browser. Plain HTTP over LAN; the token keeps strangers out. Regenerating revokes old pairings instantly."
+  },
+  "collect": {
+    "ungrouped": "Ungrouped",
+    "ingested": "In library",
+    "retry": "Retry"
   },
   "clipboard": {
     "search": "Search clipboard...",
@@ -994,6 +1031,8 @@
     "deleting": "Deleting...",
     "restoring": "Restoring...",
     "close": "Close",
+    "copy": "Copy",
+    "copied": "Copied",
     "hide": "Hide",
     "minimize": "Minimize",
     "maximize": "Maximize",
@@ -1326,5 +1365,20 @@
     "presetScriptPolish": "Polish",
     "presetScriptContinue": "Continue",
     "presetScriptCondense": "Shorten"
+  },
+  "screenshot": {
+    "save": "Save",
+    "copy": "Copy",
+    "pin": "Pin",
+    "ocr": "Extract text",
+    "cancel": "Cancel",
+    "hint": "Esc cancel · Enter {{action}}",
+    "ocrTitle": "Extracted text",
+    "ocrCopy": "Copy",
+    "ocrEmpty": "No text recognized",
+    "ungrouped": "Ungrouped (root)",
+    "unpin": "Unpin",
+    "pinTop": "Keep on top",
+    "close": "Close pin"
   }
 }

@@ -91,6 +91,7 @@ enum Action {
     ToggleMain,
     RadialMenu,
     ClipboardCreate,
+    Screenshot,
 }
 
 // 拦截表:虚拟键码 -> 动作;仅当快捷键为纯 Win 组合时填充。
@@ -182,13 +183,14 @@ fn vk_from_name(key: &str) -> Option<u32> {
     }
 }
 
-/// 依据当前三组快捷键配置重建拦截表;同一键码先到先得。
+/// 依据当前四组快捷键配置重建拦截表;同一键码先到先得。
 /// 原生注册已成功的 Win 组合(如系统剪贴板历史关闭后 Win+V 变为可注册
 /// 的机器)由插件分发,不进拦截表,避免双重触发。
 pub fn refresh_combos(
     main: &str,
     radial: &str,
     clipboard_create: &str,
+    screenshot: &str,
     app: &tauri::AppHandle,
 ) {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
@@ -198,6 +200,7 @@ pub fn refresh_combos(
         (main, Action::ToggleMain),
         (radial, Action::RadialMenu),
         (clipboard_create, Action::ClipboardCreate),
+        (screenshot, Action::Screenshot),
     ] {
         if let Some(vk) = parse_win_combo_vk(shortcut) {
             let natively_registered =
@@ -341,6 +344,7 @@ fn dispatch(app: &tauri::AppHandle, action: Action) {
         Action::ToggleMain => toggle_window(app),
         Action::RadialMenu => show_radial_menu(app),
         Action::ClipboardCreate => show_clipboard_create(app, None, None),
+        Action::Screenshot => crate::screenshot::trigger(app),
     }
 }
 

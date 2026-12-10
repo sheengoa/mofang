@@ -550,7 +550,7 @@ fn normalize_clipboard_paths(paths: &[std::path::PathBuf]) -> Vec<std::path::Pat
 
 /// Write a file list to the system clipboard so Linux apps receive
 /// `text/uri-list`, not a plain-text path.
-fn write_file_list(paths: &[std::path::PathBuf]) -> Result<(), String> {
+pub(crate) fn write_file_list(paths: &[std::path::PathBuf]) -> Result<(), String> {
     let normalized = normalize_clipboard_paths(paths);
 
     // Windows 必须走标准 Win32 序列（EmptyClipboard + CF_HDROP）：
@@ -1221,7 +1221,10 @@ fn decode_image_bytes(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     Ok((img.to_rgba8().into_raw(), width, height))
 }
 
-fn write_stored_image(app: &AppHandle, path: &str) -> Result<(), String> {
+pub(crate) fn write_stored_image<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    path: &str,
+) -> Result<(), String> {
     let (rgba, width, height) = {
         let cache = get_image_cache().lock().unwrap();
         if let Some(cached) = cache.map.get(path) {

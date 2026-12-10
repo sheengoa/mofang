@@ -10,6 +10,7 @@ static TOGGLING: AtomicBool = AtomicBool::new(false);
 pub static MAIN_SHORTCUT_KEY: Mutex<String> = Mutex::new(String::new());
 pub static RADIAL_SHORTCUT_KEY: Mutex<String> = Mutex::new(String::new());
 pub static CLIPBOARD_CREATE_SHORTCUT_KEY: Mutex<String> = Mutex::new(String::new());
+pub static SCREENSHOT_SHORTCUT_KEY: Mutex<String> = Mutex::new(String::new());
 
 // 启动期快捷键注册失败记录。setup 阶段的记录时机与主窗口 webview 挂载
 // 互有先后（窗口创建耗时 1-2 秒不定），事件推送存在竞态窗口，因此不发
@@ -230,6 +231,11 @@ pub fn is_clipboard_create_shortcut(shortcut: &GsShortcut) -> bool {
     matches_configured_shortcut(&configured, shortcut)
 }
 
+pub fn is_screenshot_shortcut(shortcut: &GsShortcut) -> bool {
+    let configured = SCREENSHOT_SHORTCUT_KEY.lock().expect("快捷键槽位锁中毒");
+    matches_configured_shortcut(&configured, shortcut)
+}
+
 fn replace_shortcut(
     app: &AppHandle,
     slot: &Mutex<String>,
@@ -339,6 +345,21 @@ pub fn update_clipboard_create_shortcut(
 }
 
 #[tauri::command]
+pub fn update_screenshot_shortcut(
+    app: AppHandle,
+    old_shortcut: String,
+    new_shortcut: String,
+) -> Result<(), String> {
+    replace_shortcut(
+        &app,
+        &SCREENSHOT_SHORTCUT_KEY,
+        old_shortcut,
+        new_shortcut,
+        "screenshot",
+    )
+}
+
+#[tauri::command]
 pub fn set_radial_menu_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     set_radial_menu_enabled_flag(enabled);
     let state = app.state::<crate::db::DbState>();
@@ -361,6 +382,7 @@ pub fn refresh_win_hook_combos(app: &AppHandle) {
             &MAIN_SHORTCUT_KEY.lock().expect("快捷键槽位锁中毒").clone(),
             &RADIAL_SHORTCUT_KEY.lock().expect("快捷键槽位锁中毒").clone(),
             &CLIPBOARD_CREATE_SHORTCUT_KEY.lock().expect("快捷键槽位锁中毒").clone(),
+            &SCREENSHOT_SHORTCUT_KEY.lock().expect("快捷键槽位锁中毒").clone(),
             app,
         );
         if win_hook::has_combos() {

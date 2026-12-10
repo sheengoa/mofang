@@ -84,7 +84,11 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-fn write_simple_response(mut stream: &TcpStream, status: u16, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_simple_response(
+    mut stream: &TcpStream,
+    status: u16,
+    text: &str,
+) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status} {text}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
         text.len()
@@ -234,7 +238,7 @@ fn resolve_byte_range(header: &str, length: u64) -> ByteRange {
     }
 }
 
-fn parse_query(query: &str) -> HashMap<String, String> {
+pub(crate) fn parse_query(query: &str) -> HashMap<String, String> {
     query
         .split('&')
         .filter_map(|pair| {
@@ -244,7 +248,7 @@ fn parse_query(query: &str) -> HashMap<String, String> {
         .collect()
 }
 
-fn percent_decode(value: &str) -> String {
+pub(crate) fn percent_decode(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0;

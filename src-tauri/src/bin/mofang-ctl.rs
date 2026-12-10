@@ -7,6 +7,7 @@
 //! | 墨坊 — 窗口      | `mofang-ctl show`         | `Ctrl+Shift+V` |
 //! | 墨坊 — 径向菜单  | `mofang-ctl radial`       | `Ctrl+Shift+B` |
 //! | 墨坊 — 新建内容  | `mofang-ctl new-clipboard`| `Ctrl+Shift+N` |
+//! | 墨坊 — 截图      | `mofang-ctl screenshot`   | `Ctrl+Shift+A` |
 //!
 //! 经 Unix domain socket 与运行中的应用通信（服务端见 `src/ipc.rs`）。
 //! 仅依赖 std + libc（取 uid 推导 socket 兜底路径），与服务端同仓编译：
@@ -27,11 +28,11 @@ fn run() -> i32 {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    const COMMANDS: [&str; 5] = ["show", "toggle", "radial", "new-clipboard", "ping"];
+    const COMMANDS: [&str; 6] = ["show", "toggle", "radial", "new-clipboard", "screenshot", "ping"];
 
     let cmd = std::env::args().nth(1).unwrap_or_default();
     if !COMMANDS.contains(&cmd.as_str()) {
-        eprintln!("Usage: mofang-ctl {{show|toggle|radial|new-clipboard|ping}}");
+        eprintln!("Usage: mofang-ctl {{show|toggle|radial|new-clipboard|screenshot|ping}}");
         return 1;
     }
 

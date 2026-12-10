@@ -6,6 +6,9 @@ import { StorageSection } from "./StorageSection";
 import { BackupSection } from "./BackupSection";
 import { CanvasSettings } from "./CanvasSettings";
 import { AboutSection } from "./AboutSection";
+import { ExtensionPairingCard } from "./ExtensionPairingCard";
+import { ScreenshotSettingsCard } from "./ScreenshotSettingsCard";
+import { LanShareCard } from "./LanShareCard";
 
 export {
   ClipboardSection,
@@ -16,4 +19,7 @@ export {
   BackupSection,
   CanvasSettings,
   AboutSection,
+  ExtensionPairingCard,
+  ScreenshotSettingsCard,
+  LanShareCard,
 };

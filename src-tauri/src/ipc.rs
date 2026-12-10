@@ -66,6 +66,11 @@ fn handle_client(mut stream: UnixStream, app: &AppHandle) {
             crate::shortcut::show_clipboard_create(app, None, None);
             let _ = writeln!(stream, "ok");
         }
+        "screenshot" => {
+            log::info!("[ipc] start screenshot session");
+            crate::screenshot::trigger(app);
+            let _ = writeln!(stream, "ok");
+        }
         "ping" => {
             let _ = writeln!(stream, "pong");
         }

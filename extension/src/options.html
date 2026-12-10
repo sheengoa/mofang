@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>墨坊采集 · 配对设置</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      max-width: 460px; margin: 48px auto; padding: 0 16px;
+      font-family: "PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+      font-size: 13px; color: #1C1C1E;
+    }
+    @media (prefers-color-scheme: dark) { body { color: #fff; background: #1E1E1E; } .card { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.08); } .hint { color: #A1A1A6; } .input { background: rgba(255,255,255,.06); color: inherit; } }
+    .head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .head b { font-size: 17px; }
+    .card { background: rgba(0,0,0,.03); border: 1px solid rgba(128,128,128,.16); border-radius: 12px; padding: 4px 14px 14px; }
+    .row { margin-top: 12px; }
+    .label { font-weight: 600; font-size: 12px; margin-bottom: 6px; }
+    .input {
+      width: 100%; box-sizing: border-box; height: 34px; border: none; outline: none;
+      border-radius: 8px; padding: 0 10px; font-size: 12.5px;
+      font-family: "Cascadia Code","SF Mono",Menlo,Consolas,monospace;
+      background: rgba(127,127,127,.12); color: inherit; letter-spacing: .06em;
+    }
+    .actions { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+    button {
+      height: 30px; padding: 0 16px; border: none; border-radius: 8px;
+      background: rgba(127,127,127,.14); color: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    }
+    button.primary { background: #007AFF; color: #fff; font-weight: 600; }
+    .status { font-size: 12px; color: #8E8E93; }
+    .status.ok { color: #34C759; }
+    .status.err { color: #FF3B30; }
+    .hint { font-size: 11px; color: #8E8E93; line-height: 1.7; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect width="28" height="28" rx="7" fill="#007AFF"/><path d="M10 5h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="rgba(255,255,255,0.2)"/><rect x="9" y="3" width="10" height="5" rx="2" fill="rgba(255,255,255,0.9)"/><polyline points="10 15 13 18 18 12" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    <b>墨坊采集 · 配对设置</b>
+  </div>
+  <div class="card">
+    <div class="row">
+      <div class="label">配对码</div>
+      <input class="input" id="code" placeholder="粘贴墨坊设置页展示的配对码（MFBX-…）" spellcheck="false" />
+    </div>
+    <div class="actions">
+      <button class="primary" id="save">保存并连接</button>
+      <button id="check">自检</button>
+      <span class="status" id="status"></span>
+    </div>
+    <div class="hint">
+      配对码在墨坊「设置 → 采集 → 浏览器扩展」中展示，可随时重新生成（旧配对立即失效）。<br />
+      口令仅用于本机回环通信（127.0.0.1），不会经过外网。
+    </div>
+  </div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

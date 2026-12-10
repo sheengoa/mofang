@@ -494,7 +494,7 @@ fn raise_gdk_window(window: &tauri::WebviewWindow) {
     });
 }
 
-fn raise_always_on_top_without_focus(window: &tauri::WebviewWindow) {
+pub(crate) fn raise_always_on_top_without_focus(window: &tauri::WebviewWindow) {
     // Win32 语义下最小化窗口仍算 visible，且对 SW_SHOW 不响应（还原前
     // 仍是最小化态）：必须先 unminimize 再 show，skip_taskbar 弹窗被
     // 最小化后（无任务栏图标可手动还原）才有机会再唤回。仅对确在

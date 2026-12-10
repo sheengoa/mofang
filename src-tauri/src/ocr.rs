@@ -354,7 +354,7 @@ pub(crate) fn ocr_available() -> bool {
     engine::available()
 }
 
-fn extract_text(path: &Path) -> Result<String, String> {
+pub(crate) fn extract_text(path: &Path) -> Result<String, String> {
     engine::extract(path)
 }
 

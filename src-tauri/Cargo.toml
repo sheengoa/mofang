@@ -90,6 +90,10 @@ gtk = "0.18.2"
 # 替代已移除的 scripts/radial-input-doctor.py，免 python-xlib 依赖）；
 # shape feature 只开 shape 协议模块
 x11rb = { version = "0.13", features = ["shape"] }
+# 截图 Wayland 通道（2026-12-10）：xdg-desktop-portal Screenshot 调用
+# （capture.rs portal_screenshot）。zbus 已在依赖树（单实例守卫经 zbus
+# 走会话总线），声明为直接依赖只是显式使用；版本随锁定的 5.x。
+zbus = "5"
 
 [target.'cfg(unix)'.dependencies]
 # mofang-ctl 控制器取 uid 推导 /run/user/<uid> socket 兜底路径

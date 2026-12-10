@@ -22,6 +22,7 @@
     "fetch:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "test:rust": "node scripts/test-rust.mjs",
     "bundle:ctl": "node scripts/build-mofang-ctl.mjs",
+    "bundle:extension": "node scripts/build-extension.mjs",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {

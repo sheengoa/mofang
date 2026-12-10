@@ -8,11 +8,15 @@ import { reportRenderCrash } from "./domain/errorReport";
 const params = window.location.search;
 const isRadialWindow = params.includes("radial=1");
 const isClipboardCreateWindow = params.includes("clipboard-create=1");
+const isScreenshotOverlay = params.includes("screenshot=1");
+const isPinWindow = params.includes("pin=1");
 
 // 每种窗口只加载自己需要的根组件，避免弹窗窗口解析整套主应用代码。
 const loadRoot = async () => {
   if (isRadialWindow) return (await import("./components/RadialMenu")).default;
   if (isClipboardCreateWindow) return (await import("./components/ClipboardCreateDialog")).default;
+  if (isScreenshotOverlay) return (await import("./components/ScreenshotOverlay")).default;
+  if (isPinWindow) return (await import("./components/PinWindow")).default;
   return (await import("./App")).default;
 };
 

@@ -5,19 +5,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useShallow } from "zustand/react/shallow";
-import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection } from "./settings";
+import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection, ExtensionPairingCard, ScreenshotSettingsCard, LanShareCard } from "./settings";
 import { useShortcutRecording } from "./settings/useShortcutRecording";
 import { Icons } from "./Icons";
 
 // 设置页分类：设置从纵向长列表升级为「左导航 + 右独立页」，
 // 每个分类一个单独页（画布页承载画布专属设置）。
-type SettingsCat = "general" | "shortcut" | "clipboard" | "radial" | "canvas" | "storage" | "backup" | "about";
+type SettingsCat = "general" | "shortcut" | "clipboard" | "radial" | "collect" | "canvas" | "storage" | "backup" | "about";
 
 const SETTINGS_CATS: { key: SettingsCat; icon: ReactNode; labelKey: string }[] = [
   { key: "general", icon: Icons.slidersHorizontal, labelKey: "settings.nav.general" },
   { key: "shortcut", icon: Icons.keyboard, labelKey: "settings.nav.shortcut" },
   { key: "clipboard", icon: Icons.clipboard, labelKey: "settings.nav.clipboard" },
   { key: "radial", icon: Icons.radar, labelKey: "settings.nav.radial" },
+  // 采集分类：浏览器扩展配对 / 截图与贴图 / 局域网分享三张自持久化卡。
+  { key: "collect", icon: Icons.collectFolder, labelKey: "settings.nav.collect" },
   // 画布分类与主窗口侧栏的画布入口同图标（Icons.canvas）。
   { key: "canvas", icon: Icons.canvas, labelKey: "settings.nav.canvas" },
   { key: "storage", icon: Icons.hardDrive, labelKey: "settings.nav.storage" },
@@ -429,6 +431,13 @@ export default function SettingsContent({ embedded }: Props) {
       </>
     ),
     canvas: <CanvasSettings />,
+    collect: (
+      <>
+        <ExtensionPairingCard />
+        <ScreenshotSettingsCard />
+        <LanShareCard />
+      </>
+    ),
     storage: <StorageSection storagePath={storagePath} setStoragePath={setStoragePath} />,
     backup: <BackupSection />,
     about: <AboutSection />,

@@ -433,6 +433,16 @@ export const Icons = {
       <path d="M10 12h4" />
     </svg>
   ),
+  /* 采集入库（浏览器扩展悬浮徽章 / 设置·采集导航共用）：文件夹腹内置加
+     号——「内容即文件、分组即目录」的入库语义，无箭头、无下载隐喻。与
+     extension/src/content.ts 内联的同一份 path，改动两处必须同步。 */
+  collectFolder: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 17.5v-11A1.5 1.5 0 0 1 5.5 5h3.5a1.5 1.5 0 0 1 1.2.6l.9 1.2a1.5 1.5 0 0 0 1.2.6H18.5A1.5 1.5 0 0 1 20 8.9v8.6a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
+      <path d="M12 11.5v4" />
+      <path d="M10 13.5h4" />
+    </svg>
+  ),
   activity: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
       <path d="M22 12h-4l-3 9L9 3l-3 9H2" />

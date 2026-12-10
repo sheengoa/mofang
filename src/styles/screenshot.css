@@ -1,0 +1,261 @@
+/* 截图遮罩窗 + 贴图窗专属样式：随各自 root 组件动态 import，主应用
+   不加载。令牌全部取自 base.css（--accent / --bg-card / --glass-*），
+   与径向菜单、采集 toast 的玻璃拟态语言一致。 */
+
+/* ── 遮罩窗 ─────────────────────────────────────────────────────── */
+
+.screenshot-overlay {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  background: #000;
+  user-select: none;
+}
+
+.screenshot-frame {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.screenshot-loading {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+/* 十字线：过光标的 1px 细线（帧选区阶段）。 */
+.screenshot-crosshair {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.55);
+  z-index: 3;
+}
+.screenshot-crosshair-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.screenshot-crosshair-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+/* 聚光灯：选区矩形 + 巨大扩散阴影 = 选区外全部压暗。 */
+.screenshot-spotlight {
+  position: absolute;
+  pointer-events: none;
+  box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.45);
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+  z-index: 2;
+}
+
+.screenshot-size-badge {
+  position: absolute;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* 动作条：白卡浮起（亮暗主题走各自 --panel-bg），与采集面板同语言。 */
+.screenshot-action-bar {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+
+.screenshot-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary, #1d1d1f);
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.screenshot-bar-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.screenshot-bar-btn:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+}
+.screenshot-bar-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.screenshot-bar-separator {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border-color, rgba(0, 0, 0, 0.1));
+}
+
+/* 右上角提示 chip：Esc 取消 · Enter 默认动作。 */
+.screenshot-hint {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 6;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(16, 16, 20, 0.72);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+}
+
+/* OCR 结果面板：底部居中白卡，同动作条语言。 */
+.screenshot-ocr-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 7;
+  width: min(520px, calc(100vw - 32px));
+  max-height: 40vh;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+.screenshot-ocr-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, #1d1d1f);
+}
+.screenshot-ocr-head span {
+  flex: 1;
+}
+.screenshot-ocr-text {
+  margin: 8px 0 0;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-primary, #1d1d1f);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+}
+
+.screenshot-error {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 8;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(220, 38, 38, 0.92);
+  color: #fff;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+/* ── 贴图窗 ─────────────────────────────────────────────────────── */
+
+.pin-window {
+  position: fixed;
+  inset: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.pin-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.pin-placeholder {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 16, 20, 0.85);
+}
+
+.pin-controls {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.pin-window:hover .pin-controls {
+  opacity: 1;
+}
+
+.pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(16, 16, 20, 0.72);
+  color: rgba(255, 255, 255, 0.92);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.pin-btn svg {
+  width: 12px;
+  height: 12px;
+}
+.pin-btn:hover {
+  background: rgba(16, 16, 20, 0.9);
+}
+.pin-btn.on {
+  color: var(--accent);
+}
+
+/* 滚轮缩放 + 拖拽接收层：铺满全窗、透明（drag-region 挂本层，见
+   PinWindow 注释）。 */
+.pin-wheel-zone {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: move;
+}

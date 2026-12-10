@@ -128,6 +128,13 @@ pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), Box<dyn std::error:
         INSERT OR IGNORE INTO settings (key, value) VALUES ('radial_menu_enabled', '1');
         INSERT OR IGNORE INTO settings (key, value) VALUES ('autostart', '0');
         INSERT OR IGNORE INTO settings (key, value) VALUES ('shortcut_key', '');
+        -- 截图快捷键：默认 Ctrl+Shift+A（设置页可改，置空即禁用）；其余
+        -- 截图偏好（默认动作/分组/贴图不透明度）一并预置，读取侧缺省值
+        -- 与这里保持一致。
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('shortcut_screenshot', 'Ctrl+Shift+A');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('screenshot_default_action', 'save');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('screenshot_default_group', '');
+        INSERT OR IGNORE INTO settings (key, value) VALUES ('screenshot_pin_opacity', '80');
         INSERT OR IGNORE INTO settings (key, value) VALUES ('resource_library_path', '');
         INSERT OR IGNORE INTO settings (key, value) VALUES ('resource_library_history', '[]');
 

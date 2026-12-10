@@ -30,11 +30,14 @@ pub(crate) fn user_error_with(code: &str, param: &str, message: &str) -> String 
 /// 首批码表（文案即前端兼容回退的契约串，改码必须同步 resourceSaveError.ts）：
 /// - resource_name_exists <冲突文件名>：目标分组已存在同名文件（换名重试）；
 /// - resource_group_missing：目标分组不存在（可能已被删除，重新选择）；
-/// - resource_name_invalid：名称校验失败（非法字符 / 保留名 / 超长）。
+/// - resource_name_invalid：名称校验失败（非法字符 / 保留名 / 超长）；
+/// - collect_url_unsupported：采集地址不受支持（blob:/非 http(s)；扩展侧
+///   应先经 webRequest 嗅探出真实直链/清单地址再提交）。
 pub(crate) mod codes {
     pub(crate) const RESOURCE_NAME_EXISTS: &str = "resource_name_exists";
     pub(crate) const RESOURCE_GROUP_MISSING: &str = "resource_group_missing";
     pub(crate) const RESOURCE_NAME_INVALID: &str = "resource_name_invalid";
+    pub(crate) const COLLECT_URL_UNSUPPORTED: &str = "collect_url_unsupported";
 }
 
 #[cfg(test)]

@@ -11,9 +11,11 @@ mod clock;
 mod db;
 mod dialog;
 mod error_code;
+mod collect;
 mod error_report;
 #[cfg(target_os = "linux")]
 mod ipc;
+mod lan_share;
 mod media_kind;
 mod media_server;
 mod media_types_generated;
@@ -21,11 +23,13 @@ mod ocr;
 mod offload;
 mod paste;
 mod phash;
+mod qr;
 mod radial_drag;
 mod radial_window;
 mod resource_watch;
 mod scheduler;
 mod secret;
+mod screenshot;
 mod shortcut;
 mod transcribe;
 mod tray;
@@ -251,6 +255,8 @@ pub fn run() {
                             shortcut::show_radial_menu(app);
                         } else if shortcut::is_clipboard_create_shortcut(shortcut) {
                             shortcut::show_clipboard_create(app, None, None);
+                        } else if shortcut::is_screenshot_shortcut(shortcut) {
+                            screenshot::trigger(app);
                         } else {
                             log::warn!(
                                 "[shortcut] unhandled shortcut pressed: {} (id={})",
@@ -328,6 +334,8 @@ pub fn run() {
             db::prune_old_records(app.handle()).ok();
             app.handle().manage(backup::BackupState::default());
             media_server::spawn(app.handle());
+            collect::spawn(app.handle());
+            lan_share::spawn(app.handle());
             resource_watch::spawn(app.handle());
 
             // 资源库全量对账放后台线程：数万文件的 stat 扫描不能拖慢启动。
@@ -595,6 +603,35 @@ pub fn run() {
                 log::info!("Clipboard create popup window created");
             }
 
+            // Create hidden screenshot overlay window：触发时按光标屏几何
+            // 铺满/适配（screenshot::start_session），平时零开销。resizable
+            // (true) 是刻意的——Linux GTK 对 resizable(false) 窗口的运行期
+            // resize 不联动 WebKit 视口（radial 窗口注释实证），遮罩窗每次
+            // 触发都要按目标屏改尺寸，必须让 resize 生效。
+            {
+                use tauri::WebviewUrl;
+                use tauri::WebviewWindowBuilder;
+                let _ = WebviewWindowBuilder::new(
+                    app,
+                    "screenshot-overlay",
+                    WebviewUrl::App("index.html?screenshot=1".into()),
+                )
+                .title("")
+                .inner_size(320.0, 240.0)
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .visible(false)
+                .shadow(false)
+                .skip_taskbar(true)
+                .resizable(true)
+                .build()?;
+                log::info!("Screenshot overlay window created");
+            }
+
+            // 截图帧工作目录的过期清理（24h 前的 frame-/pin-/shot-/ocr-）。
+            screenshot::init(app.handle());
+
             if let Ok(key) = db::get_setting(app.handle().clone(), "shortcut_key".to_string()) {
                 let key = key.trim().to_string();
                 if !key.is_empty() {
@@ -639,6 +676,20 @@ pub fn run() {
                                 e
                             );
                             shortcut::record_shortcut_failure("clipboard_create", &key, &e.to_string());
+                        }
+                    }
+                }
+            }
+
+            // Register screenshot shortcut（默认 Ctrl+Shift+A，schema 预置）
+            if let Ok(key) = db::get_setting(app.handle().clone(), "shortcut_screenshot".to_string()) {
+                let key = key.trim().to_string();
+                if !key.is_empty() {
+                    match shortcut::register_keyboard_shortcut(app.handle(), &key) {
+                        Ok(()) => *shortcut::SCREENSHOT_SHORTCUT_KEY.lock().unwrap() = key,
+                        Err(e) => {
+                            log::warn!("Failed to register screenshot shortcut '{}': {}", key, e);
+                            shortcut::record_shortcut_failure("screenshot", &key, &e.to_string());
                         }
                     }
                 }
@@ -875,6 +926,7 @@ pub fn run() {
             shortcut::update_shortcut,
             shortcut::update_radial_shortcut,
             shortcut::update_clipboard_create_shortcut,
+            shortcut::update_screenshot_shortcut,
             shortcut::set_radial_menu_enabled,
             shortcut::open_clipboard_create,
             tray::update_tray_language,
@@ -914,6 +966,25 @@ pub fn run() {
             error_report::report_frontend_error,
             error_report::open_crash_log_dir,
             error_report::upload_pending_error_reports,
+            collect::get_collect_server_info,
+            collect::regenerate_collect_token,
+            collect::set_collect_port,
+            collect::collect_submit_manual,
+            collect::collect_recent_tasks,
+            lan_share::get_lan_share_info,
+            lan_share::set_lan_share_enabled,
+            lan_share::set_lan_share_port,
+            lan_share::regenerate_lan_share_token,
+            lan_share::lan_share_qrcode,
+            screenshot::screenshot_cancel,
+            screenshot::screenshot_save_to_library,
+            screenshot::screenshot_copy_clipboard,
+            screenshot::screenshot_pin,
+            screenshot::screenshot_ocr,
+            screenshot::screenshot_pin_data,
+            screenshot::screenshot_pin_fit,
+            screenshot::screenshot_pin_close,
+            screenshot::screenshot_pin_set_top,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
