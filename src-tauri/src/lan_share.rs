@@ -44,12 +44,15 @@ const RECENT_CAP: usize = 20;
 
 /// 独立口令（与扩展采集口令分离）；spawn 时从封存设置装载。
 static LAN_TOKEN: RwLock<String> = RwLock::new(String::new());
-/// 服务存活标记（accept 循环在跑）。停机走 LAN_STOP 标志 + 轮询退出。
+/// 服务存活标记（accept 循环在跑）。停机走每代独立停机旗 + 轮询退出。
 static LAN_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LAN_PORT: AtomicU16 = AtomicU16::new(DEFAULT_PORT);
 static ACTIVE_UPLOADS: AtomicUsize = AtomicUsize::new(0);
-/// 停机标志（配合非阻塞 accept 轮询，见 start_listener 注释）。
-static LAN_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 当前这代服务的停机旗（Some = 有服务在跑）。每代独立——曾用全局布
+/// 尔，换端口「先停后起」时新服务的起把旧服务的停旗清回 false，旧监
+/// 听线程永不退、永久滞留旧端口（实测抓到）。stop 即摘旗：线程退出
+/// 时旗已不归它名下，不会误伤新一代。
+static LAN_STOP: Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = Mutex::new(None);
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +111,8 @@ fn max_bytes<R: Runtime>(app: &AppHandle<R>) -> usize {
 /// LAN_STOP 标志 + 非阻塞 accept 轮询（跨平台可靠：双端 drop socket 在
 /// Linux 上要等全部 fd 关闭才生效，靠标志位不赌这个）。
 fn start_listener<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if LAN_RUNNING.load(Ordering::Acquire) {
+    let mut slot = LAN_STOP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if slot.is_some() {
         return Ok(());
     }
     let port = read_port(app);
@@ -116,12 +120,14 @@ fn start_listener<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .map_err(|error| format!("端口 {port} 绑定失败: {error}（可能被占用）"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
     LAN_PORT.store(address.port(), Ordering::Release);
-    LAN_STOP.store(false, Ordering::Release);
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("设置非阻塞失败: {e}"))?;
+    let stop_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *slot = Some(stop_flag.clone());
+    drop(slot);
     let app = app.clone();
-    std::thread::Builder::new()
+    let spawned = std::thread::Builder::new()
         .name("lan-share".into())
         .spawn(move || {
             log::info!("[lan] listening on http://{address}");
@@ -135,7 +141,7 @@ fn start_listener<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
                         });
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        if LAN_STOP.load(Ordering::Acquire) {
+                        if stop_flag.load(Ordering::Acquire) {
                             break 'serve;
                         }
                         std::thread::sleep(std::time::Duration::from_millis(150));
@@ -146,20 +152,42 @@ fn start_listener<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
                     }
                 }
             }
-            LAN_RUNNING.store(false, Ordering::Release);
+            // 退出清理：只有旗还挂在自己名下（非 stop 触发的异常退出）
+            // 才收运行状态——此时可能已有新一代服务在跑，不可误清。
+            let mut slot = LAN_STOP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if slot.as_ref().is_some_and(|flag| std::sync::Arc::ptr_eq(flag, &stop_flag)) {
+                slot.take();
+                LAN_RUNNING.store(false, Ordering::Release);
+            }
             log::info!("[lan] 服务线程退出");
-        })
-        .map_err(|e| format!("服务线程启动失败: {e}"))?;
-    LAN_RUNNING.store(true, Ordering::Release);
-    Ok(())
+        });
+    match spawned {
+        Ok(_handle) => {
+            LAN_RUNNING.store(true, Ordering::Release);
+            Ok(())
+        }
+        Err(error) => {
+            LAN_STOP
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            Err(format!("服务线程启动失败: {error}"))
+        }
+    }
 }
 
 fn stop_listener() {
-    if !LAN_RUNNING.swap(false, Ordering::SeqCst) {
-        return;
+    // 立即摘旗：stop 后 slot 为空，紧随其后的 start_listener 才能起新
+    // 一代；旧线程凭自己持有的旗克隆在 150ms 内退出，互不干扰。
+    let flag = {
+        let mut slot = LAN_STOP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        slot.take()
+    };
+    if let Some(flag) = flag {
+        flag.store(true, Ordering::Release);
+        LAN_RUNNING.store(false, Ordering::Release);
+        log::info!("[lan] 停机（服务线程将于 150ms 内退出）");
     }
-    LAN_STOP.store(true, Ordering::Release);
-    log::info!("[lan] 停机（服务线程将于 150ms 内退出）");
 }
 
 /// 开关命令的实现：落库 + 起停（起停失败时回滚落库值，卡上如实显示）。
@@ -269,7 +297,7 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
         .unwrap_or_default();
     let authorized = !token.is_empty() && given == token;
     if !authorized {
-        return write_simple_response(&stream, 403, "Forbidden");
+        return reject_with_drain(&stream, &mut reader, content_length, 403, "{\"error\":\"口令无效\"}");
     }
 
     match (method, path) {
@@ -310,13 +338,12 @@ fn handle_upload<R: Runtime>(
             "{{\"error\":\"文件超过大小上限（{} MB）\"}}",
             limit / 1024 / 1024
         );
-        return write_json(stream, 413, &message);
+        return reject_with_drain(&stream, reader, content_length, 413, &message);
     }
     // 并发闸：超出即 429（不排队——手机端看到失败可稍后重传）。
     if ACTIVE_UPLOADS.fetch_add(1, Ordering::SeqCst) >= MAX_CONCURRENT_UPLOADS {
         ACTIVE_UPLOADS.fetch_sub(1, Ordering::SeqCst);
-        let _ = write_json(stream, 429, "{\"error\":\"上传太频繁，稍后再试\"}");
-        return Ok(());
+        return reject_with_drain(&stream, reader, content_length, 429, "{\"error\":\"上传太频繁，稍后再试\"}");
     }
     let result = ingest_upload(app, &base_name, &extension, content_length, reader);
     ACTIVE_UPLOADS.fetch_sub(1, Ordering::SeqCst);
@@ -472,6 +499,36 @@ fn respond_bytes(mut stream: &TcpStream, status: u16, content_type: &str, body: 
 
 fn write_json(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result<()> {
     respond_bytes(stream, status, "application/json; charset=utf-8", body.as_bytes())
+}
+
+/// 排空上限与限时：拒绝响应已先行送达，这里只为避免 RST，超出即放弃。
+const DRAIN_CAP_BYTES: usize = 256 * 1024 * 1024;
+const DRAIN_TIMEOUT_SECS: u64 = 3;
+
+/// 带请求体的拒绝（403/413/429）统一收场：先写响应让客户端尽早拿到状
+/// 态码，再半关写侧、限时排空对端还在发的请求体。直接关连接会让
+/// Windows 在「有未读数据」时发 RST，客户端表现为网络错误而不是拿到
+/// 状态码（node fetch 实测 ECONNRESET；curl 因时序常碰巧侥幸）。
+fn reject_with_drain(
+    stream: &TcpStream,
+    reader: &mut BufReader<&TcpStream>,
+    content_length: usize,
+    status: u16,
+    body: &str,
+) -> std::io::Result<()> {
+    let result = write_json(stream, status, body);
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(DRAIN_TIMEOUT_SECS)));
+    let mut remaining = content_length.min(DRAIN_CAP_BYTES);
+    let mut buf = [0u8; 64 * 1024];
+    while remaining > 0 {
+        let want = remaining.min(buf.len());
+        match reader.read(&mut buf[..want]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => remaining -= n,
+        }
+    }
+    result
 }
 
 fn status_text(status: u16) -> &'static str {
@@ -729,6 +786,16 @@ mod lan_share_tests {
             .unwrap();
         assert!(read_reply(&mut stream).starts_with("HTTP/1.1 403"));
 
+        // ②b 带请求体的错口令上传也必须回完整 403：先响应后排空请求体，
+        // 不能带未读数据关连接（Windows 会发 RST，客户端拿不到状态码）。
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        stream
+            .write_all(b"POST /upload?token=wrong&filename=x.txt HTTP/1.1\r\nContent-Length: 16\r\n\r\n0123456789abcdef")
+            .unwrap();
+        let reply = read_reply(&mut stream);
+        assert!(reply.starts_with("HTTP/1.1 403"), "带体的拒绝应回 403: {reply}");
+        assert!(reply.contains("口令无效"), "403 应带可展示的错误文案");
+
         // ③ 对口令页面 200 且含标题；再传同名文件触发 " (n)" 去重。
         let mut stream = std::net::TcpStream::connect(address).unwrap();
         stream
@@ -752,6 +819,50 @@ mod lan_share_tests {
             "重名应加 (n) 后缀"
         );
 
+        let _ = std::fs::remove_dir_all(&library);
+    }
+
+    /// 换端口必须真正释放旧监听：曾因全局停机旗被新服务清零，旧线程
+    /// 永不退、旧端口继续收上传（双监听并存）。
+    #[test]
+    fn port_switch_releases_old_listener() {
+        let _seq = LAN_TEST_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+        let library =
+            std::env::temp_dir().join(format!("mofang-lan-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&library).unwrap();
+        let app = setup(&library);
+        *LAN_TOKEN.write().unwrap() = "test-lan-token".to_string();
+
+        // 挑两个空闲端口（探测后释放，交给 start_listener 绑 0.0.0.0）。
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port_a = probe.local_addr().unwrap().port();
+        drop(probe);
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port_b = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        crate::db::set_setting_inner(&app, PORT_KEY, &port_a.to_string()).unwrap();
+        start_listener(&app).expect("首个端口启动失败");
+
+        set_port_inner(&app, port_b).expect("换端口失败");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+
+        let old_address: std::net::SocketAddr = format!("127.0.0.1:{port_a}").parse().unwrap();
+        let old_refused = TcpStream::connect_timeout(&old_address, std::time::Duration::from_millis(500))
+            .is_err();
+        assert!(old_refused, "旧端口 {port_a} 应已停止接受连接");
+
+        let mut stream = TcpStream::connect(("127.0.0.1", port_b)).unwrap();
+        stream
+            .write_all(b"GET /?token=test-lan-token HTTP/1.1\r\n\r\n")
+            .unwrap();
+        assert!(
+            read_reply(&mut stream).starts_with("HTTP/1.1 200"),
+            "新端口 {port_b} 应正常服务"
+        );
+
+        stop_listener();
+        std::thread::sleep(std::time::Duration::from_millis(400));
         let _ = std::fs::remove_dir_all(&library);
     }
 

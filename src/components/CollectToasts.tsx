@@ -3,9 +3,13 @@
 // （下载中/合流中/入库中）+ 细进度条（total 未知时不确定态）；成功 4s
 // 自动消失，失败驻留提供「重试」（同 URL/文件名/分组再投一单）。事件
 // 即全量任务快照，按 taskId upsert。
-import { useCallback, useEffect, useState } from "react";
+// 补漏：主窗隐藏/最小化期间落定的任务，事件推了也没人看见、4s 后自灭；
+// 窗口重新可见时按 finishedAtMs 新鲜度拉 collect_recent_tasks 补展示
+// （只认未见过的任务，dismiss 过的不复活）。
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTranslation } from "react-i18next";
 import { Icons } from "./Icons";
 
@@ -20,32 +24,90 @@ interface CollectProgress {
   total: number;
   error: string;
   resultPath: string;
+  /** done/failed 落定时刻（epoch ms；running 恒 0）——补漏新鲜度依据。 */
+  finishedAtMs: number;
 }
 
 const DONE_KEEP_MS = 4000;
 const MAX_TOASTS = 4;
+/** 重新可见时补展示的回看窗口：隐藏期间落定的任务，10 分钟内算新闻。 */
+const MISSED_WINDOW_MS = 10 * 60 * 1000;
 
 export default function CollectToasts() {
   const { t } = useTranslation();
   const [toasts, setToasts] = useState<CollectProgress[]>([]);
+  // 见过的任务 id：事件已推过的，补漏拉取不再重新弹出。
+  const seenRef = useRef<Set<string>>(new Set());
+
+  const scheduleAutoDismiss = useCallback((task: CollectProgress) => {
+    if (task.state !== "done") return;
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.taskId !== task.taskId));
+    }, DONE_KEEP_MS);
+  }, []);
+
+  // 补漏收编：逐条去重（seen 过的跳过），新任务置顶插入并排定自动消失。
+  const adopt = useCallback(
+    (tasks: CollectProgress[]) => {
+      const fresh = tasks.filter((task) => task?.taskId && !seenRef.current.has(task.taskId));
+      if (fresh.length === 0) return;
+      for (const task of fresh) seenRef.current.add(task.taskId);
+      setToasts((prev) => {
+        let next = prev;
+        for (const task of fresh) {
+          next = [task, ...next.filter((item) => item.taskId !== task.taskId)];
+        }
+        return next.slice(0, MAX_TOASTS);
+      });
+      for (const task of fresh) scheduleAutoDismiss(task);
+    },
+    [scheduleAutoDismiss],
+  );
 
   useEffect(() => {
     const unlisten = listen<CollectProgress>("collect-task-progress", (event) => {
       const task = event.payload;
-      setToasts((prev) => {
-        const next = [task, ...prev.filter((item) => item.taskId !== task.taskId)];
-        return next.slice(0, MAX_TOASTS);
-      });
-      if (task.state === "done") {
-        window.setTimeout(() => {
-          setToasts((prev) => prev.filter((item) => item.taskId !== task.taskId));
-        }, DONE_KEEP_MS);
-      }
+      if (!task?.taskId) return;
+      seenRef.current.add(task.taskId);
+      setToasts((prev) => [task, ...prev.filter((item) => item.taskId !== task.taskId)].slice(0, MAX_TOASTS));
+      scheduleAutoDismiss(task);
     });
     return () => {
       void unlisten.then((fn) => fn());
     };
-  }, []);
+  }, [scheduleAutoDismiss]);
+
+  // 挂载 + 重新可见（visibilitychange；hide/show 之间 WebView2 不总触发
+  // 它，获得焦点再兜一次底）各拉一次最近任务补漏。去重 + 时间窗让重复
+  // 拉取无副作用。
+  useEffect(() => {
+    const pull = () => {
+      invoke<CollectProgress[]>("collect_recent_tasks")
+        .then((tasks) => {
+          const now = Date.now();
+          adopt(
+            (Array.isArray(tasks) ? tasks : []).filter(
+              (task) =>
+                task.state === "running" ||
+                (typeof task.finishedAtMs === "number" && now - task.finishedAtMs <= MISSED_WINDOW_MS),
+            ),
+          );
+        })
+        .catch(() => {});
+    };
+    pull();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") pull();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    const unlistenFocus = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+      if (focused) pull();
+    });
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      void unlistenFocus.then((fn) => fn());
+    };
+  }, [adopt]);
 
   const dismiss = useCallback((taskId: string) => {
     setToasts((prev) => prev.filter((toast) => toast.taskId !== taskId));

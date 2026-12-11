@@ -177,6 +177,10 @@ export default function ScreenshotOverlay() {
 
   const onMouseDown = (e: ReactMouseEvent) => {
     if (!session?.selectable || e.button !== 0) return;
+    // 动作条 / OCR 面板上的按下不是「重新框选」：mousedown 冒泡到这里会
+    // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
+    // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
+    if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
     // 二次按下 = 重新框选（清除已确认的选区与动作条）。
     setSelection(null);
     setOcrText(null);

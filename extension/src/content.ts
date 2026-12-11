@@ -6,9 +6,14 @@
 //! 本文件编译后是经典脚本（MV3 content_scripts 不支持 ES modules），因此
 //! 不做任何值导入——需要的纯函数就地内联，类型导入编译期即擦除。
 
-import type { GroupNode, SniffedCandidate } from "./lib/types.ts";
-
 type MediaKind = "manifest" | "video" | "audio" | "image" | "other";
+
+/** 共享形状的本地拷贝（本文件零导入约定）：`import type` 也会让 tsc 把
+ * 文件判定为模块而在产物尾部追加 `export {};`——经典 content script
+ * 加载到 ES module 语法即 SyntaxError，整段脚本不运行（悬停徽章全灭，
+ * 实机抓过）。构建侧另有经典脚本守卫双保险。 */
+type GroupNode = { name: string; path: string; count: number; children: GroupNode[] };
+type SniffedCandidate = { url: string; mime?: string; size?: number; at: number };
 
 function classifyMediaUrl(url: string): MediaKind {
   const bare = url.split(/[?#]/)[0] ?? url;
@@ -268,39 +273,115 @@ async function sendMessage<T>(body: Record<string, unknown>): Promise<T> {
 
 async function quickCollect() {
   if (!currentTarget) return;
-  const target = currentTarget;
+  await submitMedia(currentTarget);
+}
+
+/** 弹窗「采集本页」入口：优先刚悬停的目标（用户正看着的那张），否则取
+ * 页内最大可见媒体。回传结果给弹窗展示。 */
+function largestCollectable(): HTMLVideoElement | HTMLImageElement | null {
+  let best: HTMLVideoElement | HTMLImageElement | null = null;
+  let bestArea = 0;
+  for (const element of document.querySelectorAll("video,img")) {
+    if (!(element instanceof HTMLVideoElement) && !(element instanceof HTMLImageElement)) continue;
+    if (!isCollectable(element)) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) continue;
+    const style = getComputedStyle(element);
+    if (style.visibility === "hidden" || style.display === "none") continue;
+    const area = rect.width * rect.height;
+    if (area > bestArea) {
+      bestArea = area;
+      best = element;
+    }
+  }
+  return best;
+}
+
+// ── i18n（chrome.i18n 跟随浏览器语言；key 未命中时落中文兜底）─────────
+const ZH_FALLBACK: Record<string, string> = {
+  toastSubmitted: "已提交采集：",
+  toastFail: "采集失败",
+  toastNotRunning: "采集失败（墨坊未运行？）",
+  toastNoAddress: "该元素没有可采集的地址",
+  toastNoSniff: "未嗅探到可下载的视频地址",
+  errNoMediaCollect: "本页没有可采集的图片或视频",
+};
+const t = (name: string, substitution?: string) => {
+  const localized = chrome.i18n.getMessage(name, substitution ? [substitution] : undefined);
+  if (localized) return localized;
+  const base = ZH_FALLBACK[name];
+  if (!base) return name;
+  // 带占位的提交成功文案：模板形如「已提交采集：」。
+  return substitution !== undefined ? `${base}${substitution}` : base;
+};
+
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  const type = (message as { type?: string } | null)?.type;
+  // 弹窗「采集本页媒体」：优先刚悬停的目标（用户正看着的那张），否则
+  // 取页内最大可见媒体。
+  if (type === "collect-active") {
+    void (async () => {
+      const hovered = currentTarget && currentTarget.isConnected && isCollectable(currentTarget) ? currentTarget : null;
+      const target = hovered ?? largestCollectable();
+      if (!target) {
+        sendResponse({ ok: false, error: t("errNoMediaCollect") });
+        return;
+      }
+      sendResponse(await submitMedia(target));
+    })();
+    return true; // 异步 sendResponse
+  }
+  // 弹窗打开时的媒体计数（按钮可用态与计数 chip 的依据）。
+  if (type === "count-media") {
+    let count = 0;
+    for (const element of document.querySelectorAll("video,img")) {
+      if ((element instanceof HTMLVideoElement || element instanceof HTMLImageElement) && isCollectable(element)) count += 1;
+    }
+    sendResponse({ ok: true, images: 0, videos: count });
+  }
+  return false;
+});
+
+/** 解析目标地址并提交（徽章快速采集与弹窗「采集本页」共用）。 */
+async function submitMedia(target: HTMLVideoElement | HTMLImageElement): Promise<{ ok: boolean; filename?: string; error?: string }> {
   let url = mediaUrlOf(target);
   const isVideo = target instanceof HTMLVideoElement;
   if (!url && isVideo && /^blob:/i.test(target.currentSrc || target.src || "")) {
     const result = await sendMessage<CandidatesResult>({ type: "candidates", payload: { pick: "video" } });
     url = result.best ?? null;
     if (!url) {
-      showToast("未嗅探到可下载的视频地址", false);
-      return;
+      showToast(t("toastNoSniff"), false);
+      return { ok: false, error: "未嗅探到可下载的视频地址" };
     }
   }
   if (!url) {
-    showToast("该元素没有可采集的地址", false);
-    return;
+    showToast(t("toastNoAddress"), false);
+    return { ok: false, error: "该元素没有可采集的地址" };
   }
-  await submit(url, deriveFilename(target), false, "");
+  const filename = deriveFilename(target);
+  const result = await submit(url, filename, false, "");
+  return { ...result, filename };
 }
 
-async function submit(url: string, filename: string, toClipboard: boolean, group: string) {
+async function submit(url: string, filename: string, toClipboard: boolean, group: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const result = await sendMessage<RuntimeSubmitResult>({
       type: "collect",
       payload: { url, referer: location.href, filename, toClipboard, group },
     });
     if (result.ok) {
-      showToast(`已提交采集：${filename}`, true);
+      showToast(t("toastSubmitted", filename), true);
       closePanel();
       hideBadge();
-    } else {
-      showToast(result.error ?? "采集失败", false);
+      return { ok: true };
     }
+    const error = result.error ?? t("toastFail");
+    showToast(error, false);
+    return { ok: false, error };
   } catch (error) {
-    showToast(error instanceof Error ? error.message : "采集失败（墨坊未运行？）", false);
+    const message = error instanceof Error ? error.message : t("toastNotRunning");
+    showToast(message, false);
+    return { ok: false, error: message };
   }
 }
 
@@ -411,7 +492,7 @@ async function togglePanel() {
   button.innerHTML = `${ICON_COLLECT}<span>采集入库</span>`;
   button.addEventListener("click", () => {
     if (!chosenUrl) {
-      showToast("没有可采集的视频地址", false);
+      showToast(t("toastNoSniff"), false);
       return;
     }
     button.disabled = true;
@@ -450,24 +531,74 @@ function closePanel() {
 
 // ── 事件接线 ───────────────────────────────────────────────────────────
 
-function isCollectable(target: EventTarget | null): target is HTMLVideoElement | HTMLImageElement {
-  if (!(target instanceof Element)) return false;
-  const element = target.closest("video,img");
-  if (!(element instanceof HTMLVideoElement) && !(element instanceof HTMLImageElement)) return false;
+/** 站点给图片盖浮层/渐变/动作条后，mouseover 的 target 不是 <img> 本身
+ * （closest 会扑空）。改用 elementsFromPoint 从命中点自顶向下找第一张
+ * 合规的 img/video——覆盖层再厚也不影响（实站结构兼容）。 */
+function collectableAt(clientX: number, clientY: number, fallbackTarget: EventTarget | null): HTMLVideoElement | HTMLImageElement | null {
+  // 1) 自顶向下找命中点下的合规媒体（站点浮层/链接层盖住图片时也成立）。
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    if (element instanceof HTMLVideoElement || element instanceof HTMLImageElement) {
+      if (isCollectable(element)) return element;
+    }
+  }
+  // 2) 兜底：部分站点给 <img> 设 pointer-events:none（点击交给外层卡片），
+  //    命中测试拿不到它们。指针落在包裹容器上时 closest 只能向上找，还
+  //    要在容器子孙里按命中点矩形匹配媒体。
+  if (fallbackTarget instanceof Element) {
+    const ancestor = fallbackTarget.closest("video,img");
+    if ((ancestor instanceof HTMLVideoElement || ancestor instanceof HTMLImageElement) && isCollectable(ancestor)) {
+      return ancestor;
+    }
+    let best: HTMLVideoElement | HTMLImageElement | null = null;
+    let bestArea = 0;
+    for (const element of fallbackTarget.querySelectorAll("video,img")) {
+      if (!(element instanceof HTMLVideoElement || element instanceof HTMLImageElement)) continue;
+      if (!isCollectable(element)) continue;
+      const rect = element.getBoundingClientRect();
+      if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) continue;
+      const area = rect.width * rect.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = element;
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+function isCollectable(element: HTMLVideoElement | HTMLImageElement): boolean {
   const rect = element.getBoundingClientRect();
   if (rect.width < 40 || rect.height < 40) return false;
-  const source = element instanceof HTMLVideoElement ? element.currentSrc || element.src : element.currentSrc || element.src;
+  const source = element.currentSrc || element.src;
   if (!source) return false;
   if (/^blob:/i.test(source)) return element instanceof HTMLVideoElement;
   return /^https?:/i.test(source);
 }
 
+/** 指针坐标是否仍在目标矩形内（mouseout 会被「徽章弹在指针正下方」或站
+ * 点浮层截断 hit-test 触发——坐标没出矩形就不是真的离开，不排隐藏）。
+ * 曾缺这条：徽章闪两下自行消失（隐藏→重显循环）实机抓过。 */
+function pointerStillInTarget(clientX: number, clientY: number): boolean {
+  if (!currentTarget) return false;
+  const rect = currentTarget.getBoundingClientRect();
+  return clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom;
+}
+
 document.addEventListener(
   "mouseover",
   (event) => {
-    if (!isCollectable(event.target)) return;
-    const element = (event.target as Element).closest("video,img") as HTMLVideoElement | HTMLImageElement;
-    if (element === currentTarget && badgeVisible) return;
+    const element = collectableAt(event.clientX, event.clientY, event.target);
+    if (!element) return;
+    if (element === currentTarget && badgeVisible) {
+      // 同一目标的重复 mouseover 也要撤掉可能挂着的隐藏计时——鼠标在图
+      // 片/徽章间往返时 mouseout 已排了 200ms 隐藏，不撤就是闪烁源头。
+      if (hideTimer) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      return;
+    }
     showBadge(element);
   },
   { capture: true, passive: true },
@@ -476,10 +607,13 @@ document.addEventListener(
 document.addEventListener(
   "mouseout",
   (event) => {
-    if (!currentTarget) return;
+    if (!currentTarget || !badgeVisible) return;
     const related = event.relatedTarget as Node | null;
     if (related && currentTarget.contains(related)) return;
     if (panelOpen) return; // 面板开着时保持
+    // 坐标仍在图片矩形内 = 指针没离开（自家徽章/站点浮层截住了命中测
+    // 试），不排隐藏——否则徽章会在指针悬停时自行消失。
+    if (pointerStillInTarget(event.clientX, event.clientY)) return;
     hideTimer = window.setTimeout(() => {
       if (!panelOpen) hideBadge();
     }, 200);

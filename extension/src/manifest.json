@@ -1,18 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "墨坊采集",
-  "version": "0.1.0",
-  "description": "把网页上的视频与图片一键收进墨坊资源库（需与本机墨坊应用配对）。",
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDesc__",
+  "version": "0.2.0",
+  "default_locale": "zh_CN",
   "permissions": ["contextMenus", "storage", "webRequest"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html", "default_title": "墨坊采集" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "__MSG_extName__",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "options_ui": { "page": "options.html", "open_in_tab": true },
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["content.js"],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ]
 }

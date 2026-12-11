@@ -16,6 +16,8 @@ export interface MockCollectTask {
   total: number;
   error: string;
   resultPath: string;
+  /** done/failed 落定时刻（epoch ms；running 恒 0）——与真实后端字段对齐。 */
+  finishedAtMs: number;
 }
 
 const mockTasks: MockCollectTask[] = [];
@@ -34,6 +36,7 @@ const emitTask = (task: MockCollectTask) => {
     total: task.total,
     error: task.error,
     resultPath: task.resultPath,
+    finishedAtMs: task.finishedAtMs,
   });
 };
 
@@ -50,6 +53,7 @@ const settleLater = (task: MockCollectTask) => {
       task.phase = "已完成";
       task.received = total;
       task.resultPath = `${task.group || ""}${task.group ? "/" : ""}${task.filename}`;
+      task.finishedAtMs = Date.now();
       emitTask(task);
       return;
     }
@@ -87,6 +91,7 @@ export function handleCollectCommands(cmd: string, args: Record<string, unknown>
         total: 0,
         error: "",
         resultPath: "",
+        finishedAtMs: 0,
       };
       mockTasks.unshift(task);
       if (mockTasks.length > 20) mockTasks.pop();

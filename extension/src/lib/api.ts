@@ -42,6 +42,19 @@ export function ping(port: number, token: string): Promise<{ ok: boolean; versio
   return request(port, token, "/collect/ping");
 }
 
+/** 自动配对握手：免口令（应用侧有扩展上下文来源门禁），返回端口与口令。
+ * 应用未运行/端口不对时抛 CollectApiError。 */
+export async function hello(port: number): Promise<{ ok: boolean; port: number; token: string; version: string }> {
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl(port)}/collect/hello`);
+  } catch {
+    throw new CollectApiError("连不上墨坊（请确认应用已启动并完成配对）", 0);
+  }
+  if (!response.ok) throw new CollectApiError(`HTTP ${response.status}`, response.status);
+  return (await response.json()) as { ok: boolean; port: number; token: string; version: string };
+}
+
 export function fetchGroups(port: number, token: string): Promise<{ groups: GroupNode[] }> {
   return request(port, token, "/collect/groups");
 }

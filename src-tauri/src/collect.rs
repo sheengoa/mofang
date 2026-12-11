@@ -86,6 +86,9 @@ pub struct CollectTask {
     pub error: String,
     /// 成功时的库内相对路径。
     pub result_path: String,
+    /// 落定时刻（done/failed 置位，epoch ms；running 恒 0）。前端在主窗
+    /// 重新可见时按新鲜度补展示隐藏期间错过的任务（toast 补漏）。
+    pub finished_at_ms: u64,
 }
 
 static TASKS: Mutex<Vec<CollectTask>> = Mutex::new(Vec::new());
@@ -170,11 +173,12 @@ fn ensure_token<R: Runtime>(app: &AppHandle<R>) -> String {
 
 fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::io::Result<()> {
     let mut request_line = String::new();
-    let (query_string, authorization, body) = {
+    let (query_string, authorization, origin, body) = {
         let mut reader = BufReader::new(&stream);
         reader.read_line(&mut request_line)?;
         let mut content_length = 0_usize;
         let mut authorization = String::new();
+        let mut origin = String::new();
         loop {
             let mut line = String::new();
             reader.read_line(&mut line)?;
@@ -188,6 +192,8 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
                     content_length = value.trim().parse().unwrap_or(0);
                 } else if name == "authorization" {
                     authorization = value.trim().to_string();
+                } else if name == "origin" {
+                    origin = value.trim().to_string();
                 }
             }
         }
@@ -197,7 +203,7 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
         let mut body = vec![0_u8; content_length];
         reader.read_exact(&mut body)?;
         drop(reader);
-        (request_line, authorization, body)
+        (request_line, authorization, origin, body)
     };
 
     let mut parts = query_string.split_whitespace();
@@ -206,6 +212,10 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let params = parse_query(query);
 
+    // 请求级留痕（口令不入日志）：支持现场排障——「扩展提交了却没反应」
+    // 类问题靠这条线区分「请求没到」与「请求被拒」。
+    log::info!("[collect] 请求 {method} {path}");
+
     // CORS：扩展 service worker 带 host_permissions 的 fetch 本不需要，
     // 显式回应让网页上下文的探测调用也能工作；回环 + token 的安全边界
     // 不受影响。
@@ -213,11 +223,75 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
         return write_cors(&stream, 204);
     }
 
+    // 免口令段（来源门禁）：/collect/hello（扩展自动配对握手）与
+    // /collect/local（本机右键整理转发）。网页的 cross-origin fetch 必带
+    // web Origin（浏览器禁止伪造 Origin 头），命中即 403——口令与入库
+    // 面都不暴露给任何网页；扩展 SW（chrome-extension:// Origin 或无
+    // Origin）与本机进程（无 Origin）放行。
+    let origin_ok = origin.is_empty() || origin.starts_with("chrome-extension://");
+    if (method == "GET" && path == "/collect/hello") || (method == "POST" && path == "/collect/local") {
+        if !origin_ok {
+            log::info!("[collect] 403 拒绝 {method} {path}（web 来源不参与免口令端点）");
+            return write_simple_response(&stream, 403, "Forbidden");
+        }
+        match (method, path) {
+            ("GET", _) => {
+                log::info!("[collect] hello 握手成功（扩展自动配对）");
+                return write_json(
+                    &stream,
+                    200,
+                    &serde_json::json!({
+                        "ok": true,
+                        "name": "mofang",
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "port": app.state::<CollectState>().port,
+                        "token": current_token(),
+                    })
+                    .to_string(),
+                );
+            }
+            ("POST", _) => {
+                let parsed: Result<LocalImportReq, _> = serde_json::from_slice(&body);
+                let Ok(request) = parsed else {
+                    return write_json(&stream, 400, &serde_json::json!({ "error": "请求体不是合法 JSON" }).to_string());
+                };
+                if request.paths.is_empty() {
+                    return write_json(&stream, 400, &serde_json::json!({ "error": "缺少文件路径" }).to_string());
+                }
+                let mut imported: Vec<String> = Vec::new();
+                let mut failed: Vec<serde_json::Value> = Vec::new();
+                for path in &request.paths {
+                    match db::import_file_into_library_opts(app, path, request.group.trim(), "") {
+                        Ok((relative, kind, _)) => {
+                            log::info!("[collect] 本机右键入库 {path} → {relative} kind={kind}");
+                            imported.push(relative);
+                        }
+                        Err(error) => {
+                            log::warn!("[collect] 本机右键入库失败 {path}: {error}");
+                            failed.push(serde_json::json!({ "path": path, "error": error }));
+                        }
+                    }
+                }
+                if !imported.is_empty() {
+                    // import 内部已 settle + bump 修订号；补事件让资源页即时刷新。
+                    let _ = app.emit("resource-groups-changed", ());
+                }
+                return write_json(
+                    &stream,
+                    200,
+                    &serde_json::json!({ "ok": true, "imported": imported, "failed": failed }).to_string(),
+                );
+            }
+            _ => unreachable!("上面已按 method+path 收窄"),
+        }
+    }
+
     // 鉴权：query `token` 或 `Authorization: Bearer <token>` 二选一命中。
     let token = current_token();
     let authorized = params.get("token").map(String::as_str) == Some(token.as_str())
         || authorization == format!("Bearer {token}");
     if !authorized {
+        log::info!("[collect] 403 拒绝 {method} {path}（口令不符或未配对）");
         return write_simple_response(&stream, 403, "Forbidden");
     }
 
@@ -332,6 +406,15 @@ fn strip_code_prefix(message: &str) -> String {
 
 // ── 任务编排 ─────────────────────────────────────────────────────────────
 
+/// 本机右键整理的转发请求体（--shell-collect → /collect/local）。
+#[derive(serde::Deserialize)]
+pub struct LocalImportReq {
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub group: String,
+}
+
 #[derive(serde::Deserialize)]
 pub struct CollectSubmitReq {
     pub url: String,
@@ -371,6 +454,7 @@ pub(crate) fn create_task<R: Runtime>(
         total: 0,
         error: String::new(),
         result_path: String::new(),
+        finished_at_ms: 0,
     };
     log::info!("[collect] 任务开始 {} group={} file={}", task.task_id, task.group, task.filename);
     let spawned = task.clone();
@@ -556,8 +640,15 @@ fn transmux_playlist<R: Runtime>(
     Ok(temp)
 }
 
-fn run_task<R: Runtime>(app: AppHandle<R>, mut task: CollectTask) {
-    let outcome = (|| -> Result<(String, String), String> {
+/// 当前 epoch 毫秒（任务落定时间戳用；时钟回拨兜底 0）。
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn run_task<R: Runtime>(app: AppHandle<R>, mut task: CollectTask) {    let outcome = (|| -> Result<(String, String), String> {
         let temp = match classify(&task.url) {
             Source::Direct => download_direct(&app, &mut task)?,
             Source::Playlist => transmux_playlist(&app, &mut task)?,
@@ -595,6 +686,12 @@ fn run_task<R: Runtime>(app: AppHandle<R>, mut task: CollectTask) {
                 slot.state = "done".to_string();
                 slot.phase = "已完成".to_string();
                 slot.result_path = relative;
+                // 小文件整段落盘也从未触发过节流进度事件，快照 received
+                // 停在 0——终态即下载完毕，按 total 补齐（total 未知保持）。
+                if slot.total > 0 {
+                    slot.received = slot.total;
+                }
+                slot.finished_at_ms = now_ms();
             });
             // 入库已完成 settle + bump 修订号（import 内部）；这里补事件让
             // 资源页/径向菜单即时刷新，不必等 10s 心跳对账。
@@ -606,6 +703,7 @@ fn run_task<R: Runtime>(app: AppHandle<R>, mut task: CollectTask) {
                 slot.state = "failed".to_string();
                 slot.phase = "失败".to_string();
                 slot.error = error;
+                slot.finished_at_ms = now_ms();
             });
         }
     }
@@ -928,6 +1026,84 @@ mod collect_http_tests {
         spawn(app.handle());
         let origin = app.state::<CollectState>().origin.clone();
         (app.handle().clone(), origin, current_token())
+    }
+
+    /// hello 握手来源门禁 + /collect/local 本机导入：
+    /// ① 无 Origin（本机进程）与 chrome-extension Origin 放行并回口令；
+    /// ② web Origin（https://）403 且响应不含口令（浏览器禁止伪造 Origin，
+    ///    网页的 drive-by 拿不到自动配对面）；
+    /// ③ local 把磁盘文件复制入库并回 imported 清单；web 来源同样拒绝。
+    #[test]
+    fn hello_origin_gate_and_local_import() {
+        let _seq = COLLECT_TEST_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+        let library = std::env::temp_dir().join(format!("mofang-collect-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&library).unwrap();
+        let (_app, origin, token) = setup(&library);
+        let address = origin.trim_start_matches("http://");
+
+        // 原始请求助手：http_request 不带 Origin 头，这里手写。
+        let send = |origin_header: Option<&str>, method: &str, target: &str, body: Option<&str>| -> (u16, String) {
+            let mut stream = std::net::TcpStream::connect(address).unwrap();
+            let mut head = format!("{method} {target} HTTP/1.1\r\nHost: {address}\r\n");
+            if let Some(value) = origin_header {
+                head.push_str(&format!("Origin: {value}\r\n"));
+            }
+            if let Some(payload) = body {
+                head.push_str("Content-Type: application/json\r\n");
+                head.push_str(&format!("Content-Length: {}\r\n", payload.len()));
+            }
+            head.push_str("Connection: close\r\n\r\n");
+            stream.write_all(head.as_bytes()).unwrap();
+            if let Some(payload) = body {
+                stream.write_all(payload.as_bytes()).unwrap();
+            }
+            let mut raw = Vec::new();
+            stream.read_to_end(&mut raw).unwrap();
+            let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let status: u16 = String::from_utf8_lossy(&raw[..split])
+                .lines()
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse()
+                .unwrap();
+            (status, String::from_utf8_lossy(&raw[split + 4..]).to_string())
+        };
+
+        // ① 无 Origin：hello 放行并回口令（本机进程 / 部分扩展 SW 不带 Origin）。
+        let (status, body) = send(None, "GET", "/collect/hello", None);
+        assert_eq!(status, 200, "无 Origin hello 应放行: {body}");
+        assert!(body.contains(&token), "hello 应回口令供自动配对");
+        // ② chrome-extension Origin：放行。
+        let (status, _) = send(Some("chrome-extension://akkmopankmolledfajbgpiiddjjjmjko"), "GET", "/collect/hello", None);
+        assert_eq!(status, 200, "扩展 Origin hello 应放行");
+        // ③ web Origin：403 且不含口令。
+        let (status, body) = send(Some("https://evil.example"), "GET", "/collect/hello", None);
+        assert_eq!(status, 403, "web 来源 hello 应拒绝");
+        assert!(!body.contains(&token), "拒绝响应不得含口令");
+
+        // ④ /collect/local（无 Origin）：复制入库并回 imported。
+        let content = "本地右键整理的内容";
+        let source = std::env::temp_dir().join(format!("shell-import-{}.txt", uuid::Uuid::new_v4()));
+        std::fs::write(&source, content).unwrap();
+        let payload = serde_json::json!({ "paths": [source.to_string_lossy()] }).to_string();
+        let (status, body) = send(None, "POST", "/collect/local", Some(&payload));
+        assert_eq!(status, 200, "local 导入应成功: {body}");
+        assert!(body.contains("\"imported\""), "应返回入库清单: {body}");
+        let copy = library
+            .read_dir()
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("shell-import-"))
+            .expect("库里应有导入副本");
+        assert_eq!(std::fs::read(copy.path()).unwrap(), content.as_bytes(), "副本内容应逐字节一致");
+        let _ = std::fs::remove_file(&source);
+        // ⑤ web 来源的 local 也拒绝（防 drive-by 写库）。
+        let (status, _) = send(Some("https://evil.example"), "POST", "/collect/local", Some(&payload));
+        assert_eq!(status, 403, "web 来源 local 应拒绝");
+        let _ = std::fs::remove_dir_all(&library);
     }
 
     /// 起一个本地假源：GET 任意路径回固定字节。必须先把请求读掉再回包——

@@ -30,6 +30,8 @@ mod resource_watch;
 mod scheduler;
 mod secret;
 mod screenshot;
+#[cfg(target_os = "windows")]
+mod shell_collect;
 mod shortcut;
 mod transcribe;
 mod tray;
@@ -220,6 +222,18 @@ fn debug_log(message: String) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 资源管理器右键「整理到墨坊资源库」的早转发：--shell-collect 进程在
+    // 任何初始化之前把路径交给运行中的实例（/collect/local），成功即退出
+    // ——单实例插件因此永远不会看到这个二实例。失败（应用未运行）则继续
+    // 正常启动，setup 末尾自行入库（见 shell_collect::take_pending）。
+    #[cfg(target_os = "windows")]
+    if let Some(path) = crate::shell_collect::requested_collect_path() {
+        if crate::shell_collect::forward_to_running(&path) {
+            std::process::exit(0);
+        }
+        crate::shell_collect::set_pending(path);
+    }
+
     // 单实例守卫须最先注册（官方建议）：二实例在最早的初始化阶段即退出。
     // 全平台启用——Windows 经命名互斥、Linux 经 zbus 会话总线（纯 Rust，
     // 无系统库依赖；无会话总线时守卫静默失效，退化为历史多实例行为）。
@@ -631,6 +645,24 @@ pub fn run() {
 
             // 截图帧工作目录的过期清理（24h 前的 frame-/pin-/shot-/ocr-）。
             screenshot::init(app.handle());
+
+            // 资源管理器右键动词（幂等注册）+ 应用未运行时的右键路径补入库。
+            #[cfg(target_os = "windows")]
+            {
+                shell_collect::register();
+                if let Some(path) = shell_collect::take_pending() {
+                    let app = app.handle().clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        match crate::db::import_file_into_library_opts(&app, &path, "", "") {
+                            Ok((relative, kind, _)) => {
+                                log::info!("[shell-collect] 本实例入库 {path} → {relative} kind={kind}");
+                                let _ = app.emit("resource-groups-changed", ());
+                            }
+                            Err(error) => log::warn!("[shell-collect] 入库失败 {path}: {error}"),
+                        }
+                    });
+                }
+            }
 
             if let Ok(key) = db::get_setting(app.handle().clone(), "shortcut_key".to_string()) {
                 let key = key.trim().to_string();

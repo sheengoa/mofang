@@ -1,0 +1,122 @@
+{
+  "extName": {
+    "message": "墨坊采集"
+  },
+  "extDesc": {
+    "message": "把网页上的视频与图片一键收进墨坊资源库（需与本机墨坊应用配对）。"
+  },
+  "popupConnecting": {
+    "message": "连接中…"
+  },
+  "popupConnected": {
+    "message": "已连接"
+  },
+  "popupNotConnected": {
+    "message": "未连接"
+  },
+  "popupCannotConnect": {
+    "message": "连不上墨坊：请到「配对设置」完成配对"
+  },
+  "popupCollectButton": {
+    "message": "采集本页媒体"
+  },
+  "popupNoMedia": {
+    "message": "本页未检测到可采集内容"
+  },
+  "popupUnsupported": {
+    "message": "此页面不支持采集（浏览器内置页）"
+  },
+  "popupNoTab": {
+    "message": "没有活动标签页"
+  },
+  "feedbackSubmitted": {
+    "message": "已提交采集：$NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "groupLabel": {
+    "message": "默认分组"
+  },
+  "pairingCodeLabel": {
+    "message": "配对码"
+  },
+  "recentLabel": {
+    "message": "最近采集"
+  },
+  "recentEmpty": {
+    "message": "还没有采集记录"
+  },
+  "ungrouped": {
+    "message": "未分组"
+  },
+  "pairingSettings": {
+    "message": "配对设置"
+  },
+  "optionsTitle": {
+    "message": "配对设置"
+  },
+  "optionsHeading": {
+    "message": "连接墨坊桌面应用"
+  },
+  "optionsHint": {
+    "message": "配对码在墨坊「设置 → 采集 → 浏览器扩展」中展示，可随时重新生成（旧配对立即失效）。"
+  },
+  "optionsSecurity": {
+    "message": "口令仅用于本机回环通信（127.0.0.1），不会经过外网。"
+  },
+  "optionsCodePlaceholder": {
+    "message": "粘贴墨坊展示的配对码（MFBX-…）"
+  },
+  "optionsPairedPlaceholder": {
+    "message": "已配对，可粘贴新码更换"
+  },
+  "optionsSave": {
+    "message": "保存并连接"
+  },
+  "optionsCheck": {
+    "message": "自检"
+  },
+  "optionsSavedChecking": {
+    "message": "已保存，正在自检…"
+  },
+  "optionsNotPaired": {
+    "message": "尚未配对"
+  },
+  "optionsBadCode": {
+    "message": "配对码无效，请检查后重试"
+  },
+  "statusConnectedVer": {
+    "message": "已连通 · v$VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastSubmitted": {
+    "message": "已提交采集：$NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastFail": {
+    "message": "采集失败"
+  },
+  "toastNotRunning": {
+    "message": "采集失败（墨坊未运行？）"
+  },
+  "toastNoAddress": {
+    "message": "该元素没有可采集的地址"
+  },
+  "toastNoSniff": {
+    "message": "未嗅探到可下载的视频地址"
+  },
+  "errNoMediaCollect": {
+    "message": "本页没有可采集的图片或视频"
+  }
+}

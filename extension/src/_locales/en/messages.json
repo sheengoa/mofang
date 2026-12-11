@@ -1,0 +1,122 @@
+{
+  "extName": {
+    "message": "MoFang Collect"
+  },
+  "extDesc": {
+    "message": "Collect videos and images from the web into your MoFang library (pairs with the desktop app)."
+  },
+  "popupConnecting": {
+    "message": "Connecting…"
+  },
+  "popupConnected": {
+    "message": "Connected"
+  },
+  "popupNotConnected": {
+    "message": "Not connected"
+  },
+  "popupCannotConnect": {
+    "message": "Cannot reach MoFang — finish pairing in Settings"
+  },
+  "popupCollectButton": {
+    "message": "Collect this page"
+  },
+  "popupNoMedia": {
+    "message": "Nothing collectable on this page"
+  },
+  "popupUnsupported": {
+    "message": "This page can't be collected (browser page)"
+  },
+  "popupNoTab": {
+    "message": "No active tab"
+  },
+  "feedbackSubmitted": {
+    "message": "Submitted: $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "groupLabel": {
+    "message": "Default group"
+  },
+  "pairingCodeLabel": {
+    "message": "Pairing code"
+  },
+  "recentLabel": {
+    "message": "Recent"
+  },
+  "recentEmpty": {
+    "message": "No collections yet"
+  },
+  "ungrouped": {
+    "message": "Ungrouped"
+  },
+  "pairingSettings": {
+    "message": "Pairing settings"
+  },
+  "optionsTitle": {
+    "message": "Pairing settings"
+  },
+  "optionsHeading": {
+    "message": "Connect the MoFang desktop app"
+  },
+  "optionsHint": {
+    "message": "The pairing code is shown in MoFang → Settings → Browser extension. Regenerate anytime (the old code stops working immediately)."
+  },
+  "optionsSecurity": {
+    "message": "The token is only used for loopback traffic (127.0.0.1) and never leaves this machine."
+  },
+  "optionsCodePlaceholder": {
+    "message": "Paste the pairing code shown in MoFang (MFBX-…)"
+  },
+  "optionsPairedPlaceholder": {
+    "message": "Paired — paste a new code to switch"
+  },
+  "optionsSave": {
+    "message": "Save & connect"
+  },
+  "optionsCheck": {
+    "message": "Self-check"
+  },
+  "optionsSavedChecking": {
+    "message": "Saved — checking…"
+  },
+  "optionsNotPaired": {
+    "message": "Not paired yet"
+  },
+  "optionsBadCode": {
+    "message": "Invalid pairing code — please double-check"
+  },
+  "statusConnectedVer": {
+    "message": "Connected · v$VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastSubmitted": {
+    "message": "Submitted: $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "toastFail": {
+    "message": "Collect failed"
+  },
+  "toastNotRunning": {
+    "message": "Collect failed (is MoFang running?)"
+  },
+  "toastNoAddress": {
+    "message": "This element has no collectable address"
+  },
+  "toastNoSniff": {
+    "message": "No downloadable video address was sniffed"
+  },
+  "errNoMediaCollect": {
+    "message": "No collectable images or videos on this page"
+  }
+}

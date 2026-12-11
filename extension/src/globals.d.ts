@@ -77,4 +77,13 @@ declare namespace chrome.tabs {
   namespace onRemoved {
     function addListener(listener: (tabId: number) => void): void;
   }
+  function query(queryInfo: { active?: boolean; currentWindow?: boolean }): Promise<{ id?: number }[]>;
+  function sendMessage(tabId: number, message: unknown): Promise<unknown>;
+}
+
+declare namespace chrome.i18n {
+  /** 扩展内所有 UI 面向（_locales）统一走 getMessage；substitutions 对应
+   * 消息模板的 $1/$2…。返回空串表示 key 缺失，由调用方落兜底文案。 */
+  function getMessage(name: string, substitutions?: string | string[]): string;
+  function getUILanguage(): string;
 }

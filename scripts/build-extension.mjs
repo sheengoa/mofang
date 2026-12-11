@@ -9,7 +9,7 @@
 // 用法：pnpm bundle:extension [--zip]
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,10 +25,33 @@ execFileSync(process.execPath, [tscJs, "-p", join(repoRoot, "extension", "tsconf
   stdio: "inherit",
 });
 
-// 2) 静态件（tsc 只出 js）。
+// 1.5) content.js 经典脚本化整形 + 守卫。两层事实：
+//   ① `import type` 会让 tsc 判定模块；② module=NodeNext + 仓库根
+//   package.json 的 "type": "module" 会让零导入文件也被判模块——两者都
+//   在产物尾部追加纯标记 `export {};`，经典 content script 加载到 ES
+//   module 语法即 SyntaxError，整段脚本不运行（悬停徽章全灭，实机抓过）。
+//   这里剥掉该标记；真实 import/export 语句则由守卫直接拦截构建。
+const contentJsPath = join(outDir, "content.js");
+if (!existsSync(contentJsPath)) {
+  console.error("[bundle:extension] dist/content.js 缺失（tsconfig 应包含 content.ts）");
+  process.exit(1);
+}
+const contentJs = readFileSync(contentJsPath, "utf8").replace(/^export \{\};?\s*$/m, "");
+if (/^\s*(import|export)[\s{]/m.test(contentJs)) {
+  console.error("[bundle:extension] dist/content.js 含 import/export 语句——content script 必须是经典脚本，构建终止");
+  process.exit(1);
+}
+writeFileSync(contentJsPath, contentJs);
+
+// 2) 静态件（tsc 只出 js）：页面/清单 + 图标 + _locales 双语消息包。
+//    覆盖式拷贝（force），不先删目录——运行中的 Edge/Chrome 持有 dist
+//    文件句柄时 rmSync 会 ENOTEMPTY（用户与应用同时在线是常态）。
 mkdirSync(outDir, { recursive: true });
 for (const name of ["manifest.json", "popup.html", "options.html"]) {
-  cpSync(join(srcDir, name), join(outDir, name));
+  cpSync(join(srcDir, name), join(outDir, name), { force: true });
+}
+for (const name of ["icons", "_locales"]) {
+  cpSync(join(srcDir, name), join(outDir, name), { recursive: true, force: true });
 }
 
 // 3) 可选 zip（发布链用；本地调试直接加载 dist/）。
