@@ -41,6 +41,9 @@ const UPLOAD_GROUP: &str = "手机上传";
 const MAX_CONCURRENT_UPLOADS: usize = 2;
 /// 最近上传清单容量（内存态，重启清零——清单只是「刚才传了啥」的回执）。
 const RECENT_CAP: usize = 20;
+/// 重试幂等窗口：同名同尺寸在窗口内再次上传视为「响应丢失后的客户端
+/// 重试」，不再重复入库（否则「 (1)」副本堆积）。纯内存，重启清零。
+const IMPORT_DEDUPE_TTL_SECS: u64 = 600;
 
 /// 独立口令（与扩展采集口令分离）；spawn 时从封存设置装载。
 static LAN_TOKEN: RwLock<String> = RwLock::new(String::new());
@@ -64,6 +67,8 @@ pub struct RecentUpload {
 }
 
 static RECENT_UPLOADS: Mutex<Vec<RecentUpload>> = Mutex::new(Vec::new());
+/// 已成功入库的 (清洗文件名|尺寸) 键（带时间戳，TTL 外剪枝）。
+static IMPORT_KEYS: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
 
 fn current_token() -> String {
     LAN_TOKEN.read().unwrap().clone()
@@ -340,6 +345,21 @@ fn handle_upload<R: Runtime>(
         );
         return reject_with_drain(&stream, reader, content_length, 413, &message);
     }
+    // 幂等窗口：入库成功后的响应若因网络中断丢失，客户端重试会原样再发
+    // 一遍——同名同尺寸在窗口内直接回 200，不重复入库（否则「 (1)」副本
+    // 堆积）。此时客户端仍会重发请求体，读干净再收尾（防 RST）。
+    let dedupe_key = format!("{base_name}{extension}|{content_length}");
+    if is_recent_import(&dedupe_key) {
+        let temp_dir = std::env::temp_dir().join("mofang-lan-upload");
+        if std::fs::create_dir_all(&temp_dir).is_ok() {
+            let discard = temp_dir.join(uuid::Uuid::new_v4().to_string());
+            if stream_body_to_file(reader, content_length, &discard).is_ok() {
+                let _ = std::fs::remove_file(&discard);
+            }
+        }
+        log::info!("[lan] 幂等重试（同名同尺寸窗口内）: {filename}");
+        return write_json(stream, 200, "{\"ok\":true}");
+    }
     // 并发闸：超出即 429（不排队——手机端看到失败可稍后重传）。
     if ACTIVE_UPLOADS.fetch_add(1, Ordering::SeqCst) >= MAX_CONCURRENT_UPLOADS {
         ACTIVE_UPLOADS.fetch_sub(1, Ordering::SeqCst);
@@ -349,6 +369,7 @@ fn handle_upload<R: Runtime>(
     ACTIVE_UPLOADS.fetch_sub(1, Ordering::SeqCst);
     match result {
         Ok(record) => {
+            record_import_key(&dedupe_key);
             record_recent(record);
             let _ = Emitter::emit(app, "resource-groups-changed", ());
             let _ = write_json(stream, 200, "{\"ok\":true}");
@@ -472,6 +493,27 @@ fn record_recent(record: RecentUpload) {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.insert(0, record);
     guard.truncate(RECENT_CAP);
+}
+
+/// 查幂等窗口（只剪枝不登记：登记必须发生在真正入库成功之后，否则一
+/// 次失败上传会把 10 分钟内的合法重试全部顶成假成功）。
+fn is_recent_import(key: &str) -> bool {
+    let mut guard = IMPORT_KEYS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let now = std::time::Instant::now();
+    guard.retain(|(_, at)| now.duration_since(*at).as_secs() < IMPORT_DEDUPE_TTL_SECS);
+    guard.iter().any(|(k, _)| k == key)
+}
+
+/// 入库成功后登记幂等键。
+fn record_import_key(key: &str) {
+    let mut guard = IMPORT_KEYS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let now = std::time::Instant::now();
+    guard.retain(|(_, at)| now.duration_since(*at).as_secs() < IMPORT_DEDUPE_TTL_SECS);
+    guard.push((key.to_string(), now));
 }
 
 fn format_size(bytes: u64) -> String {
@@ -796,7 +838,9 @@ mod lan_share_tests {
         assert!(reply.starts_with("HTTP/1.1 403"), "带体的拒绝应回 403: {reply}");
         assert!(reply.contains("口令无效"), "403 应带可展示的错误文案");
 
-        // ③ 对口令页面 200 且含标题；再传同名文件触发 " (n)" 去重。
+        // ③ 对口令页面 200 且含标题；再传同名【不同尺寸】文件触发 " (n)"
+        // 去重。（同名同尺寸走幂等窗口，见 retry 测试——那是响应丢失后的
+        // 重试语义，不产生副本。）
         let mut stream = std::net::TcpStream::connect(address).unwrap();
         stream
             .write_all(b"GET /?t=test-lan-token HTTP/1.1\r\n\r\n")
@@ -804,14 +848,16 @@ mod lan_share_tests {
         let page = read_reply(&mut stream);
         assert!(page.starts_with("HTTP/1.1 200"));
         assert!(page.contains("墨坊传输"));
+        let second_body = b"hello from phone, again".to_vec();
+        assert_ne!(second_body.len(), body.len(), "同尺寸会命中幂等窗口");
         let mut stream = std::net::TcpStream::connect(address).unwrap();
         let request = format!(
             "POST /upload?token=test-lan-token&filename={} HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
             percent_encode("拍照记录.txt"),
-            body.len()
+            second_body.len()
         );
         stream.write_all(request.as_bytes()).unwrap();
-        stream.write_all(&body).unwrap();
+        stream.write_all(&second_body).unwrap();
         let reply = read_reply(&mut stream);
         assert!(reply.starts_with("HTTP/1.1 200"));
         assert!(
@@ -819,6 +865,85 @@ mod lan_share_tests {
             "重名应加 (n) 后缀"
         );
 
+        let _ = std::fs::remove_dir_all(&library);
+    }
+
+    /// 幂等重试：入库成功后同名同尺寸再次上传（响应丢失后的客户端重试）
+    /// 回 200 但不产生 " (1)" 副本，最近清单也不重复计数。
+    #[test]
+    fn upload_retry_within_window_is_idempotent() {
+        let _seq = LAN_TEST_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+        let library =
+            std::env::temp_dir().join(format!("mofang-lan-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&library).unwrap();
+        let app = setup(&library);
+        *LAN_TOKEN.write().unwrap() = "test-lan-token".to_string();
+        RECENT_UPLOADS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        IMPORT_KEYS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server_app = app.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let app = server_app.clone();
+                std::thread::spawn(move || {
+                    let _ = handle_connection(stream, &app);
+                });
+            }
+        });
+
+        let body = b"retry-sample-body".to_vec();
+        let send = |address, body: &[u8]| -> String {
+            let request = format!(
+                "POST /upload?token=test-lan-token&filename={} HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+                percent_encode("重试样本.txt"),
+                body.len()
+            );
+            let mut stream = std::net::TcpStream::connect(address).unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
+            stream.write_all(body).unwrap();
+            read_reply(&mut stream)
+        };
+
+        // 第一次：正常入库。
+        let reply = send(address, &body);
+        assert!(reply.starts_with("HTTP/1.1 200"), "首次上传应成功: {reply}");
+        // 第二次：同名同尺寸（模拟响应丢失后的重试）→ 200 但不重复入库。
+        let reply = send(address, &body);
+        assert!(reply.starts_with("HTTP/1.1 200"), "幂等重试应回 200: {reply}");
+        assert!(
+            !library.join(UPLOAD_GROUP).join("重试样本 (1).txt").is_file(),
+            "幂等重试不得产生副本"
+        );
+        assert_eq!(
+            RECENT_UPLOADS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .len(),
+            1,
+            "重试不应重复计入最近清单"
+        );
+
+        // 窗口外语义仍成立：换尺寸 = 新文件，正常入库并叠加 (1)。
+        let bigger = [body.as_slice(), b"+extra".as_slice()].concat();
+        let reply = send(address, &bigger);
+        assert!(reply.starts_with("HTTP/1.1 200"));
+        assert!(
+            library.join(UPLOAD_GROUP).join("重试样本 (1).txt").is_file(),
+            "不同尺寸是真正的新文件，重名走 (n) 叠加"
+        );
+
+        IMPORT_KEYS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         let _ = std::fs::remove_dir_all(&library);
     }
 

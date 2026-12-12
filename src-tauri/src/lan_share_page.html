@@ -51,6 +51,12 @@
   .bar > i { display: block; height: 100%; width: 0; background: #1666cc; border-radius: 3px; transition: width .2s; }
   .item.done .bar > i { background: #34c759; }
   .item.fail .sub { color: #d13438; }
+  .retry-btn {
+    margin-top: 8px; padding: 5px 16px; border: none; border-radius: 8px;
+    background: #1666cc; color: #fff; font-size: 12px; font-weight: 600;
+    font-family: inherit; cursor: pointer;
+  }
+  .retry-btn:active { filter: brightness(1.12); }
   .section { font-size: 12px; color: #86868b; margin: 18px 0 4px; font-weight: 600; }
   input[type=file] { display: none; }
   .toast {
@@ -117,10 +123,22 @@ function itemEl(name, sizeText) {
   return el;
 }
 
-function uploadOne(file, onDone) {
-  var el = itemEl(file.name, "等待上传 · " + fmtSize(file.size));
+function uploadOne(file, onDone, el) {
+  // 重试复用原条目（el 由失败按钮传入）；新上传新建条目。
+  if (!el) {
+    el = itemEl(file.name, "等待上传 · " + fmtSize(file.size));
+  } else {
+    el.classList.remove("fail", "done");
+    var oldBtn = el.querySelector(".retry-btn");
+    if (oldBtn) oldBtn.remove();
+    el.querySelector(".sub").textContent = "等待上传 · " + fmtSize(file.size);
+    el.querySelector(".bar > i").style.width = "0";
+  }
   var bar = el.querySelector(".bar > i");
   var xhr = new XMLHttpRequest();
+  // 网络黑洞（电脑休眠/路由切换）会让 XHR 无限悬挂：2 分钟无进展判死，
+  // 走失败态给重试入口。
+  xhr.timeout = 120000;
   xhr.open("POST", "/upload?token=" + encodeURIComponent(TOKEN) +
     "&filename=" + encodeURIComponent(file.name), true);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -139,20 +157,37 @@ function uploadOne(file, onDone) {
       showToast("「" + file.name + "」已传到墨坊");
       refreshRecent();
     } else {
-      el.classList.add("fail");
       var reason = "上传失败（" + xhr.status + "）";
       try { reason = JSON.parse(xhr.responseText).error || reason; } catch (e) { /* 保留默认 */ }
-      el.querySelector(".sub").textContent = reason;
+      setFail(el, file, reason, onDone);
       showToast(reason);
     }
     onDone();
   };
+  xhr.ontimeout = function () {
+    setFail(el, file, "连接超时，上传失败", onDone);
+    showToast("连接超时，上传失败");
+  };
   xhr.onerror = function () {
-    el.classList.add("fail");
-    el.querySelector(".sub").textContent = "网络中断，上传失败";
-    onDone();
+    setFail(el, file, "网络中断，上传失败", onDone);
   };
   xhr.send(file);
+}
+
+// 失败收场：标红 + 重试按钮（重试独立于串行队列，不影响后续文件）。
+function setFail(el, file, message, onDone) {
+  el.classList.add("fail");
+  el.querySelector(".sub").textContent = message;
+  el.querySelector(".bar > i").style.width = "0";
+  var oldBtn = el.querySelector(".retry-btn");
+  if (oldBtn) oldBtn.remove();
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "retry-btn";
+  btn.textContent = "重试";
+  btn.addEventListener("click", function () { uploadOne(file, onDone, el); });
+  el.appendChild(btn);
+  onDone();
 }
 
 function uploadNext(files, index) {
