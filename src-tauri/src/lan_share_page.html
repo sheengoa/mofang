@@ -136,13 +136,19 @@ function uploadOne(file, onDone, el) {
   }
   var bar = el.querySelector(".bar > i");
   var xhr = new XMLHttpRequest();
-  // 网络黑洞（电脑休眠/路由切换）会让 XHR 无限悬挂：2 分钟无进展判死，
-  // 走失败态给重试入口。
-  xhr.timeout = 120000;
+  // 进度看门狗：网络黑洞（电脑休眠/路由切换）会让 XHR 无限悬挂。注意
+  // 不能用 xhr.timeout——它按总时长计，大文件在慢 Wi-Fi 上健康上传也会
+  // 被误杀；这里按「45 秒无字节进展」判死，走失败态给重试入口。
+  var lastTick = Date.now();
+  var watchdog = setInterval(function () {
+    if (Date.now() - lastTick > 45000) xhr.abort();
+  }, 5000);
+  var settle = function () { clearInterval(watchdog); };
   xhr.open("POST", "/upload?token=" + encodeURIComponent(TOKEN) +
     "&filename=" + encodeURIComponent(file.name), true);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = function (e) {
+    lastTick = Date.now();
     if (e.lengthComputable) {
       var pct = Math.round((e.loaded / e.total) * 100);
       bar.style.width = pct + "%";
@@ -150,6 +156,7 @@ function uploadOne(file, onDone, el) {
     }
   };
   xhr.onload = function () {
+    settle();
     if (xhr.status === 200) {
       el.classList.add("done");
       bar.style.width = "100%";
@@ -164,11 +171,14 @@ function uploadOne(file, onDone, el) {
     }
     onDone();
   };
-  xhr.ontimeout = function () {
-    setFail(el, file, "连接超时，上传失败", onDone);
-    showToast("连接超时，上传失败");
+  // 看门狗 abort 触发 onabort；对端真断走 onerror——同一失败态收场。
+  xhr.onabort = function () {
+    settle();
+    setFail(el, file, "连接停滞，上传失败", onDone);
+    showToast("连接停滞，上传失败");
   };
   xhr.onerror = function () {
+    settle();
     setFail(el, file, "网络中断，上传失败", onDone);
   };
   xhr.send(file);

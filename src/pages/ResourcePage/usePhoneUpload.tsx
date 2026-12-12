@@ -116,6 +116,17 @@ export function usePhoneUpload(options: {
     if (showEmptyCard) void refresh();
   }, [showEmptyCard, refresh]);
 
+  // 设置页/其他入口改动开关、口令、端口时（lan-share-changed 广播），
+  // 本弹层与空态卡即时跟随刷新，不持陈旧二维码与状态。
+  useEffect(() => {
+    const unlisten = listen("lan-share-changed", () => {
+      void refresh();
+    });
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, [refresh]);
+
   // 点外关闭（按钮自身与弹层内部除外）。
   useEffect(() => {
     if (!open) return;

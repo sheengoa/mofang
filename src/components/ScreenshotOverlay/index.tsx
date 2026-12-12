@@ -68,6 +68,9 @@ export default function ScreenshotOverlay() {
   const dragRef = useRef<{ startX: number; startY: number } | null>(null);
   // 动作进行中的同步闸（配合 busy state，见 runAction 注释）。
   const busyRef = useRef(false);
+  // 会话序号：取消（toggle）后再触发时，上一会话的在途帧 fetch 可能晚于
+  // 新会话 resolve——序号不符的迟到回包直接丢弃，不画、不报错。
+  const sessionSeqRef = useRef(0);
 
   // 语言只初始化一次（遮罩窗每次会话不重挂载）。
   useEffect(() => {
@@ -86,6 +89,7 @@ export default function ScreenshotOverlay() {
   useEffect(() => {
     const unlisten: Promise<UnlistenFn> = listen<SessionPayload>("screenshot-session", (event) => {
       const payload = event.payload;
+      const seq = ++sessionSeqRef.current;
       setSession(payload);
       setFrameLoaded(false);
       setFrameData(null);
@@ -106,6 +110,7 @@ export default function ScreenshotOverlay() {
           return resp.arrayBuffer();
         })
         .then((buffer) => {
+          if (seq !== sessionSeqRef.current) return; // 旧会话迟到回包，丢弃
           const expected = payload.width * payload.height * 4;
           if (buffer.byteLength !== expected) {
             throw new Error(`帧数据不完整（${buffer.byteLength} ≠ ${expected} 字节）`);
@@ -117,6 +122,7 @@ export default function ScreenshotOverlay() {
           });
         })
         .catch((e) => {
+          if (seq !== sessionSeqRef.current) return; // 旧会话迟到错误，不呈现
           console.error("[screenshot] frame load failed:", e);
           setError(String(e));
         });

@@ -128,8 +128,16 @@ pub(crate) fn crop_rgba(
 pub(crate) fn encode_png(frame: &Frame) -> Result<Vec<u8>, String> {
     let img = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
         .ok_or_else(|| "帧尺寸与像素数不一致".to_string())?;
+    // Fast 压缩档：编码只服务于动作落盘（入库/贴图/OCR）——用户按完按钮
+    // 等结果的路径，延迟敏感；压缩率略降（体积 +10~20%）换数倍编码提速
+    // （debug 构建整屏默认档实测 700ms+，Fast 档约 1/3）。
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png)
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(
+        &mut out,
+        image::codecs::png::CompressionType::Fast,
+        image::codecs::png::FilterType::Adaptive,
+    );
+    img.write_with_encoder(encoder)
         .map_err(|e| format!("PNG 编码失败: {e}"))?;
     Ok(out.into_inner())
 }

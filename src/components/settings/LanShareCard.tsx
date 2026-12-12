@@ -5,6 +5,7 @@
 // 安全边界（明文 HTTP + 口令门）写在 InfoTip。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { InfoTip, Segmented } from "../ui";
 
@@ -35,6 +36,16 @@ export function LanShareCard() {
 
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+
+  // 开关/口令/端口在其他入口（资源页弹层、空态卡）改动时同步刷新本卡。
+  useEffect(() => {
+    const unlisten = listen("lan-share-changed", () => {
+      void refresh();
+    });
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
   }, [refresh]);
 
   const toggle = async (value: string) => {

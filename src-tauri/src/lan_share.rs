@@ -624,12 +624,28 @@ pub fn get_lan_share_info(app: AppHandle) -> LanShareInfo {
 
 #[tauri::command]
 pub async fn set_lan_share_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
-    crate::offload::blocking_io(move || set_enabled_inner(&app, enabled)).await
+    crate::offload::blocking_io(move || {
+        let result = set_enabled_inner(&app, enabled);
+        // 广播给所有展示面（资源页弹层/空态卡/设置卡）：任何一处改动，
+        // 其余各处即时刷新，不再各持陈旧状态。
+        if result.is_ok() {
+            let _ = Emitter::emit(&app, "lan-share-changed", ());
+        }
+        result
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn set_lan_share_port(app: AppHandle, port: u16) -> Result<(), String> {
-    crate::offload::blocking_io(move || set_port_inner(&app, port)).await
+    crate::offload::blocking_io(move || {
+        let result = set_port_inner(&app, port);
+        if result.is_ok() {
+            let _ = Emitter::emit(&app, "lan-share-changed", ());
+        }
+        result
+    })
+    .await
 }
 
 #[tauri::command]
@@ -639,6 +655,8 @@ pub async fn regenerate_lan_share_token(app: AppHandle) -> Result<String, String
         let sealed = crate::secret::seal(&token)?;
         crate::db::set_setting_inner(&app, TOKEN_KEY, &sealed).map_err(|e| e.to_string())?;
         *LAN_TOKEN.write().unwrap() = token.clone();
+        // 口令变了 = 二维码地址变了，广播刷新（弹层/空态卡上的旧码作废）。
+        let _ = Emitter::emit(&app, "lan-share-changed", ());
         Ok(token)
     })
     .await
