@@ -152,6 +152,7 @@ interface SettingsState {
   shortcutKey: string;
   radialShortcutKey: string;
   clipboardCreateShortcutKey: string;
+  screenshotShortcutKey: string;
   radialMenuEnabled: boolean;
   radialMenuScale: number;
   autostartEnabled: boolean;
@@ -288,6 +289,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   shortcutKey: "",
   radialShortcutKey: "",
   clipboardCreateShortcutKey: "",
+  screenshotShortcutKey: "",
   radialMenuEnabled: true,
   radialMenuScale: RADIAL_SCALE_DEFAULT,
   autostartEnabled: false,
@@ -365,6 +367,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         shortcutKey: settings.shortcut_key || "",
         radialShortcutKey: settings.shortcut_radial || "",
         clipboardCreateShortcutKey: settings.shortcut_clipboard_create || "",
+        screenshotShortcutKey: settings.shortcut_screenshot || "",
         radialMenuEnabled: settings.radial_menu_enabled !== "0",
         radialMenuScale: parseRadialScale(settings.radial_menu_scale),
         pasteLeftClick: (settings.paste_left_click === "terminal" ? "terminal" : "normal") as PasteMode,
@@ -434,6 +437,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (key === "shortcut_key") patch.shortcutKey = value;
       if (key === "shortcut_radial") patch.radialShortcutKey = value;
       if (key === "shortcut_clipboard_create") patch.clipboardCreateShortcutKey = value;
+      if (key === "shortcut_screenshot") patch.screenshotShortcutKey = value;
       if (key === "radial_menu_scale") patch.radialMenuScale = parseRadialScale(value);
       if (Object.keys(patch).length > 0) set(patch);
     } catch (e) {

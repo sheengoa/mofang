@@ -92,6 +92,17 @@ pub(crate) fn drop_pending(label: &str) -> bool {
         .is_some()
 }
 
+/// 仍被活着的贴图窗引用的文件路径集合（帧文件过期清理的保留名单：
+/// 贴图以天计地挂在屏幕上，其 pin-*.png 不能被当工作文件清掉）。
+pub(crate) fn pending_paths() -> std::collections::HashSet<String> {
+    PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .values()
+        .map(|pin| pin.path.clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod pins_tests {
     use super::*;

@@ -68,14 +68,15 @@ pub(crate) fn capture(request: CaptureRequest) -> Result<Frame, String> {
 // ── 纯函数：BGRA→RGBA 与裁剪 ────────────────────────────────────────
 
 /// GDI/X11 的 32bpp 布局是 BGRA（X 侧 alpha 位无意义），统一转 RGBA 并把
-/// alpha 补满 255（后续 arboard / PNG 编码都要不透明语义）。
-pub(crate) fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
-    let mut rgba = bgra.to_vec();
-    for px in rgba.chunks_exact_mut(4) {
+/// alpha 补满 255（后续 arboard / PNG 编码都要不透明语义）。就地转换：
+/// 入参缓冲直接改写返回，免整帧克隆（4K 帧约 33MB，触发路径上每次克隆
+/// 都是纯浪费）。
+pub(crate) fn bgra_to_rgba(mut bgra: Vec<u8>) -> Vec<u8> {
+    for px in bgra.chunks_exact_mut(4) {
         px.swap(0, 2);
         px[3] = 255;
     }
-    rgba
+    bgra
 }
 
 /// 从整帧裁出矩形（图像像素坐标）。越界部分被钳回帧内；结果宽高至少
@@ -222,7 +223,7 @@ fn capture_region_windows(x: i32, y: i32, width: u32, height: u32) -> Result<Fra
             return Err("抓屏失败（BitBlt/GetDIBits）".to_string());
         }
         Ok(Frame {
-            rgba: bgra_to_rgba(&bgra),
+            rgba: bgra_to_rgba(bgra),
             width,
             height,
         })
@@ -272,7 +273,7 @@ fn capture_region_x11(x: i32, y: i32, width: u32, height: u32) -> Result<Frame, 
         return Err(format!("X11 帧数据不完整（{} < {expected}）", image.data.len()));
     }
     Ok(Frame {
-        rgba: bgra_to_rgba(&image.data[..expected]),
+        rgba: bgra_to_rgba(image.data[..expected].to_vec()),
         width,
         height,
     })
@@ -380,7 +381,7 @@ mod capture_tests {
 
     #[test]
     fn bgra_to_rgba_swaps_channels_and_saturates_alpha() {
-        let out = bgra_to_rgba(&[1, 2, 3, 0, 4, 5, 6, 7]);
+        let out = bgra_to_rgba(vec![1, 2, 3, 0, 4, 5, 6, 7]);
         assert_eq!(out, vec![3, 2, 1, 255, 6, 5, 4, 255]);
     }
 
@@ -431,5 +432,45 @@ mod capture_tests {
         let img = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!((img.width(), img.height()), (4, 3));
         assert_eq!(img.get_pixel(2, 1).0, [250, 1, 2, 255]);
+    }
+
+    /// 真屏分阶段耗时基准（默认忽略：需要真实桌面会话）。显式运行：
+    /// `cargo test capture_real_screen_bench -- --ignored --nocapture`
+    /// （加 `--release` 量产物级数字）。只读屏，不开任何窗口，不打扰用户。
+    #[test]
+    #[ignore = "需要真实桌面；显式 --ignored 运行"]
+    fn capture_real_screen_bench() {
+        #[cfg(target_os = "windows")]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+            };
+            // 主屏物理像素，与进程 DPI 感知口径一致。
+            let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1) as u32;
+            let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1) as u32;
+            println!("主屏 {width}x{height}");
+
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+
+            let t0 = std::time::Instant::now();
+            let frame = capture_region_windows(0, 0, width, height).expect("capture");
+            let capture_ms = ms(t0.elapsed());
+
+            // capture 内部已含一次 swizzle；这里对同尺寸缓冲再独立计一次
+            // 通道转换耗时（纯 CPU 字节操作，输入布局不影响成本口径）。
+            let t1 = std::time::Instant::now();
+            let rgba = bgra_to_rgba(frame.rgba.clone());
+            let swizzle_ms = ms(t1.elapsed());
+            assert_eq!(rgba.len(), frame.rgba.len());
+
+            let t2 = std::time::Instant::now();
+            let png = encode_png(&frame).expect("encode");
+            let encode_ms = ms(t2.elapsed());
+
+            println!(
+                "capture {capture_ms:.1}ms | bgra→rgba {swizzle_ms:.1}ms | png 编码 {encode_ms:.1}ms（{}MB）",
+                png.len() / 1024 / 1024
+            );
+        }
     }
 }

@@ -1,7 +1,9 @@
 // 截图遮罩窗（index.html?screenshot=1）：冻结帧全屏铺底 + 框选 +
 // 动作条（入库/复制/贴图/识图取字）。会话由 Rust 侧 screenshot::trigger
-// 发起，帧文件路径经 "screenshot-session" 事件推送（媒体服务 URL 加载）；
-// 选区以图像像素坐标回传动作命令（换算见 domain/screenshotGeometry）。
+// 发起，原始 RGBA 帧文件路径经 "screenshot-session" 事件推送；前端
+// fetch 字节后 putImageData 上 canvas（免 PNG 编解码，快捷键到出画面
+// 的延迟大头在 Rust 侧已消除，这里再免掉 webview 解码一步）；选区以
+// 图像像素坐标回传动作命令（换算见 domain/screenshotGeometry）。
 // 会话收场（隐藏窗口）在 Rust 侧完成，前端只需重置状态等下一次触发。
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -27,6 +29,13 @@ interface SessionPayload {
   selectable: boolean;
 }
 
+/** 拉到手的原始帧字节（RGBA，w*h*4），待 canvas 挂载后一次性上屏。 */
+interface FrameData {
+  bytes: Uint8ClampedArray<ArrayBuffer>;
+  width: number;
+  height: number;
+}
+
 type ActionKey = "save" | "copy" | "pin" | "ocr";
 
 const DEFAULT_ACTION_SETTING: Record<string, ActionKey> = {
@@ -41,7 +50,7 @@ const MIN_DRAG_CSS_PX = 6;
 export default function ScreenshotOverlay() {
   const { t } = useTranslation();
   const [session, setSession] = useState<SessionPayload | null>(null);
-  const [frameUrl, setFrameUrl] = useState("");
+  const [frameData, setFrameData] = useState<FrameData | null>(null);
   const [frameLoaded, setFrameLoaded] = useState(false);
   // 拖拽中的临时选区 / 确认后的选区（CSS px，视口坐标）。
   const [dragRect, setDragRect] = useState<Rect | null>(null);
@@ -55,6 +64,7 @@ export default function ScreenshotOverlay() {
   // state 而非 ref：提示 chip 的文案随它渲染。
   const [defaultAction, setDefaultAction] = useState<ActionKey>("save");
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ startX: number; startY: number } | null>(null);
   // 动作进行中的同步闸（配合 busy state，见 runAction 注释）。
   const busyRef = useRef(false);
@@ -78,6 +88,7 @@ export default function ScreenshotOverlay() {
       const payload = event.payload;
       setSession(payload);
       setFrameLoaded(false);
+      setFrameData(null);
       setDragRect(null);
       setSelection(null);
       busyRef.current = false;
@@ -86,10 +97,27 @@ export default function ScreenshotOverlay() {
       setOcrText(null);
       setCursor(null);
       dragRef.current = null;
+      // 原始 RGBA 帧直取：fetch 字节数组后整体 putImageData，浏览器端
+      // 零解码（媒体服务对清单外扩展名按 octet-stream 提供，带 ACAO:*）。
       resolveResourceMediaUrl(payload.path)
-        .then((url) => setFrameUrl(url))
+        .then((url) => fetch(url))
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`帧加载失败（HTTP ${resp.status}）`);
+          return resp.arrayBuffer();
+        })
+        .then((buffer) => {
+          const expected = payload.width * payload.height * 4;
+          if (buffer.byteLength !== expected) {
+            throw new Error(`帧数据不完整（${buffer.byteLength} ≠ ${expected} 字节）`);
+          }
+          setFrameData({
+            bytes: new Uint8ClampedArray(buffer),
+            width: payload.width,
+            height: payload.height,
+          });
+        })
         .catch((e) => {
-          console.error("[screenshot] frame url failed:", e);
+          console.error("[screenshot] frame load failed:", e);
           setError(String(e));
         });
     });
@@ -97,6 +125,19 @@ export default function ScreenshotOverlay() {
       void unlisten.then((fn) => fn());
     };
   }, []);
+
+  // 帧字节到手且 canvas 已挂载：一次性 putImageData 上屏并撤掉黑幕。
+  // putImageData 不经过任何解码器，也不污染画布（测试可读回像素断言）。
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !frameData) return;
+    canvas.width = frameData.width;
+    canvas.height = frameData.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.putImageData(new ImageData(frameData.bytes, frameData.width, frameData.height), 0, 0);
+    setFrameLoaded(true);
+  }, [frameData]);
 
   /** 当前会话的有效选区：普通会话取确认选区；portal 会话取整帧。 */
   const effectiveSelection = useCallback((): Rect | null => {
@@ -236,15 +277,7 @@ export default function ScreenshotOverlay() {
       onMouseMove={onMouseMove}
       onMouseUp={onMouseUp}
     >
-      {frameUrl && (
-        <img
-          className="screenshot-frame"
-          src={frameUrl}
-          alt=""
-          draggable={false}
-          onLoad={() => setFrameLoaded(true)}
-        />
-      )}
+      {session && <canvas ref={canvasRef} className="screenshot-frame" />}
       {/* 冻结帧未加载完成前遮黑，避免露出透明桌面误导读屏。 */}
       {!frameLoaded && <div className="screenshot-loading" />}
 

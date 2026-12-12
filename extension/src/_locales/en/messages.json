@@ -40,9 +40,6 @@
   "groupLabel": {
     "message": "Default group"
   },
-  "pairingCodeLabel": {
-    "message": "Pairing code"
-  },
   "recentLabel": {
     "message": "Recent"
   },
@@ -53,7 +50,7 @@
     "message": "Ungrouped"
   },
   "pairingSettings": {
-    "message": "Pairing settings"
+    "message": "Connection settings"
   },
   "optionsTitle": {
     "message": "Pairing settings"
@@ -61,32 +58,8 @@
   "optionsHeading": {
     "message": "Connect the MoFang desktop app"
   },
-  "optionsHint": {
-    "message": "The pairing code is shown in MoFang → Settings → Browser extension. Regenerate anytime (the old code stops working immediately)."
-  },
-  "optionsSecurity": {
-    "message": "The token is only used for loopback traffic (127.0.0.1) and never leaves this machine."
-  },
-  "optionsCodePlaceholder": {
-    "message": "Paste the pairing code shown in MoFang (MFBX-…)"
-  },
-  "optionsPairedPlaceholder": {
-    "message": "Paired — paste a new code to switch"
-  },
-  "optionsSave": {
-    "message": "Save & connect"
-  },
   "optionsCheck": {
     "message": "Self-check"
-  },
-  "optionsSavedChecking": {
-    "message": "Saved — checking…"
-  },
-  "optionsNotPaired": {
-    "message": "Not paired yet"
-  },
-  "optionsBadCode": {
-    "message": "Invalid pairing code — please double-check"
   },
   "statusConnectedVer": {
     "message": "Connected · v$VERSION$",
@@ -118,5 +91,17 @@
   },
   "errNoMediaCollect": {
     "message": "No collectable images or videos on this page"
+  },
+  "optionsAutoLabel": {
+    "message": "Automatic connection"
+  },
+  "optionsAutoHint": {
+    "message": "The extension pairs with the MoFang desktop app automatically — no pairing code. While the app is running it connects on its own (local loopback only). If the check fails, make sure MoFang is running."
+  },
+  "optionsChecking": {
+    "message": "Checking…"
+  },
+  "optionsNotConnected": {
+    "message": "Not connected (make sure the MoFang app is running)"
   }
 }

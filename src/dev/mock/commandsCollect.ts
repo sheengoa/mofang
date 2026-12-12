@@ -21,7 +21,6 @@ export interface MockCollectTask {
 }
 
 const mockTasks: MockCollectTask[] = [];
-let mockToken = "0189d2c6-9a7b-4c15-8f3e-2a51b6d4e7f8";
 const mockPort = 52780;
 
 const emitTask = (task: MockCollectTask) => {
@@ -65,13 +64,7 @@ const settleLater = (task: MockCollectTask) => {
 export function handleCollectCommands(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
     case "get_collect_server_info":
-      return { running: true, origin: `http://127.0.0.1:${mockPort}`, port: mockPort, token: mockToken };
-    case "regenerate_collect_token": {
-      mockToken = `mock-${Math.random().toString(16).slice(2)}-${Date.now()}`;
-      return mockToken;
-    }
-    case "set_collect_port":
-      return null;
+      return { running: true, origin: `http://127.0.0.1:${mockPort}`, port: mockPort };
     case "collect_submit_manual": {
       const url = String(args.url ?? "");
       // 与真实后端同语义的拒绝（错误码前缀是解析器契约，不在 mock 里

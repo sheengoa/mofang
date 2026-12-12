@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { InfoTip } from "../ui";
 
 interface ShortcutSectionProps {
   localShortcutKey: string;
@@ -13,6 +14,10 @@ interface ShortcutSectionProps {
   clipboardCreateRecording: boolean;
   startClipboardCreateRecording: () => void;
   stopClipboardCreateRecording: () => void;
+  localScreenshotShortcutKey: string;
+  screenshotRecording: boolean;
+  startScreenshotRecording: () => void;
+  stopScreenshotRecording: () => void;
 }
 
 export function ShortcutSection({
@@ -28,6 +33,10 @@ export function ShortcutSection({
   clipboardCreateRecording,
   startClipboardCreateRecording,
   stopClipboardCreateRecording,
+  localScreenshotShortcutKey,
+  screenshotRecording,
+  startScreenshotRecording,
+  stopScreenshotRecording,
 }: ShortcutSectionProps) {
   const { t } = useTranslation();
 
@@ -79,6 +88,25 @@ export function ShortcutSection({
                 onClick={clipboardCreateRecording ? stopClipboardCreateRecording : startClipboardCreateRecording}
               >
                 {clipboardCreateRecording ? t("settings.stopRecord") : t("settings.recordShortcut")}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-label">
+            {t("settings.screenshotHotkey")}
+            <InfoTip text={t("settings.screenshotHint")} />
+          </div>
+          <div className="shortcut-setting">
+            <div className="shortcut-keyboard-row">
+              <span className={`shortcut-display${screenshotRecording ? " recording" : ""}`}>
+                {screenshotRecording ? t("settings.recording") : (localScreenshotShortcutKey || t("settings.shortcutPlaceholder"))}
+              </span>
+              <button
+                className="ui-btn"
+                onClick={screenshotRecording ? stopScreenshotRecording : startScreenshotRecording}
+              >
+                {screenshotRecording ? t("settings.stopRecord") : t("settings.recordShortcut")}
               </button>
             </div>
           </div>

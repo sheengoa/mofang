@@ -3,9 +3,11 @@
 //!
 //! 数据流（v1，单光标屏口径）：
 //!   trigger（快捷键/托盘/IPC）→ capture（平台抓帧，见 capture.rs）
-//!   → 帧存 SESSION_FRAME + PNG 落 {存储目录}/screenshot/frame-*.png
+//!   → 帧存 SESSION_FRAME + 原始 RGBA 落 {存储目录}/screenshot/frame-*.rgba
 //!   → 遮罩窗（screenshot-overlay，启动预建隐藏）铺满该屏
-//!   → 前端 emit "screenshot-session" 拿文件路径加载显示、框选
+//!   → 前端 emit "screenshot-session" 拿文件路径 fetch 原始字节、
+//!     putImageData 上屏（不走 PNG：编码 4K 帧实测数百 ms 起、解码又要
+//!     百 ms 级，是快捷键到出画面的最大延迟源；原始直传两端都免编解码）
 //!   → 动作命令以图像像素坐标裁剪 SESSION_FRAME，不再碰屏幕。
 //!
 //! 会话生命周期：trigger 再按一次 = 取消（toggle 语义）；任一落盘动作
@@ -24,14 +26,16 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::offload::blocking_io;
 
-/// 会话帧推送事件：遮罩窗监听并加载帧文件显示。
+/// 会话帧推送事件：遮罩窗监听并加载帧显示。
 const SESSION_EVENT: &str = "screenshot-session";
 /// 抓帧工作文件目录名（{存储目录}/screenshot）。存储目录在媒体服务
 /// 应用管理目录白名单内，帧文件无需额外授权即可被遮罩窗加载。
 const FRAME_DIR_NAME: &str = "screenshot";
 /// 帧工作文件的保留期：会话结束后文件即无引用，但立刻删会打断极端慢
-/// 的加载；过期清理交给下次会话与启动时的 prune（24h）。
-const FRAME_KEEP_MS: i64 = 24 * 60 * 60 * 1000;
+/// 的加载（实际加载秒级完成，2h 已是很宽的余量）。原始 RGBA 帧比 PNG
+/// 大数倍，保留期不宜再长。贴图窗引用的 pin-*.png 不在此列（见
+/// prune 的 pending 保留名单）。
+const FRAME_KEEP_MS: i64 = 2 * 60 * 60 * 1000;
 
 pub(crate) struct Frame {
     pub rgba: Vec<u8>,
@@ -39,12 +43,12 @@ pub(crate) struct Frame {
     pub height: u32,
 }
 
-/// 进行中的会话：完整帧（内存，供裁剪）+ 帧文件路径（遮罩显示用）。
+/// 进行中的会话：完整帧（内存，供动作裁剪）。遮罩显示走帧文件，会话
+/// 结构本身不再持有路径。
 struct SessionFrame {
     rgba: Vec<u8>,
     width: u32,
     height: u32,
-    path: String,
 }
 
 static SESSION_FRAME: Mutex<Option<SessionFrame>> = Mutex::new(None);
@@ -73,8 +77,9 @@ fn frame_dir<R: tauri::Runtime>(app: &AppHandle<R>) -> PathBuf {
 }
 
 /// 清理过期的帧工作文件（frame-/pin-/shot-/ocr- 前缀都算本模块产物）。
-/// 只清 24h 前的文件：活跃会话/贴图窗可能还在引用新文件。
-fn prune_stale_files(dir: &Path) {
+/// 只清保留期前的文件；`keep` 里的绝对路径（活着贴图窗的 pin-* 引用）
+/// 跳过——贴图窗可能挂很多天，其文件绝不能当工作文件清掉。
+fn prune_stale_files(dir: &Path, keep: &std::collections::HashSet<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -86,6 +91,9 @@ fn prune_stale_files(dir: &Path) {
     for entry in entries.flatten() {
         let Ok(meta) = entry.metadata() else { continue };
         if !meta.is_file() {
+            continue;
+        }
+        if keep.contains(&entry.path().to_string_lossy().into_owned()) {
             continue;
         }
         let fresh = meta
@@ -100,11 +108,12 @@ fn prune_stale_files(dir: &Path) {
     }
 }
 
-/// 启动清理（lib.rs setup 调用）：上一轮残留的帧/贴图文件不跨天堆积。
+/// 启动清理（lib.rs setup 调用）：上一轮残留的帧工作文件不堆积；
+/// 活着贴图窗引用的文件除外。
 pub fn init(app: &AppHandle) {
     let dir = frame_dir(app);
     if dir.is_dir() {
-        prune_stale_files(&dir);
+        prune_stale_files(&dir, &pins::pending_paths());
     }
 }
 
@@ -188,6 +197,7 @@ struct SessionPayload {
 }
 
 fn start_session(app: &AppHandle) {
+    let started = std::time::Instant::now();
     let Some(overlay) = app.get_webview_window("screenshot-overlay") else {
         log::warn!("[screenshot] overlay window not found");
         return;
@@ -212,20 +222,21 @@ fn start_session(app: &AppHandle) {
             return;
         }
     };
+    let capture_ms = started.elapsed().as_secs_f64() * 1000.0;
     let dir = frame_dir(app);
     if let Err(error) = std::fs::create_dir_all(&dir) {
         log::warn!("[screenshot] create frame dir failed: {error}");
         return;
     }
-    prune_stale_files(&dir);
-    let path = dir.join(format!("frame-{}.png", uuid::Uuid::new_v4()));
-    match capture::encode_png(&frame).and_then(|png| std::fs::write(&path, png).map_err(|e| format!("写入帧文件失败: {e}"))) {
-        Ok(()) => {}
-        Err(error) => {
-            log::warn!("[screenshot] {error}");
-            return;
-        }
+    prune_stale_files(&dir, &pins::pending_paths());
+    // 原始 RGBA 直落盘（免 PNG 编码：那是快捷键到出画面的最大延迟源，
+    // 实测 debug 构建一屏 700ms 起；遮罩端 putImageData 也不需要解码）。
+    let path = dir.join(format!("frame-{}.rgba", uuid::Uuid::new_v4()));
+    if let Err(error) = std::fs::write(&path, &frame.rgba) {
+        log::warn!("[screenshot] 写入帧文件失败: {error}");
+        return;
     }
+    let write_ms = started.elapsed().as_secs_f64() * 1000.0 - capture_ms;
 
     let frame_w = frame.width;
     let frame_h = frame.height;
@@ -235,7 +246,6 @@ fn start_session(app: &AppHandle) {
         rgba: frame.rgba,
         width: frame_w,
         height: frame_h,
-        path: path.to_string_lossy().into_owned(),
     });
     let payload = SessionPayload {
         path: path.to_string_lossy().into_owned(),
@@ -277,7 +287,8 @@ fn start_session(app: &AppHandle) {
     crate::win_hook::force_focus_window(&overlay);
     let _ = app.emit(SESSION_EVENT, &payload);
     log::info!(
-        "[screenshot] session started {frame_w}x{frame_h} interactive={interactive}"
+        "[screenshot] session started {frame_w}x{frame_h} interactive={interactive} capture={capture_ms:.0}ms write={write_ms:.0}ms total={:.0}ms",
+        started.elapsed().as_secs_f64() * 1000.0
     );
 }
 

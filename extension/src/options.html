@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>墨坊采集 · 配对设置</title>
+  <title>墨坊采集 · 连接设置</title>
   <style>
     :root { color-scheme: light dark; }
     body {
@@ -15,58 +15,41 @@
       body { color: #F5F5F7; background: #1C1C20; }
       .card { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.09); }
       .hint, .sub { color: #98989F; }
-      .input { background: rgba(255,255,255,.07); color: inherit; }
       button { background: rgba(255,255,255,.09); color: inherit; }
-      button.primary { background: #0A84FF; color: #fff; }
     }
     .head { display: flex; align-items: center; gap: 11px; margin-bottom: 6px; }
     .head img { width: 34px; height: 34px; border-radius: 8px; display: block; }
     .head b { font-size: 17px; font-weight: 600; letter-spacing: .2px; }
     .sub { font-size: 12px; color: #8E8E93; margin: 0 0 18px 45px; }
-    .card { background: rgba(0,0,0,.03); border: 1px solid rgba(128,128,128,.18); border-radius: 14px; padding: 6px 16px 16px; }
-    .row { margin-top: 14px; }
-    .label { font-weight: 600; font-size: 12px; margin-bottom: 7px; }
-    .input {
-      width: 100%; box-sizing: border-box; height: 36px; border: 1px solid transparent; outline: none;
-      border-radius: 9px; padding: 0 11px; font-size: 12.5px;
-      font-family: "Cascadia Code","SF Mono",Menlo,Consolas,monospace;
-      background: rgba(127,127,127,.12); color: inherit; letter-spacing: .06em;
-      transition: border-color .15s ease;
-    }
-    .input:focus { border-color: #0A84FF; }
-    .actions { display: flex; gap: 10px; margin-top: 16px; align-items: center; }
+    .card { background: rgba(0,0,0,.03); border: 1px solid rgba(128,128,128,.18); border-radius: 14px; padding: 16px; }
+    .label { font-weight: 600; font-size: 12px; margin-bottom: 4px; }
+    .actions { display: flex; gap: 10px; margin-top: 10px; align-items: center; }
     button {
       height: 32px; padding: 0 16px; border: none; border-radius: 9px;
       background: rgba(127,127,127,.14); color: inherit; font-size: 12.5px; font-weight: 500;
       font-family: inherit; cursor: pointer; transition: filter .15s ease;
     }
     button:hover { filter: brightness(1.08); }
-    button.primary { background: #007AFF; color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,122,255,.28); }
     .status { font-size: 12px; color: #8E8E93; margin-left: 2px; }
     .status.ok { color: #34C759; }
     .status.err { color: #FF3B30; }
-    .hint { font-size: 11px; color: #8E8E93; line-height: 1.8; margin-top: 15px; }
+    .hint { font-size: 11px; color: #8E8E93; line-height: 1.8; margin-top: 14px; }
   </style>
 </head>
 <body>
   <div class="head">
     <img src="icons/128.png" alt="" />
-    <b id="pageTitle">墨坊采集 · 配对设置</b>
+    <b id="pageTitle">墨坊采集 · 连接设置</b>
   </div>
   <div class="sub" id="pageHeading">连接墨坊桌面应用</div>
   <div class="card">
-    <div class="row">
-      <div class="label" id="codeLabel">配对码</div>
-      <input class="input" id="code" placeholder="粘贴墨坊展示的配对码（MFBX-…）" spellcheck="false" />
-    </div>
-    <div class="actions">
-      <button class="primary" id="save">保存并连接</button>
-      <button id="check">自检</button>
+    <div class="label" id="autoLabel">自动连接</div>
+    <div class="actions" style="margin-top: 2px;">
+      <button id="check">重新自检</button>
       <span class="status" id="status"></span>
     </div>
     <div class="hint">
-      <span id="hintPairing">配对码在墨坊「设置 → 采集 → 浏览器扩展」中展示，可随时重新生成（旧配对立即失效）。</span><br />
-      <span id="hintSecurity">口令仅用于本机回环通信（127.0.0.1），不会经过外网。</span>
+      <span id="hintAuto">扩展与墨坊桌面应用自动配对：无需任何配对码，应用在运行即自动连接（本机回环，不经外网）。自检失败时请确认墨坊已启动。</span>
     </div>
   </div>
   <script type="module" src="options.js"></script>

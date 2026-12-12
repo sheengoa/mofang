@@ -125,8 +125,8 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 - Hover a video or image on any webpage and a "folder + save" badge appears: click to collect into the default group, or open the panel to pick quality and target group, with an optional "copy to clipboard after collecting"
 - Right-click "Save to MoFang" covers text selections (.txt note), link bookmarks (.url), images and videos
 - Format boundaries: direct media links and HLS/DASH manifests (lossless remux via ffmpeg) are collectible; blob:/MSE streams rely on the extension sniffing the real manifest URL (with blind spots); DRM-protected (Widevine etc.) content is technically impossible to collect and legally off-limits — the app offers no bypass
-- Collection runs through a loopback service (127.0.0.1 + dedicated token + pairing code) with live progress toasts and retry on failure
-- Sideload: grab `MoFang-Extension.zip` from a Release, enable Developer Mode in chrome://extensions, load the unzipped folder, then pair via the pairing code in Settings → Collection
+- Collection runs through a loopback service (127.0.0.1 + dedicated token); the extension pairs automatically on install (no pairing code) with live progress toasts and retry on failure
+- Sideload: grab `MoFang-Extension.zip` from a Release, enable Developer Mode in chrome://extensions, load the unzipped folder — it connects automatically while the desktop app is running, no pairing step needed
 
 ### Screenshot & pins
 

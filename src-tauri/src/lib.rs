@@ -999,8 +999,6 @@ pub fn run() {
             error_report::open_crash_log_dir,
             error_report::upload_pending_error_reports,
             collect::get_collect_server_info,
-            collect::regenerate_collect_token,
-            collect::set_collect_port,
             collect::collect_submit_manual,
             collect::collect_recent_tasks,
             lan_share::get_lan_share_info,

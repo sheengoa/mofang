@@ -98,7 +98,6 @@ pub struct CollectServerInfo {
     pub running: bool,
     pub origin: String,
     pub port: u16,
-    pub token: String,
 }
 
 // ── 启动 ────────────────────────────────────────────────────────────────
@@ -837,43 +836,15 @@ fn last_lines(stderr: &str) -> String {
 
 // ── 命令 ─────────────────────────────────────────────────────────────────
 
-/// 采集服务状态（设置卡「浏览器扩展」）：running/端口/口令供配对码展示。
+/// 采集服务状态（设置卡「浏览器扩展」）：连接状态与端口展示。口令不
+/// 出命令层——配对已全自动（扩展经 /collect/hello 自取），无 UI 需要它。
 #[tauri::command]
 pub fn get_collect_server_info(state: tauri::State<'_, CollectState>) -> CollectServerInfo {
     CollectServerInfo {
         running: !state.origin.is_empty(),
         origin: state.origin.clone(),
         port: state.port,
-        token: current_token(),
     }
-}
-
-/// 重新生成采集口令：内存即生效（旧口令下一次请求即 403），落库供重启。
-#[tauri::command]
-pub async fn regenerate_collect_token(app: AppHandle) -> Result<String, String> {
-    crate::offload::blocking_io(move || regenerate_collect_token_inner(&app)).await
-}
-
-fn regenerate_collect_token_inner<R: Runtime>(app: &AppHandle<R>) -> Result<String, String> {
-    let token = uuid::Uuid::new_v4().to_string();
-    let sealed = crate::secret::seal(&token)?;
-    db::set_setting_inner(app, TOKEN_KEY, &sealed)?;
-    *COLLECT_TOKEN.write().unwrap() = token.clone();
-    log::info!("[collect] 采集口令已重新生成");
-    Ok(token)
-}
-
-/// 改回环端口：写设置，重启生效（端口被占/换端口都走这条）。
-#[tauri::command]
-pub async fn set_collect_port(app: AppHandle, port: u16) -> Result<(), String> {
-    crate::offload::blocking_io(move || set_collect_port_inner(&app, port)).await
-}
-
-fn set_collect_port_inner<R: Runtime>(app: &AppHandle<R>, port: u16) -> Result<(), String> {
-    if port < 1024 {
-        return Err("端口需要 ≥ 1024".to_string());
-    }
-    db::set_setting_inner(app, PORT_KEY, &port.to_string())
 }
 
 /// 应用内手动提交采集（粘贴 URL 直接入库），与扩展同一条任务链。

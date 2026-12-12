@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useShallow } from "zustand/react/shallow";
-import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection, ExtensionPairingCard, ScreenshotSettingsCard, LanShareCard } from "./settings";
+import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection, ExtensionStatusCard, ScreenshotSettingsCard, LanShareCard } from "./settings";
 import { useShortcutRecording } from "./settings/useShortcutRecording";
 import { Icons } from "./Icons";
 
@@ -47,6 +47,7 @@ export default function SettingsContent({ embedded }: Props) {
       pasteLeftClick: s.pasteLeftClick,
       contentSort: s.contentSort,
       clipboardCreateShortcutKey: s.clipboardCreateShortcutKey,
+      screenshotShortcutKey: s.screenshotShortcutKey,
       setSettingsBatch: s.setSettingsBatch,
       setSetting: s.setSetting,
       setAutostart: s.setAutostart,
@@ -64,6 +65,8 @@ export default function SettingsContent({ embedded }: Props) {
   const [localRadialMenuScale, setLocalRadialMenuScale] = useState(settings.radialMenuScale);
   const ccShortcut = useShortcutRecording();
   const { setShortcut: setClipboardCreateShortcut } = ccShortcut;
+  const screenshotShortcut = useShortcutRecording();
+  const { setShortcut: setScreenshotShortcut } = screenshotShortcut;
   const [localAutostart, setLocalAutostart] = useState(settings.autostartEnabled);
   const [localPasteLeftClick, setLocalPasteLeftClick] = useState<"normal" | "terminal">(settings.pasteLeftClick);
   const [localContentSort, setLocalContentSort] = useState(settings.contentSort);
@@ -88,6 +91,7 @@ export default function SettingsContent({ embedded }: Props) {
     autostartEnabled: boolean;
     pasteLeftClick: "normal" | "terminal";
     contentSort: "recent" | "count";
+    screenshotShortcutKey: string;
   } | null>(null);
 
   useEffect(() => {
@@ -107,6 +111,7 @@ export default function SettingsContent({ embedded }: Props) {
       autostartEnabled: settings.autostartEnabled,
       pasteLeftClick: settings.pasteLeftClick,
       contentSort: settings.contentSort,
+      screenshotShortcutKey: settings.screenshotShortcutKey,
     };
     const prev = syncedSettingsRef.current;
 
@@ -115,6 +120,7 @@ export default function SettingsContent({ embedded }: Props) {
     if (!prev || prev.shortcutKey !== next.shortcutKey) setLocalShortcutKey(next.shortcutKey);
     if (!prev || prev.radialShortcutKey !== next.radialShortcutKey) setLocalRadialShortcutKey(next.radialShortcutKey);
     if (!prev || prev.clipboardCreateShortcutKey !== next.clipboardCreateShortcutKey) setClipboardCreateShortcut(next.clipboardCreateShortcutKey);
+    if (!prev || prev.screenshotShortcutKey !== next.screenshotShortcutKey) setScreenshotShortcut(next.screenshotShortcutKey);
     if (!prev || prev.radialMenuEnabled !== next.radialMenuEnabled) setLocalRadialMenuEnabled(next.radialMenuEnabled);
     if (!prev || prev.radialMenuScale !== next.radialMenuScale) setLocalRadialMenuScale(next.radialMenuScale);
     if (!prev || prev.autostartEnabled !== next.autostartEnabled) setLocalAutostart(next.autostartEnabled);
@@ -133,7 +139,9 @@ export default function SettingsContent({ embedded }: Props) {
     settings.autostartEnabled,
     settings.pasteLeftClick,
     settings.contentSort,
+    settings.screenshotShortcutKey,
     setClipboardCreateShortcut,
+    setScreenshotShortcut,
   ]);
 
   const startRecording = () => {
@@ -326,6 +334,22 @@ export default function SettingsContent({ embedded }: Props) {
       }
     }
 
+    const oldScreenshotKey = settings.screenshotShortcutKey;
+    const newScreenshotKey = screenshotShortcut.shortcut;
+    if (oldScreenshotKey !== newScreenshotKey) {
+      try {
+        await invoke("update_screenshot_shortcut", {
+          oldShortcut: oldScreenshotKey,
+          newShortcut: newScreenshotKey,
+        });
+        await settings.setSetting("shortcut_screenshot", newScreenshotKey);
+      } catch (e) {
+        console.error("Failed to update screenshot shortcut:", e);
+        shortcutUpdateFailed = true;
+        setScreenshotShortcut(oldScreenshotKey);
+      }
+    }
+
     try {
       await invoke("set_radial_menu_enabled", { enabled: localRadialMenuEnabled });
     } catch (e) {
@@ -398,6 +422,10 @@ export default function SettingsContent({ embedded }: Props) {
           clipboardCreateRecording={ccShortcut.recording}
           startClipboardCreateRecording={ccShortcut.startRecording}
           stopClipboardCreateRecording={ccShortcut.stopRecording}
+          localScreenshotShortcutKey={screenshotShortcut.shortcut}
+          screenshotRecording={screenshotShortcut.recording}
+          startScreenshotRecording={screenshotShortcut.startRecording}
+          stopScreenshotRecording={screenshotShortcut.stopRecording}
         />
         {shortcutError && (
           <div className="ui-error" role="alert">
@@ -433,7 +461,7 @@ export default function SettingsContent({ embedded }: Props) {
     canvas: <CanvasSettings />,
     collect: (
       <>
-        <ExtensionPairingCard />
+        <ExtensionStatusCard />
         <ScreenshotSettingsCard />
         <LanShareCard />
       </>

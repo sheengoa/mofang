@@ -40,9 +40,6 @@
   "groupLabel": {
     "message": "默认分组"
   },
-  "pairingCodeLabel": {
-    "message": "配对码"
-  },
   "recentLabel": {
     "message": "最近采集"
   },
@@ -53,7 +50,7 @@
     "message": "未分组"
   },
   "pairingSettings": {
-    "message": "配对设置"
+    "message": "连接设置"
   },
   "optionsTitle": {
     "message": "配对设置"
@@ -61,32 +58,8 @@
   "optionsHeading": {
     "message": "连接墨坊桌面应用"
   },
-  "optionsHint": {
-    "message": "配对码在墨坊「设置 → 采集 → 浏览器扩展」中展示，可随时重新生成（旧配对立即失效）。"
-  },
-  "optionsSecurity": {
-    "message": "口令仅用于本机回环通信（127.0.0.1），不会经过外网。"
-  },
-  "optionsCodePlaceholder": {
-    "message": "粘贴墨坊展示的配对码（MFBX-…）"
-  },
-  "optionsPairedPlaceholder": {
-    "message": "已配对，可粘贴新码更换"
-  },
-  "optionsSave": {
-    "message": "保存并连接"
-  },
   "optionsCheck": {
     "message": "自检"
-  },
-  "optionsSavedChecking": {
-    "message": "已保存，正在自检…"
-  },
-  "optionsNotPaired": {
-    "message": "尚未配对"
-  },
-  "optionsBadCode": {
-    "message": "配对码无效，请检查后重试"
   },
   "statusConnectedVer": {
     "message": "已连通 · v$VERSION$",
@@ -118,5 +91,17 @@
   },
   "errNoMediaCollect": {
     "message": "本页没有可采集的图片或视频"
+  },
+  "optionsAutoLabel": {
+    "message": "自动连接"
+  },
+  "optionsAutoHint": {
+    "message": "扩展与墨坊桌面应用自动配对：无需任何配对码，应用在运行即自动连接（本机回环，不经外网）。自检失败时请确认墨坊已启动。"
+  },
+  "optionsChecking": {
+    "message": "自检中…"
+  },
+  "optionsNotConnected": {
+    "message": "未连接（确认墨坊应用已启动）"
   }
 }
