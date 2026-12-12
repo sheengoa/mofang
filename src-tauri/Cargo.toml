@@ -80,6 +80,7 @@ zip = { version = "2.2", default-features = false, features = ["deflate"] }
 age = { version = "0.13", features = ["armor"] }
 walkdir = "2"
 trash = "5.2"
+qrcodegen = "1.8.0"
 
 [dev-dependencies]
 tauri = { version = "2.11.1", features = ["test"] }
