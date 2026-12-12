@@ -17,7 +17,7 @@ import { useBackToTop } from "../hooks/useBackToTop";
 import { useRecordLocale } from "../hooks/useRecordLocale";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import ResourceDetailPage from "./ResourcePage/ResourceDetailPage";
-import { ResourceCardSizeControl } from "./ResourcePage/ResourceCardSizeControl";
+import { LibrarySettingsPopover } from "./ResourcePage/LibrarySettingsPopover";
 import { useResourceGroupSync } from "./ResourcePage/useResourceGroupSync";
 import { useResourceDetail } from "./ResourcePage/useResourceDetail";
 import { useResourceMissingTrace } from "./ResourcePage/useResourceMissingTrace";
@@ -27,6 +27,7 @@ import { useResourceBatchSelection } from "./ResourcePage/useResourceBatchSelect
 import { ResourceGroupDialogs } from "./ResourcePage/ResourceGroupDialogs";
 import { useResourceMove } from "./ResourcePage/useResourceMove";
 import ResourceGroupChips from "./ResourcePage/ResourceGroupChips";
+import { PHONE_UPLOAD_GROUP, usePhoneUpload } from "./ResourcePage/usePhoneUpload";
 import { TrashPanel } from "./ResourcePage/TrashPanel";
 import { ResourceTagDialog } from "./ResourcePage/ResourceTagDialog";
 import { useResourceTagFilter } from "./ResourcePage/useResourceTagFilter";
@@ -243,21 +244,6 @@ export default function ResourcePage() {
   }, [init, setSearch, setStoreResourceGroup]);
 
   useEffect(() => {
-    if (!resourceSettingsOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (resourceSettingsPopoverRef.current?.contains(target)) return;
-      if (resourceSettingsButtonRef.current?.contains(target)) return;
-      setResourceSettingsOpen(false);
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-    };
-  }, [resourceSettingsOpen]);
-  useEscapeKey(() => setResourceSettingsOpen(false), resourceSettingsOpen);
-
-  useEffect(() => {
     if (!searchEffectInitializedRef.current) {
       searchEffectInitializedRef.current = true;
       return;
@@ -288,6 +274,18 @@ export default function ResourcePage() {
     () => filteredRecords.map((record) => record.id),
     [filteredRecords],
   );
+  // 手机上传（工具栏按钮 + 二维码弹层 + 「手机上传」分组空态卡，见
+  // usePhoneUpload）：弹层与库设置弹层同容器锚定，互斥展示。空态卡条件
+  // 对齐下方空态分支（文件视图、选中该分组、无搜索/类型过滤、确实为空）。
+  const phoneUpload = usePhoneUpload({
+    showEmptyCard: !trashOpen
+      && projectView === "file"
+      && resourceGroup === PHONE_UPLOAD_GROUP
+      && !search.trim()
+      && typeFilter === "all"
+      && filteredRecords.length === 0,
+    closeLibrarySettings: () => setResourceSettingsOpen(false),
+  });
   const {
     isSelecting,
     selectedIds,
@@ -355,19 +353,33 @@ export default function ResourcePage() {
     setResourceSettingsOpen,
   });
 
-  // 重复图片审查子系统（2026-12-04）：入口在资源库设置面板内（2026-12-12
-  // 自工具栏迁入）→ 先扫后确认对话框，组内删除走既有删除通道（进回收站）
-  // 后重扫刷新。入口按钮元素由 hook 收口返回（本文件贴画布域 1000 行守卫，
-  // JSX 尽量留在子文件）。
+  // 重复图片审查子系统：入口在资源库设置面板内 → 先扫后确认对话框，组内
+  // 删除走删除通道（进回收站）后重扫；入口元素由 hook 收口返回（1000 行守卫）。
   const {
+    dupesOpen,
     dupesSettingsButtonElement,
     dupesDialogElement,
     dupesNoticeElement,
   } = useResourceDupes({
     deleteRecords,
     cancelResourceSelection,
-    closeLibrarySettings: () => setResourceSettingsOpen(false),
   });
+
+  // 设置面板的外点/Esc 关闭在审查弹窗打开期间挂起：面板垫在弹窗遮罩下保持
+  // 原位，审查关闭后设置上下文不丢（外点落在遮罩上、Esc 落在 document 层，
+  // 不挂起的话两条路都会误杀面板）。位置在 dupes hook 之后：deps 里要读 dupesOpen。
+  useEffect(() => {
+    if (!resourceSettingsOpen || dupesOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (resourceSettingsPopoverRef.current?.contains(target)) return;
+      if (resourceSettingsButtonRef.current?.contains(target)) return;
+      setResourceSettingsOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [resourceSettingsOpen, dupesOpen]);
+  useEscapeKey(() => setResourceSettingsOpen(false), resourceSettingsOpen && !dupesOpen);
 
   // 「缺失」筛选下的记录被追溯/清理/自动恢复清零后，chip 会消失，
   // 筛选状态跟着退回「全部」，避免停留在无提示的空视图。
@@ -641,11 +653,15 @@ export default function ResourcePage() {
             <span>{t("resources.trashTitle")}</span>
             {trashCount > 0 && <span className="resource-trash-badge">{trashCount}</span>}
           </button>
+          {phoneUpload.phoneUploadButtonElement}
           <button
             type="button"
             ref={resourceSettingsButtonRef}
             className="resource-secondary-button resource-settings-button"
-            onClick={() => setResourceSettingsOpen((open) => !open)}
+            onClick={() => {
+              if (!resourceSettingsOpen) phoneUpload.closePhoneUpload();
+              setResourceSettingsOpen((open) => !open);
+            }}
             aria-expanded={resourceSettingsOpen}
             aria-haspopup="dialog"
           >
@@ -688,51 +704,21 @@ export default function ResourcePage() {
       )}
 
       {resourceSettingsOpen && !trashOpen && (
-        <section
+        <LibrarySettingsPopover
           ref={resourceSettingsPopoverRef}
-          className="resource-settings-popover"
-          role="dialog"
-          aria-label={t("resources.librarySettings")}
-        >
-          <div className="resource-settings-header">
-            <strong>{t("resources.librarySettings")}</strong>
-            <button
-              type="button"
-              className="resource-icon-button"
-              onClick={() => setResourceSettingsOpen(false)}
-              aria-label={t("common.close")}
-              title={t("common.close")}
-            >
-              {Icons.close}
-            </button>
-          </div>
-          <code className="resource-settings-path" title={resourceLibraryPath}>
-            {resourceLibraryPathLoading
-              ? t("common.loading")
-              : resourceLibraryPath || t("resources.libraryPathError")}
-          </code>
-          <p className="resource-settings-hint">{t("resources.libraryPathHint")}</p>
-          {resourceLibraryPathError && (
-            <span className="resource-settings-error" role="alert">
-              {resourceLibraryPathError}
-            </span>
-          )}
-          <button
-            type="button"
-            className="resource-secondary-button"
-            onClick={() => void handleChangeResourceLibraryPath()}
-            disabled={resourceLibraryPathLoading || resourceLibraryPathChanging}
-          >
-            {Icons.edit}
-            <span>
-              {resourceLibraryPathChanging
-                ? t("common.saving")
-                : t("resources.changeLibraryPath")}
-            </span>
-          </button>
-          <ResourceCardSizeControl cardSize={cardSize} onChange={handleCardSizeChange} />
-        </section>
+          onClose={() => setResourceSettingsOpen(false)}
+          libraryPath={resourceLibraryPath}
+          libraryPathLoading={resourceLibraryPathLoading}
+          libraryPathChanging={resourceLibraryPathChanging}
+          libraryPathError={resourceLibraryPathError}
+          onChangeLibraryPath={() => void handleChangeResourceLibraryPath()}
+          dupesSettingsButtonElement={dupesSettingsButtonElement}
+          cardSize={cardSize}
+          onCardSizeChange={handleCardSizeChange}
+        />
       )}
+
+      {phoneUpload.phoneUploadPopoverElement}
 
       {trashOpen && <TrashPanel onBack={() => setTrashOpen(false)} />}
 
@@ -902,6 +888,7 @@ export default function ResourcePage() {
                   : t("resources.empty")}
             </strong>
             <span>{t("resources.modeResourceHint")}</span>
+            {phoneUpload.phoneUploadEmptyCardElement}
             {hasMore && (
               <button type="button" className="resource-secondary-button" onClick={() => void loadRecords(true, "resources", resourceGroup)}>
                 {t("resources.loadMore")}

@@ -1,7 +1,8 @@
-// 局域网分享卡（设置 → 采集，第三张）：开关 / 地址与复制 / 二维码 /
-// 端口 / 重生成口令。自持久化卡：开关与端口改动即时调命令（Rust 侧
-// 落库 + 起停监听），二维码在开启且拿到局域网地址时才出（白垫卡片，
-// 手机扫码直达上传页）。安全边界（明文 HTTP + 口令门）写在 InfoTip。
+// 局域网分享卡（设置 → 采集，第三张）：开关 / 口令重生成 / 端口。纯配置
+// 卡——二维码与地址在资源库页工具栏「手机上传」（usePhoneUpload）与
+// 「手机上传」分组空态卡呼出：动作型功能长在动作发生的地方，设置页只管
+// 配置。自持久化：开关与端口改动即时调命令（Rust 侧落库 + 起停监听）。
+// 安全边界（明文 HTTP + 口令门）写在 InfoTip。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
@@ -18,10 +19,8 @@ interface LanShareInfo {
 export function LanShareCard() {
   const { t } = useTranslation();
   const [info, setInfo] = useState<LanShareInfo | null>(null);
-  const [qrUrl, setQrUrl] = useState("");
   const [portDraft, setPortDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const portInputRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async () => {
@@ -29,11 +28,6 @@ export function LanShareCard() {
       const next = await invoke<LanShareInfo>("get_lan_share_info");
       setInfo(next);
       setPortDraft(next.enabled ? String(next.port) : "");
-      if (next.enabled && next.url) {
-        setQrUrl(await invoke<string>("lan_share_qrcode"));
-      } else {
-        setQrUrl("");
-      }
     } catch (e) {
       console.error("[lan] get_lan_share_info failed:", e);
     }
@@ -80,17 +74,6 @@ export function LanShareCard() {
     }
   };
 
-  const copyUrl = async () => {
-    if (!info?.url) return;
-    try {
-      await navigator.clipboard.writeText(info.url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // 剪贴板不可用：静默（URL 就在卡上，可手动选中）。
-    }
-  };
-
   const enabled = info?.enabled ?? false;
 
   return (
@@ -111,37 +94,12 @@ export function LanShareCard() {
           onChange={(value) => void toggle(value)}
         />
       </div>
-
-      {enabled && info?.url && (
-        <>
-          <div className="settings-row">
-            <div className="settings-row-label">{t("settings.lanShareUrl")}</div>
-            <span className="settings-collect-pairing">
-              <code className="settings-collect-code">{info.url}</code>
-              <button type="button" className="ui-btn" onClick={() => void copyUrl()}>
-                {copied ? t("common.copied") : t("common.copy")}
-              </button>
-            </span>
-          </div>
-          <div className="settings-lan-qr-row">
-            {qrUrl ? (
-              <div className="settings-lan-qr">
-                <img src={qrUrl} alt={t("settings.lanShareQrAlt")} />
-              </div>
-            ) : (
-              <div className="settings-lan-qr settings-lan-qr-empty">
-                {t("settings.lanShareUnavailable")}
-              </div>
-            )}
-            <div className="settings-lan-qr-side">
-              <div className="settings-lan-qr-note">{t("settings.lanShareQrHint")}</div>
-              <button type="button" className="ui-btn" onClick={() => void regenerate()}>
-                {t("settings.lanShareRegenerate")}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+      <div className="settings-row">
+        <div className="settings-row-label">{t("settings.lanShareRegenerate")}</div>
+        <button type="button" className="ui-btn" onClick={() => void regenerate()}>
+          {t("settings.lanShareRegenerate")}
+        </button>
+      </div>
 
       <div className="settings-row">
         <div className="settings-row-label">{t("settings.lanSharePort")}</div>
@@ -163,6 +121,8 @@ export function LanShareCard() {
           </button>
         </span>
       </div>
+
+      <p className="settings-lan-entry-hint">{t("settings.lanShareEntryHint")}</p>
 
       {error && (
         <div className="ui-error" role="alert">

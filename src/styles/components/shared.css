@@ -290,10 +290,6 @@
   transition: background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.resource-settings-popover .resource-secondary-button {
-  align-self: flex-start;
-}
-
 .resource-settings-popover .resource-secondary-button:disabled {
   cursor: wait;
   opacity: 0.65;

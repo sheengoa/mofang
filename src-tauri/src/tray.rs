@@ -11,10 +11,10 @@ fn build_tray_menu(
     app: &AppHandle,
     lang: &str,
 ) -> Result<tauri::menu::Menu<tauri::Wry>, Box<dyn std::error::Error>> {
-    let (show_text, quit_text, screenshot_text) = if lang == "en" {
-        ("Show Window", "Quit", "Screenshot")
+    let (show_text, quit_text, screenshot_text, phone_text) = if lang == "en" {
+        ("Show Window", "Quit", "Screenshot", "Phone Upload")
     } else {
-        ("显示窗口", "退出", "截图")
+        ("显示窗口", "退出", "截图", "手机上传")
     };
     let paused = crate::db::get_setting_sync(app, "clipboard_paused").as_deref() == Some("1");
     let pause_text = match (lang == "en", paused) {
@@ -26,11 +26,13 @@ fn build_tray_menu(
 
     let show = MenuItemBuilder::with_id("show", show_text).build(app)?;
     let screenshot = MenuItemBuilder::with_id("screenshot", screenshot_text).build(app)?;
+    let phone_upload = MenuItemBuilder::with_id("phone_upload", phone_text).build(app)?;
     let toggle_pause = MenuItemBuilder::with_id("toggle_pause", pause_text).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", quit_text).build(app)?;
     MenuBuilder::new(app)
         .item(&show)
         .item(&screenshot)
+        .item(&phone_upload)
         .item(&toggle_pause)
         .separator()
         .item(&quit)
@@ -73,6 +75,12 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "screenshot" => {
                 crate::screenshot::trigger(app);
+            }
+            "phone_upload" => {
+                // 唤主窗 + 切资源页并打开二维码弹层：App 监听 "phone-upload-open"
+                // 切 tab 并置 pendingOpen（usePhoneUpload 兜住资源页未挂载的时序）。
+                crate::show_main_window(app, "tray-menu", false);
+                let _ = app.emit("phone-upload-open", serde_json::json!({}));
             }
             "toggle_pause" => {
                 let current = crate::db::get_setting_sync(app, "clipboard_paused")

@@ -37,12 +37,9 @@ export interface DupesCheckSummary {
 export function useResourceDupes({
   deleteRecords,
   cancelResourceSelection,
-  closeLibrarySettings,
 }: {
   deleteRecords: (ids: string[]) => Promise<{ filesAlreadyMissing?: number }>;
   cancelResourceSelection: () => void;
-  /** 入口按钮在资源库设置面板内，呼出审查前收起面板。 */
-  closeLibrarySettings?: () => void;
 }) {
   const { t } = useTranslation();
   const [dupesOpen, setDupesOpen] = useState(false);
@@ -87,10 +84,9 @@ export function useResourceDupes({
 
   const openDupes = useCallback(async () => {
     if (checking) return;
-    closeLibrarySettings?.();
     setDupesOpen(true);
     await scan(threshold);
-  }, [checking, closeLibrarySettings, scan, threshold]);
+  }, [checking, scan, threshold]);
 
   const handleThresholdChange = useCallback(async (next: DupesThreshold) => {
     setThreshold(next);

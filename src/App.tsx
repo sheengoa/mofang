@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { WindowControlButtons } from "./components/WindowControlButtons";
 import { useWindowMaximized } from "./hooks/useWindowMaximized";
 import { invoke } from "@tauri-apps/api/core";
 import ClipboardPage from "./pages/ClipboardPage";
 import ResourcePage from "./pages/ResourcePage";
+import { notePhoneUploadRequested } from "./pages/ResourcePage/usePhoneUpload";
 import PhrasePage from "./pages/PhrasePage";
 import CanvasPage from "./pages/CanvasPage";
 import GlobalSearch from "./components/GlobalSearch";
@@ -91,6 +93,20 @@ function App() {
     if (activePanel === "settings" || mountedPanels.has(activePanel)) return;
     setMountedPanels((previous) => new Set(previous).add(activePanel));
   }, [activePanel, mountedPanels]);
+
+  // 托盘「手机上传」：切到资源页并记下呼出请求。二维码弹层的实际打开由
+  // usePhoneUpload 负责——已挂载时它自己的监听直接开（本标记随之被清）；
+  // 首次访问时资源页随后挂载，挂载效果消费标记（本监听注册最早，同一
+  // emit 里必先于页面内的监听执行，标记不会被倒序悬挂）。
+  useEffect(() => {
+    const unlisten = listen("phone-upload-open", () => {
+      notePhoneUploadRequested();
+      setActivePanel("resources");
+    });
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
 
   useEffect(() => {
     loadSettings().then(async () => {

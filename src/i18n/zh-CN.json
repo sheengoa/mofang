@@ -280,15 +280,12 @@
     "lanShareEnable": "手机上传",
     "lanShareOff": "关",
     "lanShareOn": "开",
-    "lanShareUrl": "上传地址",
-    "lanShareQrHint": "手机连同一 Wi-Fi，扫二维码或输入地址即可上传；照片与视频存入资源库「手机上传」分组。",
-    "lanShareQrAlt": "上传地址二维码",
     "lanShareRegenerate": "重新生成口令",
     "lanSharePort": "端口",
     "lanSharePortApply": "应用",
     "lanSharePortInvalid": "端口必须是 1-65535 的整数",
-    "lanShareUnavailable": "本机没有可用的局域网地址",
-    "lanShareHint": "手机经浏览器上传文件到资源库「手机上传」分组。局域网明文 HTTP，口令防陌生设备乱投；重生成口令即刻踢掉旧配对。"
+    "lanShareHint": "手机经浏览器上传文件到资源库「手机上传」分组。局域网明文 HTTP，口令防陌生设备乱投；重生成口令即刻踢掉旧配对。",
+    "lanShareEntryHint": "开关与口令在这里配置；二维码随时在资源库页工具栏「手机上传」呼出，或点进「手机上传」分组查看。"
   },
   "collect": {
     "ungrouped": "未分组",
@@ -609,7 +606,16 @@
     "dupesDeleteOne": "删除",
     "dupesFootnote": "删除一律进回收站、可随时还原；建议每组保留最早入库的一张（已标「保留」）。",
     "dupesDeleted": "已删除 {{count}} 张，可在回收站还原",
-    "dupesDeleteFailed": "删除失败：请重试或检查回收站"
+    "dupesDeleteFailed": "删除失败：请重试或检查回收站",
+    "phoneUpload": "手机上传",
+    "phoneUploadEnable": "开启手机上传",
+    "phoneUploadEnabling": "开启中…",
+    "phoneUploadDisabledNote": "当前未开启。开启后手机扫码即可向资源库传文件（需同一 Wi-Fi）。",
+    "phoneUploadUnavailable": "本机没有可用的局域网地址",
+    "phoneUploadHint": "手机连同一 Wi-Fi，扫码或输入地址即可上传；文件存入「手机上传」分组。",
+    "phoneUploadQrAlt": "上传地址二维码",
+    "phoneUploadRegenerate": "重新生成口令",
+    "phoneUploadGroupEmptyTitle": "用手机把文件传到这里"
   },
   "phrases": {
     "search": "搜索快捷输入...",

@@ -73,6 +73,125 @@
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
 }
 
+/* 手机上传弹层（工具栏按钮呼出）：与库设置弹层同容器同位锚定，二者互斥
+   展示（互开即收对方），故 right:0 不冲突。 */
+.resource-phone-popover {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  width: min(320px, calc(100% - 16px));
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px 13px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  animation: resource-settings-in 0.18s ease-out;
+}
+
+[data-theme="dark"] .resource-phone-popover {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #2C2C2E;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+}
+
+.resource-phone-qr-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.resource-phone-qr {
+  flex-shrink: 0;
+  width: 124px;
+  height: 124px;
+  padding: 7px;
+  border-radius: 10px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.resource-phone-qr img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.resource-phone-qr-empty {
+  font-size: 11px;
+  color: #8e8e93;
+  text-align: center;
+  padding: 7px;
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.resource-phone-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.resource-phone-url {
+  font-family: "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  word-break: break-all;
+  color: var(--text-secondary);
+}
+
+.resource-phone-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.resource-phone-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #8e8e93;
+}
+
+.resource-phone-off {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.resource-phone-off p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+/* 「手机上传」分组空态卡：用户点进空分组正想"怎么传进来"的瞬间，
+   二维码就地出现（紧凑档，无标题）。 */
+.resource-phone-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, 100%);
+  margin: 4px auto 0;
+  padding: 13px 15px 15px;
+  border: 1px dashed var(--card-border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  text-align: left;
+}
+
+.resource-phone-empty strong {
+  font-size: 13px;
+  text-align: center;
+}
+
 .resource-settings-header {
   display: flex;
   align-items: center;
@@ -105,6 +224,16 @@
   color: var(--danger);
   font-size: var(--text-xs);
   line-height: 1.4;
+}
+
+/* —— 设置弹层动作行：更改目录 · 重复图片并排等宽（基座按钮已居中内容） —— */
+.resource-settings-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.resource-settings-actions .resource-secondary-button {
+  flex: 1;
 }
 
 /* —— 设置弹层「卡片大小」滑块分区 —— */
