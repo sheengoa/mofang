@@ -21,6 +21,8 @@ const SETTINGS_BASE: Record<string, string> = {
 };
 
 const GROUPS = [
+  // 与真实 list_resource_groups 契约一致：首节点是库根（name/path 空串）。
+  { name: "", path: "", count: 15, children: [] },
   { name: "素材", path: "素材", count: 2, children: [{ name: "视频", path: "素材/视频", count: 1, children: [] }] },
   { name: "参考", path: "参考", count: 0, children: [] },
 ];
@@ -51,6 +53,15 @@ describe("ScreenshotSettingsCard · 自持久化", () => {
     expect(segButton("复制").getAttribute("aria-checked")).toBe("false");
     const slider = screen.getByRole("slider") as HTMLInputElement;
     expect(slider.value).toBe("80");
+
+    // 分组下拉：库根节点（空 path）不得拍平成空白选项——「未分组」已有
+    // 专用选项，重复会出现空白行且双勾（实机抓过）。分组选项只有素材/视频/参考。
+    fireEvent.click(document.querySelector(".ios-select-trigger")!);
+    const options = Array.from(document.querySelectorAll(".ios-select-option"));
+    expect(options.map((o) => o.textContent)).toEqual(["未分组（库根）", "素材", "　视频", "参考"]);
+    expect(options.filter((o) => o.textContent?.trim() === "")).toHaveLength(0);
+    // 单选语义：选中态只允许一个（空值只命中「未分组」专用选项）。
+    expect(options.filter((o) => o.classList.contains("selected"))).toHaveLength(1);
   });
 
   it("切换默认动作与不透明度即时 set_setting", async () => {

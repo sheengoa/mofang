@@ -2,6 +2,8 @@
 // 先扫后确认）、阈值档位切换重扫、组内删除走既有删除通道（进回收站可
 // 还原）后重扫刷新。结构与 useResourceMissingTrace 同骨架：hook 持状态、
 // 返回对话框元素由页面挂载，删除反馈走自带 notice（2.6s 自动消退）。
+// 入口在「资源库设置」面板内（2026-12-12 自工具栏迁入）：审查是库维护
+// 动作而非高频操作，工具栏给更高频的入口留位置。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
@@ -35,9 +37,12 @@ export interface DupesCheckSummary {
 export function useResourceDupes({
   deleteRecords,
   cancelResourceSelection,
+  closeLibrarySettings,
 }: {
   deleteRecords: (ids: string[]) => Promise<{ filesAlreadyMissing?: number }>;
   cancelResourceSelection: () => void;
+  /** 入口按钮在资源库设置面板内，呼出审查前收起面板。 */
+  closeLibrarySettings?: () => void;
 }) {
   const { t } = useTranslation();
   const [dupesOpen, setDupesOpen] = useState(false);
@@ -82,9 +87,10 @@ export function useResourceDupes({
 
   const openDupes = useCallback(async () => {
     if (checking) return;
+    closeLibrarySettings?.();
     setDupesOpen(true);
     await scan(threshold);
-  }, [checking, scan, threshold]);
+  }, [checking, closeLibrarySettings, scan, threshold]);
 
   const handleThresholdChange = useCallback(async (next: DupesThreshold) => {
     setThreshold(next);
@@ -106,12 +112,12 @@ export function useResourceDupes({
     }
   }, [busy, cancelResourceSelection, deleteRecords, scan, showNotice, t, threshold]);
 
-  // 工具栏入口按钮（元素由 hook 返回，ResourcePage 只渲染一行——该文件
-  // 贴着画布域 1000 行守卫，入口 JSX 收口在此）。
-  const dupesToolbarButtonElement = (
+  // 资源库设置面板内的入口按钮（元素由 hook 返回，ResourcePage 只渲染
+  // 一行——该文件贴着画布域 1000 行守卫，入口 JSX 收口在此）。
+  const dupesSettingsButtonElement = (
     <button
       type="button"
-      className="resource-secondary-button resource-dupes-button"
+      className="resource-secondary-button"
       onClick={() => void openDupes()}
     >
       {Icons.copy}
@@ -141,7 +147,7 @@ export function useResourceDupes({
   return {
     dupesOpen,
     openDupes,
-    dupesToolbarButtonElement,
+    dupesSettingsButtonElement,
     dupesDialogElement,
     dupesNoticeElement,
   };

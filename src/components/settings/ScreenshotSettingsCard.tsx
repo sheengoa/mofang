@@ -65,7 +65,10 @@ export function ScreenshotSettingsCard() {
 
   const groupOptions = [
     { value: "", label: t("screenshot.ungrouped") },
-    ...flattenResourceFolders(groups).map((item) => ({
+    // list_resource_groups 的首节点是库根（name/path 为空），「未分组」
+    // 已有专用选项，拍平前必须跳过库根——否则多出一行空白选项，且两个
+    // value 同为空串会同时打勾（实机抓过）。
+    ...flattenResourceFolders(groups.filter((folder) => folder.path !== "")).map((item) => ({
       value: item.folder.path,
       label: `${"　".repeat(item.depth)}${item.folder.name}`,
     })),

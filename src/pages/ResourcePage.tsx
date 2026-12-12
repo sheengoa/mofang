@@ -355,16 +355,18 @@ export default function ResourcePage() {
     setResourceSettingsOpen,
   });
 
-  // 重复图片审查子系统（2026-12-04）：工具栏入口 → 先扫后确认对话框，
-  // 组内删除走既有删除通道（进回收站）后重扫刷新。入口按钮元素由 hook
-  // 收口返回（本文件贴画布域 1000 行守卫，JSX 尽量留在子文件）。
+  // 重复图片审查子系统（2026-12-04）：入口在资源库设置面板内（2026-12-12
+  // 自工具栏迁入）→ 先扫后确认对话框，组内删除走既有删除通道（进回收站）
+  // 后重扫刷新。入口按钮元素由 hook 收口返回（本文件贴画布域 1000 行守卫，
+  // JSX 尽量留在子文件）。
   const {
-    dupesToolbarButtonElement,
+    dupesSettingsButtonElement,
     dupesDialogElement,
     dupesNoticeElement,
   } = useResourceDupes({
     deleteRecords,
     cancelResourceSelection,
+    closeLibrarySettings: () => setResourceSettingsOpen(false),
   });
 
   // 「缺失」筛选下的记录被追溯/清理/自动恢复清零后，chip 会消失，
@@ -639,7 +641,6 @@ export default function ResourcePage() {
             <span>{t("resources.trashTitle")}</span>
             {trashCount > 0 && <span className="resource-trash-badge">{trashCount}</span>}
           </button>
-          {dupesToolbarButtonElement}
           <button
             type="button"
             ref={resourceSettingsButtonRef}
