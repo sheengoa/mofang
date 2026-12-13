@@ -512,41 +512,10 @@ export default function ResourcePage() {
   }, [locateRequest, handleSelectResourceGroup, setSearch]);
 
   // 分组管理子系统（对话框状态机/树形派生/CRUD/排序持久化）收口于
-  // useResourceGroupAdmin；浏览态与加载通道由主组件注入。
-  const {
-    resourceGroupManageOpen,
-    setResourceGroupManageOpen,
-    resourceGroupDialog,
-    setResourceGroupDialog,
-    resourceGroupName,
-    setResourceGroupName,
-    resourceGroupSaving,
-    resourceGroupMove,
-    setResourceGroupMove,
-    movingGroup,
-    movingGroupError,
-    setMovingGroupError,
-    groupParentMap,
-    manageRows,
-    groupMoveRows,
-    activeGroupRow,
-    activeGroupRowWidth,
-    handleManageRowDragStart,
-    setActiveGroupRowId,
-    setActiveGroupRowWidth,
-    openNewResourceGroup,
-    openRenameResourceGroup,
-    openResourceGroupManage,
-    toggleGroupCollapsed,
-    collapsedGroupPaths,
-    openGroupMove,
-    handleMoveGroupConfirm,
-    handleSaveResourceGroup,
-    handleOpenResourceGroup,
-    handleReorderTopGroups,
-    handleReorderManageRows,
-    handleDeleteResourceGroup,
-  } = useResourceGroupAdmin({
+  // useResourceGroupAdmin；浏览态与加载通道由主组件注入。返回的 bundle
+  // 原样交给 ResourceGroupDialogs（admin 与 hook 返回同型），页面只解构
+  // 自身用到的三项——不必「解构 32 项再逐项拼回同一个对象」。
+  const groupAdmin = useResourceGroupAdmin({
     resourceGroups,
     setResourceGroups,
     resourceGroup,
@@ -556,7 +525,7 @@ export default function ResourcePage() {
     setConfirmState,
     setResourceGroupsError,
   });
-
+  const { resourceGroupManageOpen, openResourceGroupManage, handleReorderTopGroups } = groupAdmin;
 
   // 批量选择模式下按 Delete 键等同操作条删除按钮：复用同一确认流程；
   // 焦点在输入框、详情页或任一对话框打开时不响应。
@@ -791,43 +760,7 @@ export default function ResourcePage() {
       )}
 
       {/* 分组三对话框（管理/新建改名/移动目标树）收口于 ResourceGroupDialogs。 */}
-      <ResourceGroupDialogs
-        admin={{
-          resourceGroupManageOpen,
-          setResourceGroupManageOpen,
-          resourceGroupDialog,
-          setResourceGroupDialog,
-          resourceGroupName,
-          setResourceGroupName,
-          resourceGroupSaving,
-          resourceGroupMove,
-          setResourceGroupMove,
-          movingGroup,
-          movingGroupError,
-          setMovingGroupError,
-          groupParentMap,
-          manageRows,
-          groupMoveRows,
-          collapsedGroupPaths,
-          activeGroupRow,
-          activeGroupRowWidth,
-          handleManageRowDragStart,
-          setActiveGroupRowId,
-          setActiveGroupRowWidth,
-          openNewResourceGroup,
-          openRenameResourceGroup,
-          openResourceGroupManage,
-          toggleGroupCollapsed,
-          openGroupMove,
-          handleMoveGroupConfirm,
-          handleSaveResourceGroup,
-          handleOpenResourceGroup,
-          handleReorderTopGroups,
-          handleReorderManageRows,
-          handleDeleteResourceGroup,
-        }}
-        resourceGroupsError={resourceGroupsError}
-      />
+      <ResourceGroupDialogs admin={groupAdmin} resourceGroupsError={resourceGroupsError} />
 
       {confirmDialog}
 
