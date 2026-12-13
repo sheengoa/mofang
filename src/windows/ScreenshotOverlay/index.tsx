@@ -18,7 +18,7 @@ import {
   placeActionBar,
   type Rect,
 } from "../../domain/screenshotGeometry";
-import { Icons } from "../Icons";
+import { Icons } from "../../components/Icons";
 import "../../styles/screenshot.css";
 
 interface SessionPayload {

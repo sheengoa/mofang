@@ -7,9 +7,9 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import IosSelect from "../ui/IosSelect";
-import { Toggle } from "../ui/Toggle";
-import { Icons } from "../Icons";
+import IosSelect from "../../components/ui/IosSelect";
+import { Toggle } from "../../components/ui/Toggle";
+import { Icons } from "../../components/Icons";
 import { computeCustomFireAt, type SchedulePanelProps } from "./useRadialSchedule";
 
 const PANEL_WIDTH = 248;

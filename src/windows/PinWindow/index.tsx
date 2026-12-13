@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { resolveResourceMediaUrl } from "../../domain/mediaUrl";
 import { pinDisplaySize } from "../../domain/screenshotGeometry";
-import { Icons } from "../Icons";
+import { Icons } from "../../components/Icons";
 import "../../styles/screenshot.css";
 
 interface PinData {

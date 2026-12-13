@@ -6,8 +6,8 @@ import { isTextPreviewableFile } from "../../domain/mediaKind";
 import { resolveResourceMediaUrl } from "../../domain/mediaUrl";
 import { captureVideoPosterFrame, loadSavedVideoPosterDataUrl } from "../../domain/videoPoster";
 import { findMatchPositions } from "../../utils/findReplace";
-import { Icons } from "../Icons";
-import { ResourceMediaPlayer } from "../ResourceMedia";
+import { Icons } from "../../components/Icons";
+import { ResourceMediaPlayer } from "../../components/ResourceMedia";
 import { classifyStashPaths } from "./stashFiles";
 
 export interface StashImage {

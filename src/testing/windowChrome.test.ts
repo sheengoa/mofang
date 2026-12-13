@@ -97,7 +97,7 @@ describe("standalone window chrome", () => {
 
   it("loads existing records for the injected destination mode", () => {
     const css = readStyle("clipboard.css");
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
 
     expect(css).toContain(".clipboard-create-stash-picker");
     expect(css).toContain(".clipboard-create-dest-seg");
@@ -141,7 +141,7 @@ describe("standalone window chrome", () => {
 
   it("keeps the clipboard create action bar standalone", () => {
     const css = readStyle("clipboard.css");
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
     const barRule = getRule(css, ".clipboard-create-action-bar");
 
     expect(componentSource).toContain('className="clipboard-create-action-bar"');
@@ -153,7 +153,7 @@ describe("standalone window chrome", () => {
 
   it("keeps native stash editor selection and two-sided image caret anchors", () => {
     const editorRule = getRule(readStyle("clipboard.css"), ".clipboard-create-editor");
-    const componentSource = readSource("../components/ClipboardCreateDialog/StashEditor.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/StashEditor.tsx");
     const mouseDownBlock = componentSource.slice(
       componentSource.indexOf("const handleMouseDown"),
       componentSource.indexOf("const handleClick"),
@@ -173,7 +173,7 @@ describe("standalone window chrome", () => {
   });
 
   it("uses custom rounded chrome for the standalone clipboard window", () => {
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
     const css = readStyle("clipboard.css");
     const libSource = readSource("../../src-tauri/src/lib.rs");
     const createWindowBlock = libSource.slice(
@@ -250,7 +250,7 @@ describe("standalone window chrome", () => {
   });
 
   it("does not auto-hide standalone clipboard create dialog on blur", () => {
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
 
     expect(componentSource).not.toContain('addEventListener("blur"');
     expect(componentSource).not.toContain('removeEventListener("blur"');
@@ -259,7 +259,7 @@ describe("standalone window chrome", () => {
   it("gives resizable borderless windows minimize and maximize controls", () => {
     const controlSource = readSource("../components/WindowControlButtons.tsx");
     const appSource = readSource("../App.tsx");
-    const dialogSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const dialogSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
     const componentsCss = readStyle("components/chrome.css");
     const persistHookSource = readSource("../hooks/usePersistWindowSize.ts");
     const capabilities = JSON.parse(
@@ -299,7 +299,7 @@ describe("standalone window chrome", () => {
   it("collapses shadow-margin chrome while the window is maximized", () => {
     const hookSource = readSource("../hooks/useWindowMaximized.ts");
     const appSource = readSource("../App.tsx");
-    const dialogSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const dialogSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
     const componentsCss = readStyle("components/chrome.css");
 
     expect(hookSource).toContain("onResized");

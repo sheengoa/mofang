@@ -112,7 +112,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // ResourcePage/ResourceDetailPage 的同款断言随阶段 2c 一并启用。
     for (const container of [
       "pages/ClipboardPage/index.tsx",
-      "components/RadialMenu/index.tsx",
+      "windows/RadialMenu/index.tsx",
       "pages/ResourcePage/index.tsx",
     ]) {
       expect(readSource(container), `${container} 应 import domain`).toContain(
@@ -321,7 +321,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 消费方必须经 domain 判定，不得内联「type === 类别」过滤副本。
     for (const consumer of [
       "pages/ClipboardPage/index.tsx",
-      "components/RadialMenu/radialItems.ts",
+      "windows/RadialMenu/radialItems.ts",
       "stores/clipboardStore.ts",
     ]) {
       expect(
@@ -341,8 +341,8 @@ describe("架构守卫：领域规则必须全局共享", () => {
     //（径向菜单的映射在 radialItems.buildCategoryOptions 纯函数内，
     // index.tsx 只保留调用）。
     expect(readSource("pages/ClipboardPage/index.tsx"), "主窗口类别行应从 RECORD_CATEGORY_KEYS 映射").toContain("RECORD_CATEGORY_KEYS.map");
-    expect(readSource("components/RadialMenu/radialItems.ts"), "径向菜单类别行应从 RECORD_CATEGORY_KEYS 映射").toContain("RECORD_CATEGORY_KEYS.map");
-    expect(readSource("components/RadialMenu/index.tsx"), "径向菜单类别行应消费 buildCategoryOptions").toContain("buildCategoryOptions(");
+    expect(readSource("windows/RadialMenu/radialItems.ts"), "径向菜单类别行应从 RECORD_CATEGORY_KEYS 映射").toContain("RECORD_CATEGORY_KEYS.map");
+    expect(readSource("windows/RadialMenu/index.tsx"), "径向菜单类别行应消费 buildCategoryOptions").toContain("buildCategoryOptions(");
   });
 
   it("规则 17：径向条目动作按钮共享基类——按钮机制样式禁止复制", () => {
@@ -374,7 +374,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       css,
       "径向动作按钮的 hover 底色必须定义在共享基类上",
     ).toMatch(/\.radial-menu-item \.radial-menu-item-action:hover\s*\{[^}]*background:\s*var\(--chip-hover-bg\)/);
-    const radialMenu = readSource("components/RadialMenu/index.tsx");
+    const radialMenu = readSource("windows/RadialMenu/index.tsx");
     // 动作区唯一出口是 RadialItemAction 组件（基类挂载 + 冒泡拦截不可
     // 遗漏）：动作区块内禁止裸 <button>，两个既有按钮必须经组件渲染。
     const actionsStart = radialMenu.indexOf('className="radial-menu-item-actions"');
@@ -442,7 +442,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       readSource("pages/ResourcePage/fileView/ResourceCard.tsx"),
       "资源卡必须经共享 CardVisual 渲染预览分支（禁止私有文本预览副本）",
     ).toContain("<CardVisual");
-    const radialItem = readSource("components/RadialMenu/ResourceItemVisual.tsx");
+    const radialItem = readSource("windows/RadialMenu/ResourceItemVisual.tsx");
     expect(
       radialItem.includes("item.textPreviewPath"),
       "径向条目文本预览分支必须消费 item.textPreviewPath 判定字段",
@@ -460,8 +460,8 @@ describe("架构守卫：领域规则必须全局共享", () => {
       "详情页文本展示与编辑目标必须经 domain resourceTextPreviewPath 取材",
     ).toBe(true);
     // 条目映射随拆分收口在 radialItems.ts，预览取材在 useRadialPreview.ts。
-    const radialContainer = readSource("components/RadialMenu/radialItems.ts")
-      + readSource("components/RadialMenu/useRadialPreview.ts");
+    const radialContainer = readSource("windows/RadialMenu/radialItems.ts")
+      + readSource("windows/RadialMenu/useRadialPreview.ts");
     expect(
       radialContainer.includes("item.textPreviewPath"),
       "径向菜单预览面板与文件拖出必须消费 textPreviewPath 判定字段",
@@ -499,7 +499,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       offenders.map(toPosix),
       "保存错误文案/码匹配只允许出现在 utils/resourceSaveError.ts，界面一律 import parseResourceSaveError 或 describeResourceSaveError",
     ).toEqual([]);
-    const createDialog = readSource("components/ClipboardCreateDialog/index.tsx");
+    const createDialog = readSource("windows/ClipboardCreateDialog/index.tsx");
     expect(
       createDialog.includes("parseResourceSaveError"),
       "新建窗口保存失败必须经共享解析器区分可行动错误，禁止一律回退泛化「请重试」",
@@ -534,7 +534,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       "滚动锚点捕获/恢复逻辑必须集中在 utils/scrollAnchor.ts",
     ).toBe(true);
     // 滚动锚点消费随拆分收口在 useRadialScrollAnchor。
-    const radial = readSource("components/RadialMenu/useRadialScrollAnchor.ts");
+    const radial = readSource("windows/RadialMenu/useRadialScrollAnchor.ts");
     expect(
       radial.includes("applyListScrollAnchor") && radial.includes("captureListScrollAnchor"),
       "径向列表必须在 items 更新后恢复同视图滚动停留位置（后台重排不得顶走视口）",
@@ -768,7 +768,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       ["styles/project", 1000],
       ["styles/components", 1000],
       ["styles/resource", 1000],
-      ["components/RadialMenu", 1000],
+      ["windows/RadialMenu", 1000],
       ["pages/ResourcePage/index.tsx", 1000],
       ["pages/ResourcePage/detail/ResourceDetailPage.tsx", 1000],
       ["dev/mock", 1000],

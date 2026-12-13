@@ -82,7 +82,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
-import ClipboardCreateDialog from "../components/ClipboardCreateDialog";
+import ClipboardCreateDialog from "../windows/ClipboardCreateDialog";
 
 // jsdom 不实现 innerText（StashEditor 摘要逻辑依赖），用 textContent 等价替身。
 Object.defineProperty(HTMLElement.prototype, "innerText", {

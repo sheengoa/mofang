@@ -1,10 +1,10 @@
 // 径向菜单资源条目的视觉渲染（叶子组件：props 进、渲染出）。
 import { useTranslation } from "react-i18next";
 import { useClipboardStore } from "../../stores/clipboardStore";
-import { Icons } from "../Icons";
-import { HighlightText } from "../HighlightText";
-import { FileMediaVisual } from "../FileMediaPreview";
-import { InlineTextFilePreview } from "../InlinePreview";
+import { Icons } from "../../components/Icons";
+import { HighlightText } from "../../components/HighlightText";
+import { FileMediaVisual } from "../../components/FileMediaPreview";
+import { InlineTextFilePreview } from "../../components/InlinePreview";
 import { type ResourceMediaKind } from "../../domain/mediaKind";
 
 /** 结构子集 props：避免依赖容器内部的 RadialItem 完整类型。 */

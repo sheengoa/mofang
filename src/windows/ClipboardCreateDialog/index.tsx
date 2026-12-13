@@ -7,16 +7,16 @@ import { getResourceFileName, splitResourceFileName } from "../../domain/fileNam
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { WindowControlButtons } from "../WindowControlButtons";
+import { WindowControlButtons } from "../../components/WindowControlButtons";
 import { useWindowMaximized } from "../../hooks/useWindowMaximized";
 import { resolveDoubleEnterSave } from "../../utils/doubleEnterShortcut";
 import FindReplaceBar from "../../components/FindReplaceBar";
-import { GroupTwistButton } from "../GroupTwistButton";
+import { GroupTwistButton } from "../../components/GroupTwistButton";
 import i18n from "../../i18n";
 import StashEditor, { type StashEditorHandle, type StashFile, type StashImage, type StashVideo } from "./StashEditor";
 import { classifyStashPaths } from "./stashFiles";
 import { resolveStashEditSource } from "../../domain/preview";
-import { WindowResizeHandles } from "../WindowResizeHandles";
+import { WindowResizeHandles } from "../../components/WindowResizeHandles";
 import { usePersistWindowSize } from "../../hooks/usePersistWindowSize";
 import type { ClipboardStorageMode, ResourceFolder } from "../../types";
 import {
@@ -25,7 +25,7 @@ import {
   flattenResourceFolders,
   flattenResourceFoldersVisible,
 } from "../../domain/groups";
-import { HighlightText } from "../HighlightText";
+import { HighlightText } from "../../components/HighlightText";
 import { parseResourceSaveError } from "../../utils/resourceSaveError";
 import {
   getResourceTitle,

@@ -13,10 +13,10 @@ const isPinWindow = params.includes("pin=1");
 
 // 每种窗口只加载自己需要的根组件，避免弹窗窗口解析整套主应用代码。
 const loadRoot = async () => {
-  if (isRadialWindow) return (await import("./components/RadialMenu")).default;
-  if (isClipboardCreateWindow) return (await import("./components/ClipboardCreateDialog")).default;
-  if (isScreenshotOverlay) return (await import("./components/ScreenshotOverlay")).default;
-  if (isPinWindow) return (await import("./components/PinWindow")).default;
+  if (isRadialWindow) return (await import("./windows/RadialMenu")).default;
+  if (isClipboardCreateWindow) return (await import("./windows/ClipboardCreateDialog")).default;
+  if (isScreenshotOverlay) return (await import("./windows/ScreenshotOverlay")).default;
+  if (isPinWindow) return (await import("./windows/PinWindow")).default;
   return (await import("./App")).default;
 };
 

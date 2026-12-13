@@ -6,8 +6,8 @@ import { useTranslation } from "react-i18next";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { Icons } from "../Icons";
-import { HighlightText } from "../HighlightText";
+import { Icons } from "../../components/Icons";
+import { HighlightText } from "../../components/HighlightText";
 import { useRadialPreview } from "./useRadialPreview";
 import { useRadialPaste } from "./useRadialPaste";
 import { useRadialDrag } from "./useRadialDrag";
@@ -32,9 +32,9 @@ import {
   resolveTheme,
   type ThemePreference,
 } from "../../utils/theme";
-import { ContentPreviewPanel } from "../ContentPreviewPanel";
-import { FileMediaVisual } from "../FileMediaPreview";
-import { BackToTopButton } from "../BackToTop";
+import { ContentPreviewPanel } from "../../components/ContentPreviewPanel";
+import { FileMediaVisual } from "../../components/FileMediaPreview";
+import { BackToTopButton } from "../../components/BackToTop";
 import { useBackToTop } from "../../hooks/useBackToTop";
 import { useHorizontalWheelScroll } from "../../hooks/useHorizontalWheelScroll";
 import { useRecordLocale } from "../../hooks/useRecordLocale";
@@ -46,7 +46,7 @@ import { useRadialSchedule } from "./useRadialSchedule";
 import { formatTime } from "../../utils/formatTime";
 import type { ResourceFolder } from "../../types";
 import { findResourceFolder, formatResourceFolderPath, isResourceFolderPath } from "../../domain/groups";
-import { UsageCountBadge } from "../UsageCountBadge";
+import { UsageCountBadge } from "../../components/UsageCountBadge";
 import {
   NAV_TAB_ICONS,
   RADIAL_SEARCH_PLACEHOLDER_KEYS,

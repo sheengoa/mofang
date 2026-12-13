@@ -4,9 +4,9 @@
 // 原样拆出（架构守卫规则 27 行数上限，2026-11-19 径向菜单搜索上线腾位）。
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Icons } from "../Icons";
-import { GroupTwistButton } from "../GroupTwistButton";
-import { HighlightText } from "../HighlightText";
+import { Icons } from "../../components/Icons";
+import { GroupTwistButton } from "../../components/GroupTwistButton";
+import { HighlightText } from "../../components/HighlightText";
 import type { ResourceFolder } from "../../types";
 
 interface ResourceGroupDropdownProps {

@@ -7,7 +7,7 @@
 import { type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useEscClearSearch } from "../../hooks/useEscClearSearch";
-import { Icons } from "../Icons";
+import { Icons } from "../../components/Icons";
 
 interface RadialSearchBarProps {
   value: string;

@@ -109,9 +109,9 @@ describe("integration regressions", () => {
     // 参数（与主窗口资源页同链路），且本地不再二次过滤——否则退回
     // 「只搜标题/预览」并误删仅文件正文命中的条目。快捷输入短语全量
     // 在本地，保持 filterItemsByQuery 本地过滤。
-    const indexSource = readSource("../components/RadialMenu/index.tsx");
-    const itemsSource = readSource("../components/RadialMenu/radialItems.ts");
-    const searchSessionSource = readSource("../components/RadialMenu/useRadialBackendSearch.ts");
+    const indexSource = readSource("../windows/RadialMenu/index.tsx");
+    const itemsSource = readSource("../windows/RadialMenu/radialItems.ts");
+    const searchSessionSource = readSource("../windows/RadialMenu/useRadialBackendSearch.ts");
 
     // 防抖透传链（收口于 useRadialBackendSearch）：剪藏/资源 tab 经
     // setSearch + loadRecords 走后端。
@@ -209,14 +209,14 @@ describe("integration regressions", () => {
   });
 
   it("keeps standalone clipboard create language in sync", () => {
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
 
     expect(componentSource).toContain('get_setting", { key: "language"');
     expect(componentSource).toContain("i18n.changeLanguage");
   });
 
   it("preserves the create-window draft on bare wake, resets on contextual wake", () => {
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
 
     // clipboard-create-show 监听必须按上下文分流：裸唤起（storage_mode
     // 为空的快捷键/最小化还原）保留草稿续写，只有带上下文的唤起才清空。
@@ -235,7 +235,7 @@ describe("integration regressions", () => {
     // 分组加载与库同步随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
     const groupChipsSource = readSource("../pages/ResourcePage/fileView/ResourceGroupChips.tsx");
-    const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const componentSource = readSource("../windows/ClipboardCreateDialog/index.tsx");
 
     expect(dbSource).toContain("DROP TABLE IF EXISTS resource_groups");
     // 列表 / 重命名 / 删除分组都做目录 IO（遍历、改名、搬移），命令壳是
@@ -371,7 +371,7 @@ describe("integration regressions", () => {
     expect(radialCssSource).toContain("radial-preview-out");
     expect(radialCssSource).toContain("preview-closing");
     expect(radialCssSource).toContain("radial-main-in");
-    const radialMenuSource = readSource("../components/RadialMenu/index.tsx");
+    const radialMenuSource = readSource("../windows/RadialMenu/index.tsx");
     expect(radialMenuSource).toContain("previewClosing");
     expect(radialMenuSource).toContain("collapsePreview(false)");
 
@@ -454,7 +454,7 @@ describe("integration regressions", () => {
   it("keeps the resource library independent from clipboard history", () => {
     const appSource = readSource("../App.tsx");
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
-    const radialMenu = readSource("../components/RadialMenu/index.tsx");
+    const radialMenu = readSource("../windows/RadialMenu/index.tsx");
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
 
     expect(appSource).toContain('titleKey: "tabs.resources"');
@@ -487,13 +487,13 @@ describe("integration regressions", () => {
     // 「记住上次模式」：手动切换即持久化，打开菜单恢复；用户先一步
     // 手动切换时，异步返回的记忆 tab 不得覆盖用户选择。
     // 切换与记忆实现随拆分收口在 useRadialTabs。
-    const radialTabs = readSource("../components/RadialMenu/useRadialTabs.ts");
+    const radialTabs = readSource("../windows/RadialMenu/useRadialTabs.ts");
     expect(radialTabs).toContain('key: RADIAL_LAST_TAB_SETTING');
     expect(radialTabs).toContain("restoreLastTab");
     expect(radialTabs).toContain("if (tabTouchedRef.current) return;");
     // 快捷输入 tab 激活即回到「全部」并重载（聚合查询 list_all_phrases）。
     // 条目映射随拆分收口在 radialItems.ts。
-    expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("buildAllPhraseItems");
+    expect(readSource("../windows/RadialMenu/radialItems.ts")).toContain("buildAllPhraseItems");
     expect(radialTabs).toContain("loadPhrases(ALL_PHRASES_GROUP_ID)");
     // 资源 tab 依据记忆的分组位置加载（跨重启持久化），不再强制重置为"全部"。
     expect(radialTabs).toContain('useClipboardStore.getState().loadRecords(false, "resources", remembered)');
@@ -508,13 +508,13 @@ describe("integration regressions", () => {
     // 类别过滤已收进 domain/records（recordMatchesCategory 含收藏语义，
     // 与主窗口共用；内联的 resources 分支不再存在——架构守卫规则 16）。
     // recordMatchesCategory 消费随映射拆分收口在 radialItems.ts（守卫规则 16）。
-    expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("recordMatchesCategory(r, clipboardCategory)");
+    expect(readSource("../windows/RadialMenu/radialItems.ts")).toContain("recordMatchesCategory(r, clipboardCategory)");
     // 类别 chips 键序映射同在 radialItems.buildCategoryOptions，index 只保留调用。
-    expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("RECORD_CATEGORY_KEYS.map");
+    expect(readSource("../windows/RadialMenu/radialItems.ts")).toContain("RECORD_CATEGORY_KEYS.map");
     expect(radialMenu).toContain("buildCategoryOptions(");
     // isResourceRecord 过滤与 isContentPreviewAvailable 判定随映射收口在 radialItems.ts。
-    expect(readSource("../components/RadialMenu/radialItems.ts")).toContain(".filter((r) => isResourceRecord(r))");
-    expect(readSource("../components/RadialMenu/radialItems.ts")).toContain("isContentPreviewAvailable");
+    expect(readSource("../windows/RadialMenu/radialItems.ts")).toContain(".filter((r) => isResourceRecord(r))");
+    expect(readSource("../windows/RadialMenu/radialItems.ts")).toContain("isContentPreviewAvailable");
     expect(radialMenu).not.toContain("previewAvailable: true");
   });
 
@@ -641,8 +641,8 @@ describe("integration regressions", () => {
   it("renders resource list card images from backend thumbnails", () => {
     const mediaSource = readSource("../components/ResourceMedia.tsx");
     const cardSource = readSource("../pages/ResourcePage/fileView/ResourceCard.tsx");
-    const radialSource = readSource("../components/RadialMenu/index.tsx")
-      + readSource("../components/RadialMenu/ResourceItemVisual.tsx")
+    const radialSource = readSource("../windows/RadialMenu/index.tsx")
+      + readSource("../windows/RadialMenu/ResourceItemVisual.tsx")
       // 径向图片条目的横幅经共享 FileMediaVisual 渲染（内含 ResourceFileImage 缩略图管线）。
       + readSource("../components/FileMediaPreview.tsx");
     const radialStyles = readSource("../styles/radial-menu.css");
@@ -681,7 +681,7 @@ describe("integration regressions", () => {
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     // 库路径加载与切换随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
-    const createDialog = readSource("../components/ClipboardCreateDialog/index.tsx");
+    const createDialog = readSource("../windows/ClipboardCreateDialog/index.tsx");
     const pruneBlock = dbSource.slice(
       dbSource.indexOf("pub fn prune_old_records"),
       // 锚点随命令壳改 async 更新（2026-12-09：列表查询卸载到阻塞线程池）。
@@ -735,7 +735,7 @@ describe("integration regressions", () => {
   it("expands the radial preview without any window geometry change", () => {
     const radialStyles = readSource("../styles/radial-menu.css");
     // 预览展开/收起流程收口在 useRadialPreview（2026-11-14 拆分）。
-    const radialMenu = readSource("../components/RadialMenu/useRadialPreview.ts");
+    const radialMenu = readSource("../windows/RadialMenu/useRadialPreview.ts");
     const shortcutSource = readShortcutSource();
     const libSource = readSource("../../src-tauri/src/lib.rs");
 
@@ -801,7 +801,7 @@ describe("integration regressions", () => {
   it("keeps the content panel for radial menu and uses inline previews on the main page", () => {
     const pageSource = readSource("../pages/ClipboardPage/index.tsx");
     const cardSource = readSource("../pages/ClipboardPage/ClipboardCard.tsx");
-    const radialMenu = readSource("../components/RadialMenu/index.tsx");
+    const radialMenu = readSource("../windows/RadialMenu/index.tsx");
     const previewPanel = readSource("../components/ContentPreviewPanel.tsx");
     const previewLoader = readSource("../domain/preview.ts");
     const clipboardStyles = readSource("../styles/clipboard.css");
@@ -849,14 +849,14 @@ describe("integration regressions", () => {
     const dragSource = readSource("../../src-tauri/src/radial_drag.rs");
     const libSource = readSource("../../src-tauri/src/lib.rs");
     const shortcutSource = readShortcutSource();
-    const radialMenu = readSource("../components/RadialMenu/index.tsx");
+    const radialMenu = readSource("../windows/RadialMenu/index.tsx");
     const pageSource = readSource("../pages/ClipboardPage/index.tsx");
     const cardSource = readSource("../pages/ClipboardPage/ClipboardCard.tsx");
     const previewPanel = readSource("../components/ContentPreviewPanel.tsx");
     const radialStyles = readSource("../styles/radial-menu.css");
     const radialDrag = readSource("../utils/radialDrag.ts");
     // 拖拽子系统随拆分收口在 useRadialDrag（2026-11-14），index 只消费 hook 出口。
-    const radialDragHook = readSource("../components/RadialMenu/useRadialDrag.ts");
+    const radialDragHook = readSource("../windows/RadialMenu/useRadialDrag.ts");
     const pointerDownBlock = radialDragHook.slice(
       radialDragHook.indexOf("const handleItemPointerDown"),
       radialDragHook.indexOf("const handleItemPointerMove"),
@@ -968,7 +968,7 @@ describe("integration regressions", () => {
     expect(radialMenu).not.toContain("setPointerCapture");
     expect(radialMenu).not.toContain("releasePointerCapture");
     // 拖拽让路守卫（dragActive/nativeDrag 即退）随预览拆分收口在 useRadialPreview。
-    expect(readSource("../components/RadialMenu/useRadialPreview.ts")).toContain(
+    expect(readSource("../windows/RadialMenu/useRadialPreview.ts")).toContain(
       "if (dragActiveRef.current || nativeDragRef.current)",
     );
     expect(radialMenu).toContain("data-radial-drag-source={item.dragSource}");
@@ -979,7 +979,7 @@ describe("integration regressions", () => {
     expect(radialDragHook).toContain('closest("[data-radial-preview-trigger]")');
     expect(radialMenu).toContain("{preview && (");
     // togglePreview 实现随预览拆分收口在 useRadialPreview，index 消费 hook 返回值。
-    expect(readSource("../components/RadialMenu/useRadialPreview.ts")).toContain(
+    expect(readSource("../windows/RadialMenu/useRadialPreview.ts")).toContain(
       "const togglePreview = useCallback",
     );
     expect(radialMenu).toContain("aria-expanded={preview?.itemId === item.id}");
@@ -1175,10 +1175,10 @@ describe("integration regressions", () => {
     // fire-and-forget invoke 一律带 catch（此前 11 处 void invoke 直弃，
     // 失败产生 Unhandled Rejection）；隐藏菜单类失败可静默，但必须接住。
     for (const file of [
-      "../components/RadialMenu/index.tsx",
-      "../components/RadialMenu/useRadialDrag.ts",
-      "../components/RadialMenu/useRadialPaste.ts",
-      "../components/RadialMenu/useRadialSchedule.ts",
+      "../windows/RadialMenu/index.tsx",
+      "../windows/RadialMenu/useRadialDrag.ts",
+      "../windows/RadialMenu/useRadialPaste.ts",
+      "../windows/RadialMenu/useRadialSchedule.ts",
     ]) {
       expect(
         readSource(file),

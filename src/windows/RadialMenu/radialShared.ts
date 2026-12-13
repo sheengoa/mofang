@@ -3,7 +3,7 @@
 // 逻辑仍在 index.tsx 与同目录各 useRadial*.ts。仅供本目录内部使用。
 
 import { invoke } from "@tauri-apps/api/core";
-import { Icons } from "../Icons";
+import { Icons } from "../../components/Icons";
 import { useSettingsStore } from "../../stores/settingsStore";
 import type { RadialDragKind, RadialDragSource } from "../../utils/radialDrag";
 import type { RadialPreviewDirection, RadialPreviewSegment } from "../../domain/preview";

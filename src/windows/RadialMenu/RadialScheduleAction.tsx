@@ -3,7 +3,7 @@
 // 与时钟图标，条目 JSX 里保持单行使用以守住 index.tsx 行数预算。
 import type { ComponentProps } from "react";
 import RadialItemAction from "./RadialItemAction";
-import { Icons } from "../Icons";
+import { Icons } from "../../components/Icons";
 
 export default function RadialScheduleAction({
   onClick,

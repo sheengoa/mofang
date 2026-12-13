@@ -2,7 +2,7 @@
 // 渲染顺序，视觉第 N 条 = items[N-1]），三 tab 通用。粘贴复用
 // handleItemPaste 单条路径（收起 → 隐藏 → 归还焦点 → 粘贴），语义等同
 // 左键单击（pasteLeftClick 主模式）。自 index.tsx 拆出独立 hook（架构
-// 守卫规则 27：components/RadialMenu 上限 1000 行，index 已近顶格）；
+// 守卫规则 27：windows/RadialMenu 上限 1000 行，index 已近顶格）；
 // document 级 keydown 自持，不与 index 的 Esc 处理器耦合。
 
 // 与「呼出即聚焦搜索框」（index show 处理器 searchInputRef.focus()，
