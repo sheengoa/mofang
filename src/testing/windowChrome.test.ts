@@ -155,6 +155,9 @@ describe("standalone window chrome", () => {
   it("keeps native stash editor selection and two-sided image caret anchors", () => {
     const editorRule = getRule(readStyle("clipboard.css"), ".clipboard-create-editor");
     const componentSource = readSource("../windows/ClipboardCreateDialog/StashEditor.tsx");
+    // 4g 拆分后编辑器纯机制落 StashEditorModel.ts：断言内容不变，只把
+    // 机制字面量的读取路径跟着代码改指新文件。
+    const modelSource = readSource("../windows/ClipboardCreateDialog/StashEditorModel.ts");
     const mouseDownBlock = componentSource.slice(
       componentSource.indexOf("const handleMouseDown"),
       componentSource.indexOf("const handleClick"),
@@ -164,13 +167,13 @@ describe("standalone window chrome", () => {
     expect(editorRule).toContain("-webkit-user-select: text");
     expect(mouseDownBlock).not.toContain("preventDefault");
     expect(componentSource).not.toContain("getLastContentRect");
-    expect(componentSource).toContain("marker.before(createCaretAnchor())");
-    expect(componentSource).toContain("marker.after(createCaretAnchor())");
+    expect(modelSource).toContain("marker.before(createCaretAnchor())");
+    expect(modelSource).toContain("marker.after(createCaretAnchor())");
     expect(componentSource).toContain("if (editor) removeOrphanCaretAnchors(editor)");
-    expect(componentSource).toContain("node.deleteData(index, CARET_ANCHOR.length)");
-    expect(componentSource).toContain("node.insertData(node.length, CARET_ANCHOR)");
-    expect(componentSource).toContain('marker.textContent = `[Image #${index + 1}]`;');
-    expect(componentSource).toContain('.replaceAll(CARET_ANCHOR, "")');
+    expect(modelSource).toContain("node.deleteData(index, CARET_ANCHOR.length)");
+    expect(modelSource).toContain("node.insertData(node.length, CARET_ANCHOR)");
+    expect(modelSource).toContain('marker.textContent = `[Image #${index + 1}]`;');
+    expect(modelSource).toContain('.replaceAll(CARET_ANCHOR, "")');
   });
 
   it("uses custom rounded chrome for the standalone clipboard window", () => {
