@@ -130,7 +130,8 @@ describe("ProjectAssetPicker", () => {
     // 追加页走 offset 推进，且不再出现「显示更多」（末页 30 < 500）
     expect(invokeMock.mock.calls.some(([, args]) => args?.offset === PAGE)).toBe(true);
     expect(screen.queryByText("显示更多")).toBeNull();
-  });
+    // jsdom 里渲染 500+ 条，单独跑约 2s；全量并行且机器吃紧时会超过 5s 缺省上限。
+  }, 20_000);
 
   it("搜索防抖后走后端并重置分页", async () => {
     allRecords = [
