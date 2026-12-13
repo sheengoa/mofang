@@ -13,7 +13,7 @@
 // 历史兼容：旧版本把回收站文件放在库外隐藏目录（.<库名>.trash）或库内
 // .trash，启动迁移会把它们改送系统回收站；迁移前的行仍按旧桶位置恢复
 // （resolve_trash_bucket / find_file_in_bucket / move_trash_files_back）。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::{params, params_from_iter};
 use tauri::{AppHandle, Emitter, Manager, Runtime};

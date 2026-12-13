@@ -67,7 +67,7 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
 
-    let now_ms = crate::clock::now_ms();
+    let now_ms = crate::infra::clock::now_ms();
     let global_model = read_setting(conn, "ai_model");
     let mut targets: Vec<ChannelTarget> = Vec::new();
     let mut usable_rows = 0usize;
@@ -96,7 +96,7 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
             Ok(m) => m,
             Err(_) => continue, // 无可用模型的渠道剔除，不阻断其余渠道
         };
-        let api_key = match crate::secret::open(api_key) {
+        let api_key = match crate::infra::secret::open(api_key) {
             Ok(key) => key,
             Err(reason) => {
                 log::warn!("[ai] 渠道 {name} 的 Key 解不开，已剔出调度：{reason}");
@@ -121,7 +121,7 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
     }
     if targets.is_empty() {
         return Err(if locked_rows > 0 && locked_rows == usable_rows {
-            format!("启用渠道的{}", crate::secret::LOCKED_HINT)
+            format!("启用渠道的{}", crate::infra::secret::LOCKED_HINT)
         } else if usable_rows > 0 {
             "渠道都没有可用模型：请在渠道或 设置 → 画布 → 生成默认值 里填写模型".to_string()
         } else if disabled_rows == 0 && cooldown_rows > 0 {
@@ -146,7 +146,7 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
             let picked: Vec<ChannelTarget> = targets.into_iter().filter(|t| t.id == sched.manual_channel_id).collect();
             if picked.is_empty() {
                 if locked_ids.iter().any(|locked| locked == &sched.manual_channel_id) {
-                    return Err(format!("手动指定渠道的{}", crate::secret::LOCKED_HINT));
+                    return Err(format!("手动指定渠道的{}", crate::infra::secret::LOCKED_HINT));
                 }
                 return Err("手动指定的渠道当前不可用（不存在、已停用或冷却中）：请到 设置 → 画布 检查或恢复".to_string());
             }
@@ -222,7 +222,7 @@ pub(super) fn classify_failure(message: &str) -> &'static str {
 }
 
 pub(super) fn mark_channel_failure(conn: &rusqlite::Connection, channel_id: &str, kind: &str, sched: &Scheduling, message: &str) {
-    let now = crate::clock::now_rfc3339();
+    let now = crate::infra::clock::now_rfc3339();
     let update = match kind {
         "auth" if sched.auto_disable_auth => conn.execute(
             "UPDATE ai_channels SET status = 'auto_disabled', last_error = ?1, updated_at = ?2 WHERE id = ?3",
@@ -230,7 +230,7 @@ pub(super) fn mark_channel_failure(conn: &rusqlite::Connection, channel_id: &str
         ),
         "rate" => conn.execute(
             "UPDATE ai_channels SET cooldown_until_ms = ?1, last_error = ?2, updated_at = ?3 WHERE id = ?4",
-            params![crate::clock::now_ms() + sched.cooldown_ms, message, now, channel_id],
+            params![crate::infra::clock::now_ms() + sched.cooldown_ms, message, now, channel_id],
         ),
         _ => conn.execute(
             "UPDATE ai_channels SET last_error = ?1, updated_at = ?2 WHERE id = ?3",
@@ -245,7 +245,7 @@ pub(super) fn mark_channel_failure(conn: &rusqlite::Connection, channel_id: &str
 /// 真实生成的耗时按渠道做 EMA（旧值 70% + 新值 30%）：让「延迟优先 /
 /// 综合最优」随真实使用自校准，主动测速只做初始标定。
 pub(super) fn record_channel_latency(conn: &rusqlite::Connection, channel_id: &str, latency_ms: u64) {
-    let now = crate::clock::now_rfc3339();
+    let now = crate::infra::clock::now_rfc3339();
     if let Err(error) = conn.execute(
         "UPDATE ai_channels SET last_latency_ms = \
          CASE WHEN last_latency_ms IS NULL THEN ?1 ELSE (last_latency_ms * 7 + ?1 * 3) / 10 END, \

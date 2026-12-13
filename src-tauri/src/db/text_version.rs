@@ -7,7 +7,7 @@
 // 懒检测对齐——文件内容 ≠ 顶端版本即补记一版「外部修改」，修改前的内容
 // 自然就在上一版。还原直接复用正文写入通道，还原动作本身也记一版，
 // 还原永远可逆，无需确认框。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Manager, Runtime};

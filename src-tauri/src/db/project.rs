@@ -7,7 +7,7 @@
 // 应保留并降级（素材退为散件、场景实例只剩标题），而不是级联消失；
 // SQLite 的 ON DELETE SET DEFAULT 会因 '' 非法父行拒绝 DELETE，故
 // 降级由应用层在删除命令内显式 UPDATE（见 detach_assets_before_delete）。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Emitter, Runtime};
@@ -1838,7 +1838,7 @@ pub(crate) fn import_file_into_library_opts<R: Runtime>(
     if relative.is_empty() {
         return Err("目标路径无效".to_string());
     }
-    let kind = crate::media_kind::media_kind_for_path(&dest).as_str().to_string();
+    let kind = crate::media::media_kind::media_kind_for_path(&dest).as_str().to_string();
     let name = dest
         .file_name()
         .map(|file_name| file_name.to_string_lossy().to_string())

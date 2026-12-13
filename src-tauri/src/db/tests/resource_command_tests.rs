@@ -2256,7 +2256,7 @@
         let group = root.join("分镜提词");
         std::fs::create_dir_all(&group).unwrap();
 
-        let result = crate::clipboard::save_stash_record_inner(
+        let result = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             "命名内容".to_string(),
@@ -2272,7 +2272,7 @@
         assert_eq!(path.file_name().unwrap().to_str().unwrap(), "我的提示词.txt");
         assert!(path.is_file());
 
-        let conflict = crate::clipboard::save_stash_record_inner(
+        let conflict = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             "另一段内容".to_string(),
@@ -2299,7 +2299,7 @@
         );
 
         let record_id = result["id"].as_str().unwrap().to_string();
-        let updated = crate::clipboard::save_stash_record_inner(
+        let updated = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             Some(record_id),
             "改后的内容".to_string(),
@@ -2323,7 +2323,7 @@
         let group = root.join("分镜提词");
         std::fs::create_dir_all(&group).unwrap();
 
-        let saved = crate::clipboard::save_stash_record_inner(
+        let saved = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             "原始内容".to_string(),
@@ -2339,7 +2339,7 @@
         assert!(Path::new(&original_path).is_file());
 
         let record_id = saved["id"].as_str().unwrap().to_string();
-        let updated = crate::clipboard::save_stash_record_inner(
+        let updated = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             Some(record_id),
             "改后的内容".to_string(),
@@ -2384,7 +2384,7 @@
         let external = root.join("外部素材.txt");
         std::fs::write(&external, "附件内容").unwrap();
 
-        let saved = crate::clipboard::save_stash_record_inner(
+        let saved = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             "原始正文[File #1]".to_string(),
@@ -2409,7 +2409,7 @@
         assert!(Path::new(&original_path).is_file());
 
         let record_id = saved["id"].as_str().unwrap().to_string();
-        let updated = crate::clipboard::save_stash_record_inner(
+        let updated = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             Some(record_id.clone()),
             "改后的正文[File #1]".to_string(),
@@ -2453,7 +2453,7 @@
         let content =
             "【全局设定】基础环境与质感：深夜大排档后厨的灶台区，不锈钢灶台与排烟罩，真实物理质感，灶火橙色光恒定；全片只有这一口炒锅在灶上。"
                 .repeat(5);
-        let result = crate::clipboard::save_stash_record_inner(
+        let result = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             content,
@@ -2484,7 +2484,7 @@
         let nested = root.join("分镜提词").join("seedance");
         std::fs::create_dir_all(&nested).unwrap();
 
-        let result = crate::clipboard::save_stash_record_inner(
+        let result = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             "嵌套分组内容".to_string(),
@@ -2532,7 +2532,7 @@
             base64::engine::general_purpose::STANDARD.encode(png.into_inner())
         );
 
-        let result = crate::clipboard::save_stash_record_inner(
+        let result = crate::clipboard::clipboard::save_stash_record_inner(
             app.handle(),
             None,
             "\u{FFFC}".to_string(),

@@ -58,17 +58,17 @@ fn handle_client(mut stream: UnixStream, app: &AppHandle) {
         }
         "radial" => {
             log::info!("[ipc] show radial menu");
-            crate::shortcut::show_radial_menu(app);
+            crate::platform::shortcut::show_radial_menu(app);
             let _ = writeln!(stream, "ok");
         }
         "new-clipboard" => {
             log::info!("[ipc] show clipboard create dialog");
-            crate::shortcut::show_clipboard_create(app, None, None);
+            crate::platform::shortcut::show_clipboard_create(app, None, None);
             let _ = writeln!(stream, "ok");
         }
         "screenshot" => {
             log::info!("[ipc] start screenshot session");
-            crate::screenshot::trigger(app);
+            crate::ingest::screenshot::trigger(app);
             let _ = writeln!(stream, "ok");
         }
         "ping" => {

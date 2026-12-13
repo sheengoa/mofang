@@ -98,7 +98,7 @@ pub(crate) fn migrate_legacy_ai_channels(conn: &Connection) {
         let model = if *protocol == "openai" { read("ai_model") } else { String::new() };
         // 封存不可用时跳过这条（旧设置项原样留着，下次启动再迁）——绝不把
         // 明文 Key 写进渠道表。
-        let sealed = match crate::secret::seal(&key) {
+        let sealed = match crate::infra::secret::seal(&key) {
             Ok(sealed) => sealed,
             Err(error) => {
                 log::error!("封存旧 {protocol} 渠道 Key 失败，暂不迁移：{error}");
@@ -147,10 +147,10 @@ pub(crate) fn seal_plaintext_api_keys(conn: &Connection) {
     };
     let mut sealed_rows = Vec::new();
     for (id, key) in rows {
-        if crate::secret::is_sealed(&key) {
+        if crate::infra::secret::is_sealed(&key) {
             continue;
         }
-        match crate::secret::seal(key.trim()) {
+        match crate::infra::secret::seal(key.trim()) {
             Ok(sealed) => sealed_rows.push((id, sealed)),
             Err(error) => {
                 log::error!("补封渠道 {id} 的 Key 失败，本次不动任何行：{error}");
@@ -204,7 +204,7 @@ fn scrub_plaintext_remnants(conn: &Connection) {
 
 fn row_to_channel(row: &rusqlite::Row) -> rusqlite::Result<Value> {
     let stored: String = row.get(4)?;
-    let key = crate::secret::key_status(&stored);
+    let key = crate::infra::secret::key_status(&stored);
     Ok(json!({
         "id": row.get::<_, String>(0)?,
         "name": row.get::<_, String>(1)?,
@@ -324,7 +324,7 @@ pub fn create_ai_channel(
         return Err("API Key 不能为空".to_string());
     }
     let api_key =
-        crate::secret::seal(&api_key).map_err(|error| format!("API Key 封存失败：{error}"))?;
+        crate::infra::secret::seal(&api_key).map_err(|error| format!("API Key 封存失败：{error}"))?;
     let price = normalize_price(price)?;
     let currency = currency.trim().to_string();
     let currency = if currency.is_empty() {
@@ -434,7 +434,7 @@ pub(crate) fn update_channel_row(conn: &Connection, id: &str, input: &ChannelUpd
     let new_key = if new_key.is_empty() {
         None
     } else {
-        Some(crate::secret::seal(&new_key).map_err(|error| format!("API Key 封存失败：{error}"))?)
+        Some(crate::infra::secret::seal(&new_key).map_err(|error| format!("API Key 封存失败：{error}"))?)
     };
     let affected = if let Some(sealed_key) = new_key {
         conn.execute(

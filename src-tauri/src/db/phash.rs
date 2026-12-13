@@ -23,7 +23,7 @@ use base64::Engine as _;
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::db::{get_setting_sync, DbState};
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 
 /// 单文件大小上限（与 OCR 同值）：超大图解码慢且收益低，归失败终态。
 const PHASH_FILE_MAX_BYTES: u64 = 20 * 1024 * 1024;
@@ -152,7 +152,7 @@ fn cluster_hashes(hashes: &[Vec<u8>], threshold: u32) -> Vec<(Vec<usize>, u32)> 
 // ── 回填扫描（ocr.rs 同骨架） ───────────────────────────────
 
 fn is_image_path(path: &str) -> bool {
-    crate::media_kind::media_kind_for_path(Path::new(path)) == crate::media_kind::MediaKind::Image
+    crate::media::media_kind::media_kind_for_path(Path::new(path)) == crate::media::media_kind::MediaKind::Image
 }
 
 /// 拉取一批待哈希行并在库内就地分诊（判别口径与 ocr::scan_batch 一致）：

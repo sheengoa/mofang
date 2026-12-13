@@ -477,7 +477,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 曾把它吞成「保存失败，请重试」，用户重试永远失败。可行动错误（重名/
     // 分组失效/命名非法）必须经共享解析器转译后提示；错误文案的结构知识
     // 只允许存在于 utils/resourceSaveError.ts，防止各界面复制粘贴 startsWith。
-    // 2026-12-05 起后端加稳定码前缀（src-tauri/src/error_code.rs），解析器
+    // 2026-12-05 起后端加稳定码前缀（src-tauri/src/infra/error_code.rs），解析器
     // 按码分发、旧子串匹配降级为兼容回退——码名与线格式双端对拍。
     const parser = readSource("utils/resourceSaveError.ts");
     expect(
@@ -935,8 +935,8 @@ describe("架构守卫：领域规则必须全局共享", () => {
     const exempted = new Set<string>([
       "src-tauri/src/db/resource.rs",
       "src-tauri/src/db/project.rs",
-      "src-tauri/src/paste.rs",
-      "src-tauri/src/clipboard.rs",
+      "src-tauri/src/clipboard/paste.rs",
+      "src-tauri/src/clipboard/clipboard.rs",
       "src-tauri/src/db/tests/resource_command_tests.rs",
     ]);
     const rustRoot = resolve(projectRoot, "src-tauri", "src");

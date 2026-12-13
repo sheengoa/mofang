@@ -25,8 +25,8 @@
 // ——每周节奏下错过多个周期也只补当前这一份）。手动导出进行中本轮
 // 跳过（BackupState::is_exporting），下个 tick 重试；反向（自动进行中
 // 用户手动导出）不拦——用户操作优先，两路写不同目标文件互不破坏。
-use crate::backup::BackupState;
-use crate::clock;
+use crate::db::backup::BackupState;
+use crate::infra::clock;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -162,8 +162,8 @@ fn run_auto_backup<R: Runtime>(
         // AUTO_RUNNING 与手动导出检查承担）。备份密码每轮重读（与手动
         // 导出同一把，backup.rs），非空即加密导出（产物 .zip.age）。
         let cancel = AtomicBool::new(false);
-        let passphrase = crate::backup::backup_passphrase(app);
-        let files = crate::backup::export_backup_internal(
+        let passphrase = crate::db::backup::backup_passphrase(app);
+        let files = crate::db::backup::export_backup_internal(
             app,
             &target,
             true,
@@ -193,7 +193,7 @@ fn run_auto_backup<R: Runtime>(
             log::warn!("[auto_backup] backup failed ({reason}): {e}");
             // 备份是静默后台动作，失败必须让用户知道——否则「以为有备份」
             // 比没有备份更危险。通知尽力而为（同 scheduler 通道）。
-            crate::scheduler::notify_desktop(app, "自动备份失败", &format!("整库自动备份未完成：{e}"));
+            crate::clipboard::scheduler::notify_desktop(app, "自动备份失败", &format!("整库自动备份未完成：{e}"));
         }
     }
     result
@@ -239,7 +239,7 @@ pub(crate) fn spawn(app: &AppHandle) {
 /// 选择自动备份目录。
 #[tauri::command]
 pub async fn select_backup_folder(app: AppHandle) -> Result<String, String> {
-    crate::dialog::dialog_path(&app, |dialog, tx| {
+    crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog.pick_folder(move |path| {
             let _ = tx.send(path);
         });

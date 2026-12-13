@@ -327,28 +327,28 @@
                 ("root.txt".to_string(), "".to_string()),
             ]
         );
-        assert!(crate::media_kind::is_text_extension(&root.join("README.MD")));
+        assert!(crate::media::media_kind::is_text_extension(&root.join("README.MD")));
         // 扫描产物不再携带媒体分类（入库统一 type='file'，渲染期按路径
         // 判定）；分类器行为属于 media_kind 模块，这里保留代表性扩展名
         // 与未知扩展名的兜底断言。
         assert_eq!(
-            crate::media_kind::media_kind_for_path(&root.join("References/image.PNG")).as_str(),
+            crate::media::media_kind::media_kind_for_path(&root.join("References/image.PNG")).as_str(),
             "image"
         );
         assert_eq!(
-            crate::media_kind::media_kind_for_path(&root.join("References/movie.mp4")).as_str(),
+            crate::media::media_kind::media_kind_for_path(&root.join("References/movie.mp4")).as_str(),
             "video"
         );
         assert_eq!(
-            crate::media_kind::media_kind_for_path(&root.join("References/sound.ogg")).as_str(),
+            crate::media::media_kind::media_kind_for_path(&root.join("References/sound.ogg")).as_str(),
             "audio"
         );
         assert_eq!(
-            crate::media_kind::media_kind_for_path(&root.join("References/notes.tmp")).as_str(),
+            crate::media::media_kind::media_kind_for_path(&root.join("References/notes.tmp")).as_str(),
             "text"
         );
         assert_eq!(
-            crate::media_kind::media_kind_for_path(&root.join("unknown.bin")).as_str(),
+            crate::media::media_kind::media_kind_for_path(&root.join("unknown.bin")).as_str(),
             "file"
         );
         let _ = std::fs::remove_dir_all(root);

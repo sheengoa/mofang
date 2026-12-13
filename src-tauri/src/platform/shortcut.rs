@@ -396,8 +396,8 @@ pub fn refresh_win_hook_combos(app: &AppHandle) {
 // ── A2 拆分：窗口域各归其位 ────────────────────────────────
 // 径向窗口 / 粘贴创建窗口 / Windows 键盘钩子分别独立成文件；
 // 此处再导出保持既有 `shortcut::` 调用点与命令注册路径不变。
-pub(crate) use crate::clipboard_create_window::*;
-pub(crate) use crate::radial_window::*;
+pub(crate) use crate::windows::clipboard_create_window::*;
+pub(crate) use crate::windows::radial_window::*;
 #[cfg(target_os = "windows")]
-use crate::win_hook;
+use crate::platform::win_hook;
 

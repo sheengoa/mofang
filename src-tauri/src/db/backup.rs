@@ -13,7 +13,7 @@
 use crate::db::{
     get_resource_library_dir, get_storage_dir, paths_overlap, DbState, MIGRATED_BUSINESS_TABLES,
 };
-use crate::clock::{now_ms, now_rfc3339};
+use crate::infra::clock::{now_ms, now_rfc3339};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
@@ -495,7 +495,7 @@ pub fn import_backup_internal<R: Runtime>(
         return Err("备份包含资源库，请选择库恢复位置".to_string());
     }
 
-    let data_dir = crate::app_dirs::data_dir(app)
+    let data_dir = crate::infra::app_dirs::data_dir(app)
         .map_err(|e| format!("定位应用数据目录失败: {e}"))?;
     // 暂存目录名带 uuid：毫秒时间戳在并行测试（共享 mock app_data_dir）
     // 与程序化连续导入下可能撞名，互相覆盖/清理对方的暂存库。
@@ -804,7 +804,7 @@ pub fn cancel_backup_export(app: AppHandle) -> bool {
 /// age 双扩展名）。
 #[tauri::command]
 pub async fn select_backup_save_path(app: AppHandle) -> Result<String, String> {
-    crate::dialog::dialog_path(&app, |dialog, tx| {
+    crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog
             .add_filter("备份文件", &["zip", "age"])
             .set_file_name(
@@ -820,7 +820,7 @@ pub async fn select_backup_save_path(app: AppHandle) -> Result<String, String> {
 /// 选择要导入的备份文件（zip 与加密备份 age 双扩展名）。
 #[tauri::command]
 pub async fn select_backup_zip_path(app: AppHandle) -> Result<String, String> {
-    crate::dialog::dialog_path(&app, |dialog, tx| {
+    crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog
             .add_filter("备份文件", &["zip", "age"])
             .pick_file(move |path| {

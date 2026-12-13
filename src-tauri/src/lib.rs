@@ -1,43 +1,16 @@
+// 领域装配：lib.rs 只列领域目录，模块归属见各领域 mod.rs 头注释
+// （系统集成 platform、窗口 windows、剪贴板 clipboard、媒体 media、
+// 外部采集 ingest、基础设施 infra、存储 db、画布 AI ai；bin/ 是随安装包
+// 分发的独立二进制，Cargo 约定自动发现，不在此声明）。顶层只允许这些
+// 条目（守卫规则 34），新模块必须归入某个领域。
 mod ai;
-mod auto_backup;
-mod canvas_media;
-mod app_dirs;
-mod autostart;
-mod backup;
 mod clipboard;
-mod clipboard_create_window;
-mod clipboard_wake;
-mod clock;
 mod db;
-mod dialog;
-mod error_code;
-mod collect;
-mod error_report;
-#[cfg(target_os = "linux")]
-mod ipc;
-mod lan_share;
-mod media_kind;
-mod media_server;
-mod media_types_generated;
-mod ocr;
-mod offload;
-mod paste;
-mod phash;
-mod qr;
-mod radial_drag;
-mod radial_window;
-mod resource_watch;
-mod scheduler;
-mod secret;
-mod screenshot;
-#[cfg(target_os = "windows")]
-mod shell_collect;
-mod shortcut;
-mod transcribe;
-mod tray;
-mod window_geom;
-#[cfg(target_os = "windows")]
-mod win_hook;
+mod ingest;
+mod infra;
+mod media;
+mod platform;
+mod windows;
 
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use tauri::{Emitter, Manager};
@@ -69,7 +42,7 @@ static LAST_HEARTBEAT_MS: AtomicI64 = AtomicI64::new(0);
 /// 前端主窗口心跳：空实现，仅刷新心跳时间戳。
 #[tauri::command]
 fn main_window_heartbeat() {
-  LAST_HEARTBEAT_MS.store(clock::now_ms(), Ordering::Release);
+  LAST_HEARTBEAT_MS.store(infra::clock::now_ms(), Ordering::Release);
 }
 
 /// 主窗口所在显示器的工作区与缩放比：优先窗口当前所在显示器，取不到
@@ -101,9 +74,9 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle, reason: &str, center: boo
 
     // 窗口层级约定（勿改）：径向菜单 > 编辑/新建窗口 > 主窗口。主窗口显示时
     // 临时置顶只为压过其他应用的窗口，随后回落；自有弹窗可见时，始终通过
-    // shortcut::raise_visible_popup_windows 把弹窗顶回最上层。详见 shortcut.rs
+    // platform::shortcut::raise_visible_popup_windows 把弹窗顶回最上层。详见 shortcut.rs
     // 顶部的"窗口层级约定"注释。
-    let popup_visible = shortcut::has_visible_popup_window(app);
+    let popup_visible = platform::shortcut::has_visible_popup_window(app);
     let was_pinned = user_pinned();
     if let Err(e) = window.set_always_on_top(true) {
         log::warn!("[show_main_window] set_always_on_top(true) failed: {e}");
@@ -123,12 +96,12 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle, reason: &str, center: boo
     // 上次位置若已越出工作区——四周 20px 透明阴影边距让拖拽可以把可见
     // 面板顶边无感推出屏幕，多屏拓扑变化、DPI 缩放同理——此后每次呼出
     // 恒定复现裁切，永不自愈。显示时以「可见面板矩形」口径钳回工作区
-    // （window_geom::fit_window_into_work_area，贴顶停靠 y=-20 属正常形态
+    // （platform::window_geom::fit_window_into_work_area，贴顶停靠 y=-20 属正常形态
     // 不会被误动）；最大化交给系统几何，跳过；找显示器失败也不阻断显示。
     if !window.is_maximized().unwrap_or(false) {
         if let Some((scale, wx, wy, ww, wh)) = main_window_work_area(&window) {
             if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
-                let (new_pos, new_size) = window_geom::fit_window_into_work_area(
+                let (new_pos, new_size) = platform::window_geom::fit_window_into_work_area(
                     (pos.x, pos.y),
                     (size.width, size.height),
                     scale,
@@ -169,7 +142,7 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle, reason: &str, center: boo
             log::warn!("[show_main_window] set_focus failed: {e}");
         }
     } else {
-        shortcut::raise_visible_popup_windows(app);
+        platform::shortcut::raise_visible_popup_windows(app);
     }
 
     let app_handle = app.clone();
@@ -178,8 +151,8 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle, reason: &str, center: boo
         if let Some(window) = app_handle.get_webview_window("main") {
             let _ = window.set_always_on_top(was_pinned);
             if window.is_visible().unwrap_or(false) {
-                if shortcut::has_visible_popup_window(&app_handle) {
-                    shortcut::raise_visible_popup_windows(&app_handle);
+                if platform::shortcut::has_visible_popup_window(&app_handle) {
+                    platform::shortcut::raise_visible_popup_windows(&app_handle);
                 } else {
                     let _ = window.set_focus();
                 }
@@ -225,13 +198,13 @@ pub fn run() {
     // 资源管理器右键「整理到墨坊资源库」的早转发：--shell-collect 进程在
     // 任何初始化之前把路径交给运行中的实例（/collect/local），成功即退出
     // ——单实例插件因此永远不会看到这个二实例。失败（应用未运行）则继续
-    // 正常启动，setup 末尾自行入库（见 shell_collect::take_pending）。
+    // 正常启动，setup 末尾自行入库（见 ingest::shell_collect::take_pending）。
     #[cfg(target_os = "windows")]
-    if let Some(path) = crate::shell_collect::requested_collect_path() {
-        if crate::shell_collect::forward_to_running(&path) {
+    if let Some(path) = crate::ingest::shell_collect::requested_collect_path() {
+        if crate::ingest::shell_collect::forward_to_running(&path) {
             std::process::exit(0);
         }
-        crate::shell_collect::set_pending(path);
+        crate::ingest::shell_collect::set_pending(path);
     }
 
     // 单实例守卫须最先注册（官方建议）：二实例在最早的初始化阶段即退出。
@@ -239,7 +212,7 @@ pub fn run() {
     // 无系统库依赖；无会话总线时守卫静默失效，退化为历史多实例行为）。
     // 仅 release 构建——debug（tauri dev）不启用，保证开发时可与已安装版
     // 并行对照测试。
-    let builder = if cfg!(debug_assertions) || crate::app_dirs::override_dir().is_some() {
+    let builder = if cfg!(debug_assertions) || crate::infra::app_dirs::override_dir().is_some() {
         // debug 与冒烟隔离实例不启用单实例：后者要与已安装版共存（CI 与
         // 本机发版前冒烟都在已装版可能运行的环境里启动）。
         tauri::Builder::default()
@@ -263,14 +236,14 @@ pub fn run() {
                 .with_handler(|app, shortcut, event| {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
                         log::info!("[shortcut] pressed {} (id={})", shortcut, shortcut.id());
-                        if shortcut::is_main_shortcut(shortcut) {
-                            shortcut::toggle_window(app);
-                        } else if shortcut::is_radial_shortcut(shortcut) {
-                            shortcut::show_radial_menu(app);
-                        } else if shortcut::is_clipboard_create_shortcut(shortcut) {
-                            shortcut::show_clipboard_create(app, None, None);
-                        } else if shortcut::is_screenshot_shortcut(shortcut) {
-                            screenshot::trigger(app);
+                        if platform::shortcut::is_main_shortcut(shortcut) {
+                            platform::shortcut::toggle_window(app);
+                        } else if platform::shortcut::is_radial_shortcut(shortcut) {
+                            platform::shortcut::show_radial_menu(app);
+                        } else if platform::shortcut::is_clipboard_create_shortcut(shortcut) {
+                            platform::shortcut::show_clipboard_create(app, None, None);
+                        } else if platform::shortcut::is_screenshot_shortcut(shortcut) {
+                            ingest::screenshot::trigger(app);
                         } else {
                             log::warn!(
                                 "[shortcut] unhandled shortcut pressed: {} (id={})",
@@ -301,7 +274,7 @@ pub fn run() {
                 // 路径/计数/状态，不含剪贴板内容。
                 // 冒烟隔离（MOFANG_DATA_DIR）下日志跟着隔离目录走，CI 与
                 // 本地并行实例不写已安装版的日志。
-                let log_target = match crate::app_dirs::override_dir() {
+                let log_target = match crate::infra::app_dirs::override_dir() {
                     Some(dir) => {
                         let _ = std::fs::create_dir_all(dir.join("logs"));
                         tauri_plugin_log::TargetKind::Folder {
@@ -326,13 +299,13 @@ pub fn run() {
 
             // panic hook 尽早安装：其后的任何初始化（DB 迁移、监听器、
             // 粘贴环境诊断）崩溃都能留下本地记录（error_report.rs）。
-            error_report::install_panic_hook(app.handle());
+            infra::error_report::install_panic_hook(app.handle());
 
             // 机密封存先于一切数据库访问就位：init_db 的启动迁移会把存量
             // 明文 API Key 补封（db::seal_plaintext_api_keys），密钥材料必须
-            // 已在内存里。失败不阻断启动（见 secret::init）。
-            if let Ok(data_dir) = crate::app_dirs::data_dir(app.handle()) {
-                secret::init(&data_dir);
+            // 已在内存里。失败不阻断启动（见 infra::secret::init）。
+            if let Ok(data_dir) = crate::infra::app_dirs::data_dir(app.handle()) {
+                infra::secret::init(&data_dir);
             } else {
                 log::error!("[secret] 应用数据目录解析失败，API Key 将无法封存");
             }
@@ -346,11 +319,11 @@ pub fn run() {
             db::migrate_trash_out_of_library(app.handle());
             db::sanitize_file_record_contents(app.handle());
             db::prune_old_records(app.handle()).ok();
-            app.handle().manage(backup::BackupState::default());
-            media_server::spawn(app.handle());
-            collect::spawn(app.handle());
-            lan_share::spawn(app.handle());
-            resource_watch::spawn(app.handle());
+            app.handle().manage(db::backup::BackupState::default());
+            media::media_server::spawn(app.handle());
+            ingest::collect::spawn(app.handle());
+            ingest::lan_share::spawn(app.handle());
+            db::resource_watch::spawn(app.handle());
 
             // 资源库全量对账放后台线程：数万文件的 stat 扫描不能拖慢启动。
             // 完成后广播刷新，前端用对账后的完整索引重载一次。
@@ -406,10 +379,10 @@ pub fn run() {
             }
 
             // Repair autostart entry if stale or broken
-            autostart::repair_autostart_if_needed();
+            platform::autostart::repair_autostart_if_needed();
 
             // Diagnose paste environment (logs + notifies if tools missing)
-            paste::diagnose_paste_environment();
+            clipboard::paste::diagnose_paste_environment();
 
             // Periodic pruning every hour（剪切板保留策略 + 定时粘贴历史淘汰）
             let prune_handle = app.handle().clone();
@@ -419,25 +392,25 @@ pub fn run() {
                 db::prune_finished_scheduled_pastes(&prune_handle).ok();
                 // 错误上报每小时巡检一轮：错过的上传窗口（前端上报时
                 // 网络不可用等）在此补传（error_report.rs）。
-                error_report::spawn_upload_pass(prune_handle.clone());
+                infra::error_report::spawn_upload_pass(prune_handle.clone());
             });
 
             // 定时粘贴调度线程：到点执行 / 提前提醒 / 错过标记（scheduler.rs）
-            scheduler::spawn(app.handle());
+            clipboard::scheduler::spawn(app.handle());
 
             // 每周自动备份线程：整库静默打包到用户目录 + N 份轮换
-            // （auto_backup.rs；执行复用 backup::export_backup_internal）
-            auto_backup::spawn(app.handle());
+            // （auto_backup.rs；执行复用 db::backup::export_backup_internal）
+            db::auto_backup::spawn(app.handle());
 
             // 错误上报启动扫描（opt-in）：延迟 10s 让开启动 IO 高峰，
             // 把上次运行遗留的未上报崩溃记录补传一轮（error_report.rs）。
-            error_report::spawn_startup_scan(app.handle());
+            infra::error_report::spawn_startup_scan(app.handle());
 
             // 图片 OCR 回填线程：资源域图片的图内文字提取进检索
             // （ocr.rs；平台原生引擎全本地，延迟 10s 同上惯例）。
-            ocr::spawn(app.handle());
-            phash::spawn(app.handle());
-            transcribe::spawn(app.handle());
+            db::ocr::spawn(app.handle());
+            db::phash::spawn(app.handle());
+            media::transcribe::spawn(app.handle());
 
             // ── 主窗口渲染层自愈看门狗 ──
             // 透明窗口的 WebView2 合成表面一旦死亡（GPU 设备丢失、整页重载
@@ -448,7 +421,7 @@ pub fn run() {
             // 看门狗据此判定渲染层是否存活：超时先 hide/show 强制重合成，
             // 仍无心跳则由 Rust 侧触发 location.reload()——JS 已死时前端
             // 无法自救，必须由原生侧兜底。窗口隐藏（启动器常态）期间不判定。
-            LAST_HEARTBEAT_MS.store(clock::now_ms(), Ordering::Release);
+            LAST_HEARTBEAT_MS.store(infra::clock::now_ms(), Ordering::Release);
             let watchdog_handle = app.handle().clone();
             std::thread::spawn(move || {
                 let mut miss: u32 = 0;
@@ -461,7 +434,7 @@ pub fn run() {
                         continue;
                     }
                     let last = LAST_HEARTBEAT_MS.load(Ordering::Acquire);
-                    let now = clock::now_ms();
+                    let now = infra::clock::now_ms();
                     if now.saturating_sub(last) < 15_000 {
                         if miss > 0 {
                             log::info!("[watchdog] main window heartbeat recovered");
@@ -498,21 +471,21 @@ pub fn run() {
                 }
             });
 
-            clipboard::start_monitor(app.handle())?;
+            clipboard::clipboard::start_monitor(app.handle())?;
 
-            app.handle().manage(tray::TrayState {
+            app.handle().manage(platform::tray::TrayState {
                 tray: std::sync::Mutex::new(None),
             });
-            tray::create_tray(app.handle())?;
+            platform::tray::create_tray(app.handle())?;
 
-            shortcut::init_radial_menu_state(app.handle());
+            platform::shortcut::init_radial_menu_state(app.handle());
 
             // Linux-only: Unix-socket IPC lets external scripts control the
             // app (Ubuntu Settings → Keyboard → Custom Shortcuts). Windows
             // relies on native global hotkeys instead.
             #[cfg(target_os = "linux")]
             {
-                let ipc_socket = ipc::start_ipc_server(app.handle().clone());
+                let ipc_socket = platform::ipc::start_ipc_server(app.handle().clone());
                 log::info!(
                     "IPC socket ready — use: echo show | nc -U {}",
                     ipc_socket.display()
@@ -542,7 +515,7 @@ pub fn run() {
                         #[cfg(target_os = "linux")]
                         {
                             (420.0 + 440.0 + 2.0 * WINDOW_SHADOW_MARGIN)
-                                * radial_window::radial_ui_scale(app.handle()) as f64
+                                * windows::radial_window::radial_ui_scale(app.handle()) as f64
                         }
                         #[cfg(not(target_os = "linux"))]
                         {
@@ -553,7 +526,7 @@ pub fn run() {
                         #[cfg(target_os = "linux")]
                         {
                             (650.0 + 2.0 * WINDOW_SHADOW_MARGIN)
-                                * radial_window::radial_ui_scale(app.handle()) as f64
+                                * windows::radial_window::radial_ui_scale(app.handle()) as f64
                         }
                         #[cfg(not(target_os = "linux"))]
                         {
@@ -574,7 +547,7 @@ pub fn run() {
 
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("radial-menu") {
-                radial_drag::install_radial_file_drag_source(app.handle(), &window)
+                windows::radial_drag::install_radial_file_drag_source(app.handle(), &window)
                     .map_err(|error| format!("安装径向菜单文件拖动源失败: {error}"))?;
                 // Linux 常驻模型：启动即映射（内容不可见由前端初始
                 // visible=false 保证），随后清空输入区域让所有点击穿透。
@@ -583,7 +556,7 @@ pub fn run() {
                 // 动画作用于"面板+条带"偏心大矩形，见 RADIAL_MENU_SHOWN），
                 // 也无移屏外请求可钳制（实测会被钳回工作区左上角）。
                 let _ = window.show();
-                shortcut::clear_radial_input(&window);
+                platform::shortcut::clear_radial_input(&window);
             }
 
             // Create hidden standalone clipboard-create popup window.
@@ -618,7 +591,7 @@ pub fn run() {
             }
 
             // Create hidden screenshot overlay window：触发时按光标屏几何
-            // 铺满/适配（screenshot::start_session），平时零开销。resizable
+            // 铺满/适配（ingest::screenshot::start_session），平时零开销。resizable
             // (true) 是刻意的——Linux GTK 对 resizable(false) 窗口的运行期
             // resize 不联动 WebKit 视口（radial 窗口注释实证），遮罩窗每次
             // 触发都要按目标屏改尺寸，必须让 resize 生效。
@@ -644,13 +617,13 @@ pub fn run() {
             }
 
             // 截图帧工作目录的过期清理（24h 前的 frame-/pin-/shot-/ocr-）。
-            screenshot::init(app.handle());
+            ingest::screenshot::init(app.handle());
 
             // 资源管理器右键动词（幂等注册）+ 应用未运行时的右键路径补入库。
             #[cfg(target_os = "windows")]
             {
-                shell_collect::register();
-                if let Some(path) = shell_collect::take_pending() {
+                ingest::shell_collect::register();
+                if let Some(path) = ingest::shell_collect::take_pending() {
                     let app = app.handle().clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         match crate::db::import_file_into_library_opts(&app, &path, "", "") {
@@ -667,12 +640,12 @@ pub fn run() {
             if let Ok(key) = db::get_setting(app.handle().clone(), "shortcut_key".to_string()) {
                 let key = key.trim().to_string();
                 if !key.is_empty() {
-                    match shortcut::register_keyboard_shortcut(app.handle(), &key) {
-                        Ok(()) => *shortcut::MAIN_SHORTCUT_KEY.lock().unwrap() = key,
+                    match platform::shortcut::register_keyboard_shortcut(app.handle(), &key) {
+                        Ok(()) => *platform::shortcut::MAIN_SHORTCUT_KEY.lock().unwrap() = key,
                         Err(e) => {
                             log::warn!("Failed to register keyboard shortcut '{}': {}", key, e);
                             // 注册失败用户在界面上毫无感知（以为应用坏了），主窗口补一条提示
-                            shortcut::record_shortcut_failure("main", &key, &e.to_string());
+                            platform::shortcut::record_shortcut_failure("main", &key, &e.to_string());
                         }
                     }
                 }
@@ -682,11 +655,11 @@ pub fn run() {
             if let Ok(key) = db::get_setting(app.handle().clone(), "shortcut_radial".to_string()) {
                 let key = key.trim().to_string();
                 if !key.is_empty() {
-                    match shortcut::register_keyboard_shortcut(app.handle(), &key) {
-                        Ok(()) => *shortcut::RADIAL_SHORTCUT_KEY.lock().unwrap() = key,
+                    match platform::shortcut::register_keyboard_shortcut(app.handle(), &key) {
+                        Ok(()) => *platform::shortcut::RADIAL_SHORTCUT_KEY.lock().unwrap() = key,
                         Err(e) => {
                             log::warn!("Failed to register radial shortcut '{}': {}", key, e);
-                            shortcut::record_shortcut_failure("radial", &key, &e.to_string());
+                            platform::shortcut::record_shortcut_failure("radial", &key, &e.to_string());
                         }
                     }
                 }
@@ -699,15 +672,15 @@ pub fn run() {
             ) {
                 let key = key.trim().to_string();
                 if !key.is_empty() {
-                    match shortcut::register_keyboard_shortcut(app.handle(), &key) {
-                        Ok(()) => *shortcut::CLIPBOARD_CREATE_SHORTCUT_KEY.lock().unwrap() = key,
+                    match platform::shortcut::register_keyboard_shortcut(app.handle(), &key) {
+                        Ok(()) => *platform::shortcut::CLIPBOARD_CREATE_SHORTCUT_KEY.lock().unwrap() = key,
                         Err(e) => {
                             log::warn!(
                                 "Failed to register clipboard create shortcut '{}': {}",
                                 key,
                                 e
                             );
-                            shortcut::record_shortcut_failure("clipboard_create", &key, &e.to_string());
+                            platform::shortcut::record_shortcut_failure("clipboard_create", &key, &e.to_string());
                         }
                     }
                 }
@@ -717,11 +690,11 @@ pub fn run() {
             if let Ok(key) = db::get_setting(app.handle().clone(), "shortcut_screenshot".to_string()) {
                 let key = key.trim().to_string();
                 if !key.is_empty() {
-                    match shortcut::register_keyboard_shortcut(app.handle(), &key) {
-                        Ok(()) => *shortcut::SCREENSHOT_SHORTCUT_KEY.lock().unwrap() = key,
+                    match platform::shortcut::register_keyboard_shortcut(app.handle(), &key) {
+                        Ok(()) => *platform::shortcut::SCREENSHOT_SHORTCUT_KEY.lock().unwrap() = key,
                         Err(e) => {
                             log::warn!("Failed to register screenshot shortcut '{}': {}", key, e);
-                            shortcut::record_shortcut_failure("screenshot", &key, &e.to_string());
+                            platform::shortcut::record_shortcut_failure("screenshot", &key, &e.to_string());
                         }
                     }
                 }
@@ -731,7 +704,7 @@ pub fn run() {
             // 通过 RegisterHotKey 占用，注册必然失败；由低级键盘钩子接管。
             // 拦截表为空（用户全部使用普通组合键）时不安装钩子。
             #[cfg(target_os = "windows")]
-            shortcut::refresh_win_hook_combos(app.handle());
+            platform::shortcut::refresh_win_hook_combos(app.handle());
 
             // Show main window when not auto-started (after all init is done)
             if !is_autostart {
@@ -761,10 +734,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             db::list_clipboard_records,
-            clipboard::save_stash_record,
-            clipboard::get_stash_record_images,
-            clipboard::read_clipboard_image_base64,
-            clipboard::read_clipboard_file_paths,
+            clipboard::clipboard::save_stash_record,
+            clipboard::clipboard::get_stash_record_images,
+            clipboard::clipboard::read_clipboard_image_base64,
+            clipboard::clipboard::read_clipboard_file_paths,
             db::get_clipboard_record_content,
             db::update_clipboard_record_content,
             db::delete_clipboard_records,
@@ -805,26 +778,26 @@ pub fn run() {
             db::set_setting,
             db::set_setting_skip_migrate,
             db::set_settings_batch,
-            paste::paste_text,
-            paste::paste_text_terminal,
-            paste::paste_phrase_text,
-            paste::get_paste_backend_status,
-            paste::paste_text_file,
-            paste::paste_image,
-            paste::paste_image_file,
-            paste::paste_stash_record,
-            paste::paste_file,
-            paste::paste_files,
-            paste::paste_files_then_text,
+            clipboard::paste::paste_text,
+            clipboard::paste::paste_text_terminal,
+            clipboard::paste::paste_phrase_text,
+            clipboard::paste::get_paste_backend_status,
+            clipboard::paste::paste_text_file,
+            clipboard::paste::paste_image,
+            clipboard::paste::paste_image_file,
+            clipboard::paste::paste_stash_record,
+            clipboard::paste::paste_file,
+            clipboard::paste::paste_files,
+            clipboard::paste::paste_files_then_text,
             db::list_scheduled_pastes,
             db::create_scheduled_paste,
             db::cancel_scheduled_paste,
             db::delete_scheduled_paste,
-            radial_drag::arm_radial_file_drag,
-            radial_drag::cancel_radial_file_drag,
-            radial_drag::start_radial_file_drag,
-            shortcut::set_radial_hit_area,
-            shortcut::hide_radial_menu,
+            windows::radial_drag::arm_radial_file_drag,
+            windows::radial_drag::cancel_radial_file_drag,
+            windows::radial_drag::start_radial_file_drag,
+            platform::shortcut::set_radial_hit_area,
+            platform::shortcut::hide_radial_menu,
             debug_log,
             db::get_image_base64,
             db::get_image_thumbnail,
@@ -938,30 +911,30 @@ pub fn run() {
             ai::ai_test_channel,
             ai::ai_list_models,
             ai::ai_text_generate,
-            phash::find_duplicate_image_groups,
-            transcribe::transcription_model_status,
-            transcribe::transcription_model_download,
-            transcribe::transcription_cancel_download,
-            canvas_media::canvas_pick_media_file,
-            canvas_media::canvas_authorize_media,
-            canvas_media::canvas_pick_save_dir,
-            canvas_media::canvas_save_to_library,
-            canvas_media::canvas_export_to_path,
-            canvas_media::canvas_extract_video_frame,
-            canvas_media::canvas_video_timeline,
-            canvas_media::canvas_seek_video_frame,
-            canvas_media::canvas_convert_video_gif,
-            canvas_media::canvas_extract_audio,
-            canvas_media::canvas_trim_video,
+            db::phash::find_duplicate_image_groups,
+            media::transcribe::transcription_model_status,
+            media::transcribe::transcription_model_download,
+            media::transcribe::transcription_cancel_download,
+            media::canvas_media::canvas_pick_media_file,
+            media::canvas_media::canvas_authorize_media,
+            media::canvas_media::canvas_pick_save_dir,
+            media::canvas_media::canvas_save_to_library,
+            media::canvas_media::canvas_export_to_path,
+            media::canvas_media::canvas_extract_video_frame,
+            media::canvas_media::canvas_video_timeline,
+            media::canvas_media::canvas_seek_video_frame,
+            media::canvas_media::canvas_convert_video_gif,
+            media::canvas_media::canvas_extract_audio,
+            media::canvas_media::canvas_trim_video,
             ai::ai_cancel_generation,
-            media_server::get_media_server_origin,
-            shortcut::update_shortcut,
-            shortcut::update_radial_shortcut,
-            shortcut::update_clipboard_create_shortcut,
-            shortcut::update_screenshot_shortcut,
-            shortcut::set_radial_menu_enabled,
-            shortcut::open_clipboard_create,
-            tray::update_tray_language,
+            media::media_server::get_media_server_origin,
+            platform::shortcut::update_shortcut,
+            platform::shortcut::update_radial_shortcut,
+            platform::shortcut::update_clipboard_create_shortcut,
+            platform::shortcut::update_screenshot_shortcut,
+            platform::shortcut::set_radial_menu_enabled,
+            platform::shortcut::open_clipboard_create,
+            platform::tray::update_tray_language,
             db::list_ai_channels,
             db::create_ai_channel,
             db::update_ai_channel,
@@ -979,42 +952,42 @@ pub fn run() {
             db::restore_trash_item,
             db::restore_trash_items,
             db::purge_trash_items,
-            backup::export_backup,
-            backup::cancel_backup_export,
-            backup::preview_backup,
-            backup::import_backup,
-            backup::select_backup_save_path,
-            backup::select_backup_zip_path,
-            auto_backup::select_backup_folder,
-            auto_backup::open_backup_folder,
-            auto_backup::run_auto_backup_now,
+            db::backup::export_backup,
+            db::backup::cancel_backup_export,
+            db::backup::preview_backup,
+            db::backup::import_backup,
+            db::backup::select_backup_save_path,
+            db::backup::select_backup_zip_path,
+            db::auto_backup::select_backup_folder,
+            db::auto_backup::open_backup_folder,
+            db::auto_backup::run_auto_backup_now,
             db::move_phrases_to_top,
-            shortcut::take_startup_shortcut_failures,
+            platform::shortcut::take_startup_shortcut_failures,
             toggle_always_on_top,
             main_window_heartbeat,
-            autostart::set_autostart,
-            autostart::is_autostart_enabled,
-            autostart::validate_autostart,
-            error_report::report_frontend_error,
-            error_report::open_crash_log_dir,
-            error_report::upload_pending_error_reports,
-            collect::get_collect_server_info,
-            collect::collect_submit_manual,
-            collect::collect_recent_tasks,
-            lan_share::get_lan_share_info,
-            lan_share::set_lan_share_enabled,
-            lan_share::set_lan_share_port,
-            lan_share::regenerate_lan_share_token,
-            lan_share::lan_share_qrcode,
-            screenshot::screenshot_cancel,
-            screenshot::screenshot_save_to_library,
-            screenshot::screenshot_copy_clipboard,
-            screenshot::screenshot_pin,
-            screenshot::screenshot_ocr,
-            screenshot::screenshot_pin_data,
-            screenshot::screenshot_pin_fit,
-            screenshot::screenshot_pin_close,
-            screenshot::screenshot_pin_set_top,
+            platform::autostart::set_autostart,
+            platform::autostart::is_autostart_enabled,
+            platform::autostart::validate_autostart,
+            infra::error_report::report_frontend_error,
+            infra::error_report::open_crash_log_dir,
+            infra::error_report::upload_pending_error_reports,
+            ingest::collect::get_collect_server_info,
+            ingest::collect::collect_submit_manual,
+            ingest::collect::collect_recent_tasks,
+            ingest::lan_share::get_lan_share_info,
+            ingest::lan_share::set_lan_share_enabled,
+            ingest::lan_share::set_lan_share_port,
+            ingest::lan_share::regenerate_lan_share_token,
+            ingest::lan_share::lan_share_qrcode,
+            ingest::screenshot::screenshot_cancel,
+            ingest::screenshot::screenshot_save_to_library,
+            ingest::screenshot::screenshot_copy_clipboard,
+            ingest::screenshot::screenshot_pin,
+            ingest::screenshot::screenshot_ocr,
+            ingest::screenshot::screenshot_pin_data,
+            ingest::screenshot::screenshot_pin_fit,
+            ingest::screenshot::screenshot_pin_close,
+            ingest::screenshot::screenshot_pin_set_top,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

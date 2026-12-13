@@ -1,4 +1,4 @@
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static PASTING: AtomicBool = AtomicBool::new(false);
@@ -735,7 +735,7 @@ fn defocus_windows(app: &AppHandle) -> Result<bool, String> {
     // where the popup was left open. Linux 停泊（不 unmap，见
     // park_radial_window 注释），且焦点仍在径向窗口时会先归还给呼出前
     // 的窗口——粘贴击键正要发给它。
-    crate::shortcut::park_radial_window(app);
+    crate::platform::shortcut::park_radial_window(app);
 
     // 粘贴目标判定只用呼出时刻的标志，不依赖径向菜单当下的可见性：
     // 前端现在"先藏菜单再触发粘贴"，可见性检查存在竞态。标志在每次
@@ -1248,7 +1248,7 @@ pub(crate) fn write_stored_image<R: tauri::Runtime>(
             bytes: std::borrow::Cow::Borrowed(&rgba),
         })
         .map_err(|e| format!("写入图片剪切板失败: {e:?}"))?;
-    crate::clipboard::sync_monitor_image(&rgba);
+    crate::clipboard::clipboard::sync_monitor_image(&rgba);
     Ok(())
 }
 
@@ -1267,7 +1267,7 @@ pub fn paste_text(app: AppHandle, text: String) -> Result<(), String> {
         return Err(e.to_string());
     }
 
-    crate::clipboard::sync_monitor_text(&text);
+    crate::clipboard::clipboard::sync_monitor_text(&text);
 
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -1291,7 +1291,7 @@ pub fn paste_text_terminal(app: AppHandle, text: String) -> Result<(), String> {
         return Err(e.to_string());
     }
 
-    crate::clipboard::sync_monitor_text(&text);
+    crate::clipboard::clipboard::sync_monitor_text(&text);
 
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -1520,7 +1520,7 @@ pub(crate) fn paste_text_file_blocking(app: AppHandle, path: String, terminal: O
         return Err(e.to_string());
     }
 
-    crate::clipboard::sync_monitor_text(&text);
+    crate::clipboard::clipboard::sync_monitor_text(&text);
 
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -1607,7 +1607,7 @@ pub(crate) fn paste_image_file_blocking(app: AppHandle, path: String) -> Result<
                     bytes: std::borrow::Cow::Borrowed(&rgba),
                 })
                 .map_err(|e| format!("写入图片剪切板失败: {e:?}"))?;
-            crate::clipboard::sync_monitor_image(&rgba);
+            crate::clipboard::clipboard::sync_monitor_image(&rgba);
             Ok(())
         });
 
@@ -1686,7 +1686,7 @@ pub async fn paste_stash_record(app: AppHandle, id: String, terminal: bool) -> R
     let segments = if record_type == "file"
         && storage_mode == "resource"
         && !resource_path.is_empty()
-        && crate::media_kind::is_text_extension(std::path::Path::new(&resource_path))
+        && crate::media::media_kind::is_text_extension(std::path::Path::new(&resource_path))
         && std::path::Path::new(&resource_path).is_file()
     {
         let markdown = std::fs::read_to_string(&resource_path)
@@ -1728,7 +1728,7 @@ pub async fn paste_stash_record(app: AppHandle, id: String, terminal: bool) -> R
                     .write_text(text.clone())
                     .map_err(|e| e.to_string())
                     .map(|_| {
-                        crate::clipboard::sync_monitor_text(&text);
+                        crate::clipboard::clipboard::sync_monitor_text(&text);
                         inject_paste_with_shortcut(if terminal {
                             PasteShortcut::CtrlShiftV
                         } else {
@@ -1745,7 +1745,7 @@ pub async fn paste_stash_record(app: AppHandle, id: String, terminal: bool) -> R
                         }
                     }
                     write_file_list(&paths).map(|_| {
-                        crate::clipboard::sync_monitor_cache(&handle);
+                        crate::clipboard::clipboard::sync_monitor_cache(&handle);
                         inject_paste_with_shortcut(PasteShortcut::CtrlV);
                     })
                 }
@@ -1805,7 +1805,7 @@ pub fn paste_files(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
     std::thread::spawn(move || {
         let _guard = PasteGuard;
 
-        crate::clipboard::sync_monitor_cache(&handle);
+        crate::clipboard::clipboard::sync_monitor_cache(&handle);
         paste_with_defocus(&handle, PasteShortcut::CtrlV).ok();
     });
 
@@ -1858,7 +1858,7 @@ pub fn paste_files_then_text(
     std::thread::spawn(move || {
         let _guard = PasteGuard;
 
-        crate::clipboard::sync_monitor_cache(&handle);
+        crate::clipboard::clipboard::sync_monitor_cache(&handle);
         paste_with_defocus(&handle, PasteShortcut::CtrlV).ok();
 
         if text.is_empty() {
@@ -1873,7 +1873,7 @@ pub fn paste_files_then_text(
             log::error!("paste_files_then_text: 写入文本剪切板失败: {e}");
             return;
         }
-        crate::clipboard::sync_monitor_text(&text);
+        crate::clipboard::clipboard::sync_monitor_text(&text);
         log::info!("[paste] paste_files_then_text: 文件粘贴已注入，继续注入合并文本");
         paste_with_defocus(&handle, PasteShortcut::CtrlV).ok();
     });
@@ -1896,7 +1896,7 @@ const SCHEDULED_ENTER_DELAY_MS: u64 = 400;
 /// RADIAL_ORIGIN_OWN_WINDOW 标志（定时触发时它是历史残留）——目标永远
 /// 是外部窗口：停泊径向菜单，主窗口非置顶即隐藏。
 fn defocus_for_scheduled_paste(app: &AppHandle) -> Result<(), String> {
-    crate::shortcut::park_radial_window(app);
+    crate::platform::shortcut::park_radial_window(app);
     if let Some(window) = app.get_webview_window("main") {
         if !window.is_always_on_top().unwrap_or(false) {
             window.hide().map_err(|e| e.to_string())?;
@@ -2140,14 +2140,14 @@ pub(crate) fn execute_scheduled_paste(
             app.clipboard()
                 .write_text(text.clone())
                 .map_err(|e| e.to_string())?;
-            crate::clipboard::sync_monitor_text(text);
+            crate::clipboard::clipboard::sync_monitor_text(text);
         }
         ScheduledPastePlan::Image(path) => {
             write_stored_image(app, path)?;
         }
         ScheduledPastePlan::Files(resolved) => {
             write_file_list(resolved)?;
-            crate::clipboard::sync_monitor_cache(app);
+            crate::clipboard::clipboard::sync_monitor_cache(app);
         }
         ScheduledPastePlan::Stash(_) => {}
     }
@@ -2169,7 +2169,7 @@ pub(crate) fn execute_scheduled_paste(
                         .write_text(text.clone())
                         .map_err(|e| e.to_string())
                         .map(|_| {
-                            crate::clipboard::sync_monitor_text(&text);
+                            crate::clipboard::clipboard::sync_monitor_text(&text);
                             inject_paste_with_shortcut(PasteShortcut::CtrlV);
                         }),
                     StashSegment::Image(path) => {
@@ -2184,7 +2184,7 @@ pub(crate) fn execute_scheduled_paste(
                             }
                         }
                         write_file_list(&paths).map(|_| {
-                            crate::clipboard::sync_monitor_cache(app);
+                            crate::clipboard::clipboard::sync_monitor_cache(app);
                             inject_paste_with_shortcut(PasteShortcut::CtrlV);
                         })
                     }

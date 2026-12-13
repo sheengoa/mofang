@@ -16,12 +16,12 @@ use std::sync::{Mutex, OnceLock};
 use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
-use crate::clock;
+use crate::infra::clock;
 use crate::db::{
     emit_scheduled_changed, finish_scheduled_paste, take_pending_scheduled_pastes,
     ScheduledPaste, SCHEDULE_STATUS_DONE, SCHEDULE_STATUS_FAILED, SCHEDULE_STATUS_MISSED,
 };
-use crate::paste::{execute_scheduled_paste, SCHEDULED_PASTE_BUSY};
+use crate::clipboard::paste::{execute_scheduled_paste, SCHEDULED_PASTE_BUSY};
 
 /// 轮询周期：触发精度 ≈ 一个周期，面向「分钟级」的定时语义足够。
 const POLL_INTERVAL_MS: u64 = 500;
@@ -72,7 +72,7 @@ fn reminded_ids() -> &'static Mutex<HashSet<String>> {
 pub(crate) fn notify_desktop<R: tauri::Runtime>(app: &AppHandle<R>, title: &str, body: &str) {
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
         log::warn!("[scheduler] desktop notification failed: {e}");
-        crate::paste::notify(title, body);
+        crate::clipboard::paste::notify(title, body);
     }
 }
 

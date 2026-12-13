@@ -144,7 +144,7 @@ fn model_sha256_of(id: &str) -> Option<&'static str> {
 
 /// 模型存放目录：<app_data_dir>/whisper-models/。
 fn models_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    let dir = crate::app_dirs::data_dir(app)?
+    let dir = crate::infra::app_dirs::data_dir(app)?
         .join("whisper-models");
     Ok(dir)
 }
@@ -471,12 +471,12 @@ pub fn transcription_cancel_download(request_id: String) -> Result<(), String> {
 /// ffmpeg 抽 16kHz 单声道 wav（音频/视频同一条命令：-vn 丢画面，aac/mp3/
 /// flac/m4a 解码都由 ffmpeg 处理）。产物进临时目录，调用方负责删除。
 fn extract_wav_16k_mono<R: Runtime>(app: &AppHandle<R>, source: &Path) -> Result<PathBuf, String> {
-    let ffmpeg = crate::canvas_media::resolve_ffmpeg(app)?;
+    let ffmpeg = crate::media::canvas_media::resolve_ffmpeg(app)?;
     let out = std::env::temp_dir().join(format!(
         "mofang-transcribe-{}.wav",
         uuid::Uuid::new_v4()
     ));
-    let mut cmd = crate::canvas_media::spawn_ffmpeg(&ffmpeg);
+    let mut cmd = crate::media::canvas_media::spawn_ffmpeg(&ffmpeg);
     cmd.args(["-y", "-nostdin", "-hide_banner", "-loglevel", "error"]);
     cmd.arg("-i").arg(source);
     cmd.args(["-vn", "-ac", "1", "-ar", "16000", "-f", "wav"]);
@@ -583,8 +583,8 @@ fn transcribe_samples(
 
 fn is_av_path(path: &str) -> bool {
     matches!(
-        crate::media_kind::media_kind_for_path(Path::new(path)),
-        crate::media_kind::MediaKind::Audio | crate::media_kind::MediaKind::Video
+        crate::media::media_kind::media_kind_for_path(Path::new(path)),
+        crate::media::media_kind::MediaKind::Audio | crate::media::media_kind::MediaKind::Video
     )
 }
 
@@ -721,7 +721,7 @@ pub fn spawn(app: &AppHandle) {
                         result
                     })();
                     let normalized = text.ok().map(|raw| {
-                        let mut normalized = crate::ocr::normalize_ocr_text(&raw);
+                        let mut normalized = crate::db::ocr::normalize_ocr_text(&raw);
                         if normalized.chars().count() > TRANSCRIPT_MAX_CHARS {
                             normalized = normalized.chars().take(TRANSCRIPT_MAX_CHARS).collect();
                         }
@@ -1033,6 +1033,6 @@ mod tests {
         let _ = std::fs::remove_file(&wav);
         let text = transcribe_samples(Path::new(&model), "auto", &samples).expect("转写失败");
         println!("转写结果（前 300 字）: {}", &text.chars().take(300).collect::<String>());
-        assert!(!crate::ocr::normalize_ocr_text(&text).is_empty(), "真实音频应转写出非空文本");
+        assert!(!crate::db::ocr::normalize_ocr_text(&text).is_empty(), "真实音频应转写出非空文本");
     }
 }

@@ -42,7 +42,7 @@ pub(crate) fn normalize_tag_input(raw: &[String]) -> Result<Vec<String>, String>
 fn ensure_tag_id(conn: &Connection, name: &str) -> Result<i64, String> {
     conn.execute(
         "INSERT OR IGNORE INTO tags (name, created_at) VALUES (?1, ?2)",
-        params![name, crate::clock::now_rfc3339()],
+        params![name, crate::infra::clock::now_rfc3339()],
     )
     .map_err(|e| e.to_string())?;
     conn.query_row(

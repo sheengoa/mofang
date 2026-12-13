@@ -265,7 +265,7 @@ mod benchmark {
                         "INSERT INTO clipboard_records
                          (id, type, content, source_app, created_at, attachments, storage_mode)
                          VALUES (?1, 'text', ?2, 'bench-insert', '2026-01-01T00:00:00Z', '[]', 'database')",
-                        params![format!("bench-insert-{}-{n}", crate::clock::now_ms()), ZH_SENTENCES[0]],
+                        params![format!("bench-insert-{}-{n}", crate::infra::clock::now_ms()), ZH_SENTENCES[0]],
                     )
                     .unwrap();
             }
@@ -363,7 +363,7 @@ mod benchmark {
             tx.commit().unwrap();
         }
         let median = bench(|| {
-            crate::phash::find_duplicate_image_groups_blocking(&handle, 5).unwrap();
+            crate::db::phash::find_duplicate_image_groups_blocking(&handle, 5).unwrap();
         });
         report("查重·聚类 2000 张（两两比较）", median);
 

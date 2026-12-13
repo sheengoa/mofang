@@ -320,7 +320,7 @@ const FN_VALUE_ARG_RE = new RegExp(
 
 /**
  * 卸载区：blocking_io(…) / spawn_blocking(…) 与线程 / 异步任务 spawn(…) 的括号区。
- * blocking_io 是本项目对 spawn_blocking 的统一封装（src-tauri/src/offload.rs）。
+ * blocking_io 是本项目对 spawn_blocking 的统一封装（src-tauri/src/infra/offload.rs）。
  * 同步上下文里两者只能经 block_on 兑现，仍卡在当前线程，不算卸载。
  */
 function offloadRanges(masked: string, from: number, to: number, asyncCtx: boolean) {

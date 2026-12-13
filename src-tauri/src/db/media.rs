@@ -2,7 +2,7 @@
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
 
 use super::*;
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use tauri::{AppHandle, Manager};
 
 #[tauri::command]
@@ -69,7 +69,7 @@ pub(crate) fn get_image_thumbnail_blocking(
             metadata.len(),
             modified_secs
         );
-        let cache_dir = crate::app_dirs::cache_dir(&app).map_err(|e| e.to_string())?
+        let cache_dir = crate::infra::app_dirs::cache_dir(&app).map_err(|e| e.to_string())?
             .join("external-image-thumbs");
         (
             cache_dir.join(format!("{key}.png")),
@@ -94,7 +94,7 @@ pub(crate) fn get_image_thumbnail_blocking(
                 metadata.len(),
                 modified_secs
             );
-            crate::app_dirs::cache_dir(&app).ok()?
+            crate::infra::app_dirs::cache_dir(&app).ok()?
                 .join("managed-image-thumbs")
                 .join(format!("{key}.jpg"))
                 .into()
@@ -297,7 +297,7 @@ pub(crate) fn video_poster_cache_path(app: &AppHandle, path: &str) -> Result<Pat
         metadata.len(),
         modified_secs
     );
-    Ok(crate::app_dirs::cache_dir(app)
+    Ok(crate::infra::app_dirs::cache_dir(app)
         .map_err(|e| e.to_string())?
         .join("video-posters")
         .join(format!("{key}.jpg")))
@@ -417,7 +417,7 @@ pub(crate) fn get_resource_file_thumbnail_blocking(
         modified_secs
     );
 
-    let cache_dir = crate::app_dirs::cache_dir(&app)
+    let cache_dir = crate::infra::app_dirs::cache_dir(&app)
         .map_err(|e| e.to_string())?
         .join("resource-thumbs");
     let cache_path = cache_dir.join(format!("{key}.png"));

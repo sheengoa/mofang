@@ -242,7 +242,7 @@ describe("standalone window chrome", () => {
 
     // 每次呼出做位置/尺寸自愈：把可见面板矩形（内缩阴影边距）钳回工作区，
     // Windows 保留的越界位置不再跨 hide/show 恒定复现顶部裁切。
-    const geomSource = readSource("../../src-tauri/src/window_geom.rs");
+    const geomSource = readSource("../../src-tauri/src/platform/window_geom.rs");
     expect(geomSource).toContain("pub(crate) fn fit_window_into_work_area");
     expect(libSource).toContain("window_geom::fit_window_into_work_area(");
     expect(libSource).toContain("!window.is_maximized().unwrap_or(false)");

@@ -144,7 +144,7 @@ pub(super) fn mark_generation_interrupted<R: tauri::Runtime>(
     };
     let updated = conn.execute(
         "UPDATE canvas_nodes SET metadata = ?1, updated_at = ?2 WHERE id = ?3",
-        params![meta, crate::clock::now_rfc3339(), node_id],
+        params![meta, crate::infra::clock::now_rfc3339(), node_id],
     );
     match updated {
         Ok(_) => {

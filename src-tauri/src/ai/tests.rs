@@ -71,7 +71,7 @@ fn scheduling_blocked_channel_messages() {
 #[test]
 fn locked_channel_keys_are_skipped_and_reported() {
     use crate::db::AI_CHANNEL_SCHEMA_SQL;
-    use crate::secret::LOCKED_HINT;
+    use crate::infra::secret::LOCKED_HINT;
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
     conn.execute_batch(

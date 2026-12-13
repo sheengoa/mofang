@@ -361,7 +361,7 @@ pub(crate) fn extract_text(path: &Path) -> Result<String, String> {
 // ── 回填扫描 ───────────────────────────────────────────────────
 
 fn is_image_path(path: &str) -> bool {
-    crate::media_kind::media_kind_for_path(Path::new(path)) == crate::media_kind::MediaKind::Image
+    crate::media::media_kind::media_kind_for_path(Path::new(path)) == crate::media::media_kind::MediaKind::Image
 }
 
 /// 拉取一批待提取行并在库内就地分诊：

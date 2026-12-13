@@ -26,10 +26,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 
 /// 编译期上报端点配置（Sentry 兼容 DSN，空 = 上传休眠只落本地）。
-const UPLOAD_DSN_JSON: &str = include_str!("../../config/error-report.json");
+const UPLOAD_DSN_JSON: &str = include_str!("../../../config/error-report.json");
 
 /// 本地崩溃记录轮换保留份数（含已上传 .done）。
 const RECORDS_KEEP: usize = 50;
@@ -113,7 +113,7 @@ fn upload_dsn() -> Option<SentryDsn> {
 }
 
 fn crash_log_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    crate::app_dirs::data_dir(app).ok().map(|dir| dir.join("crash-logs"))
+    crate::infra::app_dirs::data_dir(app).ok().map(|dir| dir.join("crash-logs"))
 }
 
 /// 落单条记录（目录不存在则创建），随后按份数轮换。文件名带 uuid 短前缀
@@ -123,7 +123,7 @@ fn write_record_into(dir: &Path, record: &CrashRecord) -> Option<PathBuf> {
     std::fs::create_dir_all(dir).ok()?;
     let path = dir.join(format!(
         "crash-{}-{}-{}.json",
-        crate::clock::now_ms(),
+        crate::infra::clock::now_ms(),
         &uuid::Uuid::new_v4().simple().to_string()[..8],
         record.kind
     ));
@@ -185,7 +185,7 @@ pub fn install_panic_hook<R: Runtime>(app: &AppHandle<R>) {
         // 无符号的地址栈也有价值（崩溃模块分布）。
         let stack = std::backtrace::Backtrace::force_capture().to_string();
         let record = CrashRecord {
-            ts: crate::clock::now_rfc3339(),
+            ts: crate::infra::clock::now_rfc3339(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             kind: "panic".to_string(),
             message: clamp_str(&message, 2048),
@@ -211,7 +211,7 @@ pub async fn report_frontend_error(
 ) {
     let _ = blocking_io(move || -> Result<(), String> {
         let record = CrashRecord {
-            ts: crate::clock::now_rfc3339(),
+            ts: crate::infra::clock::now_rfc3339(),
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             kind: "frontend".to_string(),
             message: clamp_str(&message, 2048),
@@ -372,7 +372,7 @@ fn build_envelope(record: &CrashRecord, dsn: &SentryDsn) -> String {
     let event_id = uuid::Uuid::new_v4().simple().to_string();
     let header = serde_json::json!({
         "event_id": event_id,
-        "sent_at": crate::clock::now_rfc3339(),
+        "sent_at": crate::infra::clock::now_rfc3339(),
     });
     let event = serde_json::json!({
         "event_id": event_id,

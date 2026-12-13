@@ -90,8 +90,8 @@
 
         // ④ 恢复后媒体 URL 可用：真实 HTTP 请求返回 200 + 原始字节
         //    （与前端 <img> 加载同一链路：令牌/白名单/路径解析/流式响应）。
-        crate::media_server::spawn(&handle);
-        let state = handle.state::<crate::media_server::MediaServerState>();
+        crate::media::media_server::spawn(&handle);
+        let state = handle.state::<crate::media::media_server::MediaServerState>();
         let origin = state.origin.clone();
         let token = state.token.clone();
         drop(state);

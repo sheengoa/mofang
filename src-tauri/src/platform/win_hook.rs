@@ -9,7 +9,7 @@
 // (见 inject_ctrl_tap)。
 // （A2 拆分：本模块自 shortcut.rs 机械搬迁，cfg(windows)。）
 
-use crate::shortcut::{show_clipboard_create, show_radial_menu, toggle_window};
+use crate::platform::shortcut::{show_clipboard_create, show_radial_menu, toggle_window};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -344,7 +344,7 @@ fn dispatch(app: &tauri::AppHandle, action: Action) {
         Action::ToggleMain => toggle_window(app),
         Action::RadialMenu => show_radial_menu(app),
         Action::ClipboardCreate => show_clipboard_create(app, None, None),
-        Action::Screenshot => crate::screenshot::trigger(app),
+        Action::Screenshot => crate::ingest::screenshot::trigger(app),
     }
 }
 

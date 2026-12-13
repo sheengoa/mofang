@@ -66,11 +66,10 @@ function collectDependencies(): Dependency[] {
 }
 
 describe("结构守卫：文件放哪、谁引用谁", () => {
-  it("规则 34：src/ 顶层只允许白名单条目——新模块必须归入既有分层目录", () => {
-    // 一个目录只装一类东西：顶层是「层」，层内再按领域分。新文件直接丢在
-    // src/ 下会让分层失去意义，所以顶层条目逐个登记；删掉一个层也要同步
-    // 清单（条目必须存在，防清单腐化成摆设）。后端顶层白名单随后端归位
-    // 一并启用。
+  it("规则 34：src/ 与 src-tauri/src/ 顶层只允许白名单条目——新模块必须归入既有分层目录", () => {
+    // 一个目录只装一类东西：顶层是「层 / 领域」，层内再按领域分。新文件直接
+    // 丢在顶层会让分层失去意义，所以顶层条目逐个登记；删掉一个层也要同步
+    // 清单（条目必须存在，防清单腐化成摆设）。
     const topLevels = [
       "App.tsx",
       "components",
@@ -93,6 +92,30 @@ describe("结构守卫：文件放哪、谁引用谁", () => {
       "src/ 顶层出现未登记条目：新模块请归入既有分层目录，确需新层先改本清单",
     ).toEqual([]);
     expect(topLevels.filter((entry) => !existsSync(join(frontRoot, entry)))).toEqual([]);
+
+    // 后端顶层 = 入口 + 领域目录（归属见各领域 mod.rs 头注释）+ bin/
+    // （Cargo 约定的独立二进制）。
+    const backendRoot = resolve(frontRoot, "../src-tauri/src");
+    const backendTopLevels = [
+      "ai",
+      "bin",
+      "clipboard",
+      "db",
+      "ingest",
+      "infra",
+      "lib.rs",
+      "main.rs",
+      "media",
+      "platform",
+      "windows",
+    ];
+    expect(
+      listDir(backendRoot).filter((entry) => !backendTopLevels.includes(entry)),
+      "src-tauri/src/ 顶层出现未登记条目：新模块请归入既有领域目录（见 ARCHITECTURE.md「新代码放哪：Rust」）",
+    ).toEqual([]);
+    expect(
+      backendTopLevels.filter((entry) => !existsSync(join(backendRoot, entry))),
+    ).toEqual([]);
 
     // 页面与窗口一层只放目录：一个目录一个页面 / 窗口，不散落共享文件
     // （共享件归 components/，页面私件归该页面目录内）。

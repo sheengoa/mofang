@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::Path;
 
-use crate::media_types_generated::{
+use crate::media::media_types_generated::{
     AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, IMPORTABLE_IMAGE_EXTENSIONS,
     PREVIEWABLE_IMAGE_EXTENSIONS, TEXT_EXTENSIONS, VIDEO_EXTENSIONS,
 };

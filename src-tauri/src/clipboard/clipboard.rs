@@ -1,6 +1,6 @@
-use crate::clock::{now_ms, now_rfc3339};
-use crate::error_code::{codes, user_error, user_error_with};
-use crate::offload::blocking_io;
+use crate::infra::clock::{now_ms, now_rfc3339};
+use crate::infra::error_code::{codes, user_error, user_error_with};
+use crate::infra::offload::blocking_io;
 use base64::Engine;
 use rusqlite::OptionalExtension;
 use std::collections::HashSet;
@@ -151,7 +151,7 @@ fn write_stash_images<R: Runtime>(
             image
                 .save_with_format(target_dir.join(&filename), image::ImageFormat::Png)
                 .map_err(|e| format!("图片保存失败: {e}"))?;
-            crate::paste::cache_image(relative_path.clone(), rgba, width, height);
+            crate::clipboard::paste::cache_image(relative_path.clone(), rgba, width, height);
             Ok(relative_path)
         })();
         match result {
@@ -169,7 +169,7 @@ fn write_stash_images<R: Runtime>(
 }
 
 fn remove_stash_images<R: Runtime>(app: &AppHandle<R>, paths: &[String]) {
-    crate::paste::remove_cached_images(paths);
+    crate::clipboard::paste::remove_cached_images(paths);
     for path in paths {
         if let Some(path) = crate::db::resolve_managed_storage_path(app, path) {
             let _ = std::fs::remove_file(path);
@@ -219,7 +219,7 @@ fn read_image_source<R: Runtime>(app: &AppHandle<R>, value: &str) -> Result<Vec<
 /// NAME_MAX 按字节计，中文每字 3 字节，60 个汉字已超 Linux 255 字节上限。
 fn sanitize_resource_file_stem(content: &str, max_bytes: usize) -> String {
     let cleaned_content = content
-        .replace(crate::paste::STASH_IMAGE_PLACEHOLDER, "")
+        .replace(crate::clipboard::paste::STASH_IMAGE_PLACEHOLDER, "")
         .replace("[Image #1]", "")
         .replace("[Video #1]", "")
         .replace("[File #1]", "");
@@ -271,10 +271,10 @@ fn render_resource_markdown(
     relative_video_paths: &[String],
     relative_file_paths: &[String],
 ) -> Result<String, String> {
-    let uses_object_placeholders = content.contains(crate::paste::STASH_IMAGE_PLACEHOLDER);
+    let uses_object_placeholders = content.contains(crate::clipboard::paste::STASH_IMAGE_PLACEHOLDER);
     let image_token = |index: usize| -> String {
         if uses_object_placeholders {
-            crate::paste::STASH_IMAGE_PLACEHOLDER.to_string()
+            crate::clipboard::paste::STASH_IMAGE_PLACEHOLDER.to_string()
         } else {
             format!("[Image #{}]", index + 1)
         }
@@ -627,7 +627,7 @@ fn validate_stash_content(
 ) -> Result<(), String> {
     let object_count = content
         .chars()
-        .filter(|character| *character == crate::paste::STASH_IMAGE_PLACEHOLDER)
+        .filter(|character| *character == crate::clipboard::paste::STASH_IMAGE_PLACEHOLDER)
         .count();
     if object_count > 0 {
         if object_count != image_count {
@@ -689,7 +689,7 @@ pub(crate) fn stash_content_for_display(content: &str) -> String {
     content
         .chars()
         .map(|character| {
-            if character == crate::paste::STASH_IMAGE_PLACEHOLDER {
+            if character == crate::clipboard::paste::STASH_IMAGE_PLACEHOLDER {
                 image_index += 1;
                 format!("[Image #{image_index}]")
             } else {
@@ -1142,7 +1142,7 @@ fn clipboard_text_files(text: &str) -> Vec<String> {
 fn import_image_file(app: &AppHandle, file_path: &str) -> bool {
     let file_size = std::fs::metadata(file_path).map(|m| m.len()).unwrap_or(0);
 
-    let should_import = if crate::media_kind::is_previewable_image_file(std::path::Path::new(file_path)) {
+    let should_import = if crate::media::media_kind::is_previewable_image_file(std::path::Path::new(file_path)) {
         file_size < IMAGE_PREVIEW_MAX_BYTES
     } else {
         true
@@ -1195,7 +1195,7 @@ fn import_image_file(app: &AppHandle, file_path: &str) -> bool {
         }
     }
 
-    crate::paste::cache_image(relative.clone(), rgba.to_vec(), img_w, img_h);
+    crate::clipboard::paste::cache_image(relative.clone(), rgba.to_vec(), img_w, img_h);
 
     let mut thumb_dir = dir.clone();
     thumb_dir.push("thumbs");
@@ -1409,7 +1409,7 @@ pub fn start_monitor(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     // Windows：启动剪贴板更新事件监听，采集循环由定时轮询升级为事件
     // 即时唤醒 + 定时兜底（监听失败时自动退化为纯轮询，功能不中断）。
     #[cfg(target_os = "windows")]
-    crate::clipboard_wake::start_windows_listener();
+    crate::clipboard::clipboard_wake::start_windows_listener();
 
     std::thread::spawn(move || {
         // 采集线程是剪切板功能的生命线：单轮 panic（剪贴板平台层、图片
@@ -1590,7 +1590,7 @@ fn foreground_source() -> Option<(String, String)> {
             return None;
         }
         // 焦点顶层窗口复用径向窗口的同款上溯查询（XGetInputFocus → 根窗口直接子级）。
-        let window = crate::radial_window::x11_focus_toplevel_xid();
+        let window = crate::windows::radial_window::x11_focus_toplevel_xid();
         if window == 0 {
             XCloseDisplay(display);
             return None;
@@ -1691,7 +1691,7 @@ fn poll_clipboard_forever(handle: AppHandle) {
     loop {
         // Windows：WM_CLIPBOARDUPDATE 事件即时唤醒（复制后立即入库），
         // 800ms 兜底轮询防监听异常时失聪；其他平台纯定时轮询。
-        crate::clipboard_wake::wait_for_wake_or_timeout(800);
+        crate::clipboard::clipboard_wake::wait_for_wake_or_timeout(800);
 
         // Skip first 1.6s to avoid recording startup clipboard state
         if started.elapsed() < std::time::Duration::from_millis(1600) {
@@ -1699,7 +1699,7 @@ fn poll_clipboard_forever(handle: AppHandle) {
             continue;
         }
 
-        if crate::paste::PASTING.load(std::sync::atomic::Ordering::SeqCst) {
+        if crate::clipboard::paste::PASTING.load(std::sync::atomic::Ordering::SeqCst) {
             continue;
         }
 
@@ -1829,7 +1829,7 @@ fn poll_clipboard_forever(handle: AppHandle) {
                     }
                 }
 
-                crate::paste::cache_image(relative.clone(), rgba_vec, img_w, img_h);
+                crate::clipboard::paste::cache_image(relative.clone(), rgba_vec, img_w, img_h);
             }
 
             insert_and_emit(&handle, "image", &relative);
@@ -1873,8 +1873,8 @@ fn poll_clipboard_forever(handle: AppHandle) {
                         continue;
                     }
                     let is_image =
-                        crate::media_kind::is_previewable_image_file(std::path::Path::new(&file_path))
-                            || crate::media_kind::is_importable_image_file(std::path::Path::new(&file_path));
+                        crate::media::media_kind::is_previewable_image_file(std::path::Path::new(&file_path))
+                            || crate::media::media_kind::is_importable_image_file(std::path::Path::new(&file_path));
                     if capture_excluded {
                         // 来源被排除：文件列表视为已见（键缓存已更新），不入库。
                         break;

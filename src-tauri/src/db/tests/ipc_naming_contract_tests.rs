@@ -1,11 +1,11 @@
-    use crate::autostart::AutostartStatus;
-    use crate::backup::BackupManifest;
+    use crate::platform::autostart::AutostartStatus;
+    use crate::db::backup::BackupManifest;
     use crate::db::annotation::ResourceAnnotation;
     use crate::db::clipboard::DeleteRecordsSummary;
     use crate::db::phrase::ResourceTextPreview;
     use crate::db::resource::{MissingResourceEntry, RecheckMissingSummary};
     use crate::db::trash::{RestoreBatchSummary, RestoreOutcome};
-    use crate::paste::PasteBackendStatus;
+    use crate::clipboard::paste::PasteBackendStatus;
 
     fn keys_of<T: serde::Serialize>(value: &T) -> Vec<String> {
         let mut keys: Vec<String> = serde_json::to_value(value)

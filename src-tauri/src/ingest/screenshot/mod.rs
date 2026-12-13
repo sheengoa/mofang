@@ -24,7 +24,7 @@ use std::sync::Mutex;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 
 /// 会话帧推送事件：遮罩窗监听并加载帧显示。
 const SESSION_EVENT: &str = "screenshot-session";
@@ -129,7 +129,7 @@ pub fn trigger(app: &AppHandle) {
     }
     // toggle 取消路径不走后台线程：收场动作轻，立刻放行下次触发。
     if let Some(overlay) = app.get_webview_window("screenshot-overlay") {
-        if crate::radial_window::is_popup_visible_for_toggle(&overlay) {
+        if crate::windows::radial_window::is_popup_visible_for_toggle(&overlay) {
             log::info!("[screenshot] overlay visible — canceling session");
             hide_session(app);
             TRIGGERING.store(false, Ordering::SeqCst);
@@ -202,7 +202,7 @@ fn start_session(app: &AppHandle) {
         log::warn!("[screenshot] overlay window not found");
         return;
     };
-    let cursor = crate::radial_window::get_cursor_position();
+    let cursor = crate::windows::radial_window::get_cursor_position();
     let interactive = cfg!(target_os = "linux") && is_wayland();
     let request = if interactive {
         capture::CaptureRequest::Interactive
@@ -282,9 +282,9 @@ fn start_session(app: &AppHandle) {
         }
     }
     // 置顶 + 激活（X11 pager 激活；Windows 后台进程 force focus）。
-    crate::radial_window::raise_always_on_top(&overlay);
+    crate::windows::radial_window::raise_always_on_top(&overlay);
     #[cfg(target_os = "windows")]
-    crate::win_hook::force_focus_window(&overlay);
+    crate::platform::win_hook::force_focus_window(&overlay);
     let _ = app.emit(SESSION_EVENT, &payload);
     log::info!(
         "[screenshot] session started {frame_w}x{frame_h} interactive={interactive} capture={capture_ms:.0}ms write={write_ms:.0}ms total={:.0}ms",
@@ -394,7 +394,7 @@ fn screenshot_copy_clipboard_blocking(
             bytes: std::borrow::Cow::Borrowed(&crop.rgba),
         })
         .map_err(|e| format!("写入图片剪切板失败: {e:?}"))?;
-    crate::clipboard::sync_monitor_image(&crop.rgba);
+    crate::clipboard::clipboard::sync_monitor_image(&crop.rgba);
     finish_session(app);
     Ok(())
 }
@@ -465,9 +465,9 @@ fn screenshot_ocr_blocking(
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
     let temp = dir.join(format!("ocr-{}.png", uuid::Uuid::new_v4()));
     std::fs::write(&temp, png).map_err(|e| format!("写入截图失败: {e}"))?;
-    let raw = crate::ocr::extract_text(&temp);
+    let raw = crate::db::ocr::extract_text(&temp);
     let _ = std::fs::remove_file(&temp);
-    let text = crate::ocr::normalize_ocr_text(&raw?);
+    let text = crate::db::ocr::normalize_ocr_text(&raw?);
     Ok(json!({ "text": text }))
 }
 
@@ -491,7 +491,7 @@ pub fn screenshot_pin_fit(
         .map_err(|e| e.to_string())?;
     // 首次 fit 即显示：置顶但不抢焦点（贴图是「放在手边看」的参照物）。
     let _ = window.show();
-    crate::radial_window::raise_always_on_top_without_focus(&window);
+    crate::windows::radial_window::raise_always_on_top_without_focus(&window);
     Ok(())
 }
 

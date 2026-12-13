@@ -1,6 +1,6 @@
 // 设置域：settings 表的读写命令与应用内读取助手。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Manager, Runtime};

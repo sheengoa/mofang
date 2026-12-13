@@ -3,7 +3,7 @@
         restore_channel_internal, seal_plaintext_api_keys, update_channel_row,
         AI_CHANNEL_SCHEMA_SQL, AI_SCHEDULING_SETTING_SEED_SQL, ChannelUpdate, Connection,
     };
-    use crate::secret;
+    use crate::infra::secret;
 
     fn conn_with_legacy(provider: &str, openai_key: &str, gemini_key: &str) -> Connection {
         let conn = Connection::open_in_memory().unwrap();

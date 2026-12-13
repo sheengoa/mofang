@@ -3,7 +3,7 @@
 // 「保存失败，请重试」——重试对重名这类失败永远无效。本模块是错误文案
 // 结构知识的唯一位置（守卫：architectureGuard 规则 20）。
 //
-// 2026-12-05 起后端给可行动错误加稳定码前缀（src-tauri/src/error_code.rs，
+// 2026-12-05 起后端给可行动错误加稳定码前缀（src-tauri/src/infra/error_code.rs，
 // `[code:<名>[:<参数>] ]<人类文案>`），本解析器优先按码分发——文案改动不再
 // 破坏结构识别；旧子串匹配保留为兼容回退（对拍旧文案的 Rust 测试仍在）。
 
@@ -15,7 +15,7 @@ export type ResourceSaveError =
 const NAME_EXISTS_PREFIX = "已存在同名文件：";
 const GROUP_MISSING_MESSAGE = "资源分组不存在";
 
-/** 与 src-tauri/src/error_code.rs 的 codes 模块对拍（rust 测试锁线上格式）。 */
+/** 与 src-tauri/src/infra/error_code.rs 的 codes 模块对拍（rust 测试锁线上格式）。 */
 const NAME_EXISTS_CODE = "resource_name_exists";
 const GROUP_MISSING_CODE = "resource_group_missing";
 const NAME_INVALID_CODE = "resource_name_invalid";

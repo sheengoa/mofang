@@ -4,7 +4,7 @@ use enigo::{Enigo, Mouse, Settings};
 #[cfg(target_os = "linux")]
 use std::process::Command;
 #[cfg(target_os = "windows")]
-use crate::win_hook;
+use crate::platform::win_hook;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "linux")]
 use std::sync::atomic::AtomicU8;
@@ -794,7 +794,7 @@ pub fn show_radial_menu(app: &AppHandle) {
                 .map(|window| window.is_focused().unwrap_or(false))
                 .unwrap_or(false)
         });
-        crate::paste::set_radial_origin_own_window(own_focus);
+        crate::clipboard::paste::set_radial_origin_own_window(own_focus);
 
         let (cursor_x, cursor_y) = get_cursor_position();
 

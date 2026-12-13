@@ -36,8 +36,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::db;
-use crate::error_code::codes;
-use crate::media_server::{parse_query, percent_decode, write_simple_response};
+use crate::infra::error_code::codes;
+use crate::media::media_server::{parse_query, percent_decode, write_simple_response};
 
 /// settings 键：采集口令（secret 封存落库）。
 const TOKEN_KEY: &str = "collect_token";
@@ -150,14 +150,14 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) {
 fn ensure_token<R: Runtime>(app: &AppHandle<R>) -> String {
     let stored = db::get_setting_sync(app, TOKEN_KEY).unwrap_or_default();
     if !stored.is_empty() {
-        match crate::secret::open(&stored) {
+        match crate::infra::secret::open(&stored) {
             Ok(token) if !token.is_empty() => return token,
             Ok(_) => log::warn!("[collect] 落库口令为空，重新生成"),
             Err(_) => log::warn!("[collect] 口令解封失败（本机密钥不可用），已重新生成"),
         }
     }
     let token = uuid::Uuid::new_v4().to_string();
-    match crate::secret::seal(&token) {
+    match crate::infra::secret::seal(&token) {
         Ok(sealed) => {
             if let Err(error) = db::set_setting_inner(app, TOKEN_KEY, &sealed) {
                 log::warn!("[collect] 口令落库失败（重启后扩展需重新配对）: {error}");
@@ -435,7 +435,7 @@ pub(crate) fn create_task<R: Runtime>(
 ) -> Result<CollectTask, String> {
     let url = request.url.trim().to_string();
     if url.starts_with("blob:") || !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err(crate::error_code::user_error(
+        return Err(crate::infra::error_code::user_error(
             codes::COLLECT_URL_UNSUPPORTED,
             "仅支持 http(s) 直链与 m3u8/mpd 清单地址",
         ));
@@ -486,7 +486,7 @@ pub(crate) fn create_note<R: Runtime>(
 ) -> Result<String, String> {
     let mut filename = sanitize_filename(&request.filename)
         .unwrap_or_else(|| default_filename("https://note.local/"));
-    if !crate::media_kind::is_note_extension(&filename) {
+    if !crate::media::media_kind::is_note_extension(&filename) {
         filename.push_str(".txt");
     }
     // 临时文件必须带最终扩展名：copy_into_library_at 以源扩展名定名；
@@ -517,7 +517,7 @@ pub(crate) fn create_note<R: Runtime>(
 /// URL 分类：m3u8/m3u/mpd 清单走 ffmpeg，其余按直链下载（判定在
 /// media_kind.rs，守卫规则 8 集中扩展名 ends_with）。
 fn classify(url: &str) -> Source {
-    if crate::media_kind::is_playlist_url(url) {
+    if crate::media::media_kind::is_playlist_url(url) {
         Source::Playlist
     } else {
         Source::Direct
@@ -587,7 +587,7 @@ fn transmux_playlist<R: Runtime>(
     app: &AppHandle<R>,
     task: &mut CollectTask,
 ) -> Result<PathBuf, String> {
-    let ffmpeg = crate::canvas_media::resolve_ffmpeg(app)?;
+    let ffmpeg = crate::media::canvas_media::resolve_ffmpeg(app)?;
     let temp = std::env::temp_dir().join(format!("mofang-collect-{}.mp4", task.task_id));
     let _ = std::fs::remove_file(&temp);
 
@@ -595,7 +595,7 @@ fn transmux_playlist<R: Runtime>(
     update_task(app, &task.task_id, |slot| slot.phase = "合流中".to_string());
 
     let run = |with_bsf: bool| -> Result<String, String> {
-        let mut command = crate::canvas_media::spawn_ffmpeg(&ffmpeg);
+        let mut command = crate::media::canvas_media::spawn_ffmpeg(&ffmpeg);
         command.arg("-hide_banner").arg("-loglevel").arg("info");
         if !task.referer.is_empty() {
             command.arg("-headers").arg(format!("Referer: {}\r\n", task.referer));
@@ -673,9 +673,9 @@ fn run_task<R: Runtime>(app: AppHandle<R>, mut task: CollectTask) {    let outco
             if task.to_clipboard {
                 let absolute = db::get_resource_library_dir(&app).join(&relative);
                 let copied = if kind == "image" {
-                    crate::paste::write_stored_image(&app, absolute.to_string_lossy().as_ref())
+                    crate::clipboard::paste::write_stored_image(&app, absolute.to_string_lossy().as_ref())
                 } else {
-                    crate::paste::write_file_list(&[absolute])
+                    crate::clipboard::paste::write_file_list(&[absolute])
                 };
                 if let Err(error) = copied {
                     log::warn!("[collect] 复制到剪贴板失败（入库不受影响）: {error}");

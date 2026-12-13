@@ -57,7 +57,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let lang = crate::db::get_setting_sync(app, "language").unwrap_or_else(|| "zh-CN".to_string());
     let menu = build_tray_menu(app, &lang)?;
 
-    let icon_bytes = include_bytes!("../icons/icon.png");
+    let icon_bytes = include_bytes!("../../icons/icon.png");
     let img = image::load_from_memory(icon_bytes)
         .expect("Failed to decode tray icon")
         .into_rgba8();
@@ -74,7 +74,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 crate::show_main_window(app, "tray-menu", false);
             }
             "screenshot" => {
-                crate::screenshot::trigger(app);
+                crate::ingest::screenshot::trigger(app);
             }
             "phone_upload" => {
                 // 唤主窗 + 切资源页并打开二维码弹层：App 监听 "phone-upload-open"

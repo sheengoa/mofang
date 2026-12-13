@@ -28,7 +28,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 // 时间戳产出收口于 crate::clock（UTC RFC3339 / Unix 毫秒），私有导入经
 // use super::* 覆盖全部 db 子模块。
-use crate::clock::{now_ms, now_rfc3339};
+use crate::infra::clock::{now_ms, now_rfc3339};
 
 /// 资源库修订号：外部变更（监听防抖冲刷/启动对账）时自增。前端定时拉取
 /// 比对，作为 resource-groups-changed 单次事件被 WebView 丢弃或延迟时的
@@ -166,6 +166,14 @@ mod tags;
 mod text_version;
 mod trash;
 mod trash_backend;
+// 数据与备份类（2026-12-13 自 src-tauri/src 顶层归位）：整库备份、定时
+// 自动备份、OCR 入检索、重复图片感知哈希、资源库目录监听。命令经
+// crate::db::backup:: 等全路径注册，模块 pub(crate) 供 lib.rs 与 ingest 域可达。
+pub(crate) mod auto_backup;
+pub(crate) mod backup;
+pub(crate) mod ocr;
+pub(crate) mod phash;
+pub(crate) mod resource_watch;
 pub(crate) use annotation::*;
 pub(crate) use ai_channel::*;
 pub(crate) use apikeys::*;
@@ -250,7 +258,7 @@ fn clipboard_record_json(
         }
     });
     let content = if has_images {
-        crate::clipboard::stash_content_for_display(&content)
+        crate::clipboard::clipboard::stash_content_for_display(&content)
     } else {
         content
     };
@@ -290,7 +298,7 @@ fn clipboard_record_json(
 
 fn db_path(app: &AppHandle) -> PathBuf {
     let default_dir =
-        crate::app_dirs::data_dir(app).expect("failed to get app data dir");
+        crate::infra::app_dirs::data_dir(app).expect("failed to get app data dir");
     let default_db = default_dir.join("data.db");
     std::fs::create_dir_all(&default_dir).ok();
 
@@ -349,7 +357,7 @@ pub fn get_storage_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
         }
     }
     drop(conn);
-    crate::app_dirs::data_dir(app).expect("failed to get app data dir")
+    crate::infra::app_dirs::data_dir(app).expect("failed to get app data dir")
 }
 
 fn normalize_relative_path(path: &Path) -> Option<PathBuf> {
@@ -437,7 +445,7 @@ pub(crate) fn resolve_managed_storage_path<R: Runtime>(
 }
 
 fn default_resource_library_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
-    crate::app_dirs::data_dir(app).expect("failed to get app data dir")
+    crate::infra::app_dirs::data_dir(app).expect("failed to get app data dir")
         .join(RESOURCE_LIBRARY_DIR_NAME)
 }
 
@@ -579,7 +587,7 @@ struct ResourceFileEntry {
 
 /// 记录列表输出用：按路径把 file 记录归类为 image/video/audio/text/file。
 fn resource_media_kind_for_path(path: &Path) -> &'static str {
-    crate::media_kind::media_kind_for_path(path).as_str()
+    crate::media::media_kind::media_kind_for_path(path).as_str()
 }
 
 fn resource_file_id(path: &Path) -> String {
@@ -687,7 +695,7 @@ pub(crate) fn is_collectable_resource_file(path: &Path) -> bool {
         }
     }
     if inside_hidden_dir {
-        return crate::media_kind::is_audio_or_video_extension(path);
+        return crate::media::media_kind::is_audio_or_video_extension(path);
     }
     true
 }

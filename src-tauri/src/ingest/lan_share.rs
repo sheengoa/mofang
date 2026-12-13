@@ -27,7 +27,7 @@ use base64::Engine as _;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::media_server::{parse_query, percent_decode, write_simple_response};
+use crate::media::media_server::{parse_query, percent_decode, write_simple_response};
 
 const ENABLED_KEY: &str = "lan_share_enabled";
 const PORT_KEY: &str = "lan_share_port";
@@ -232,14 +232,14 @@ fn set_port_inner<R: Runtime>(app: &AppHandle<R>, port: u16) -> Result<(), Strin
 fn ensure_token<R: Runtime>(app: &AppHandle<R>) -> String {
     let stored = crate::db::get_setting_sync(app, TOKEN_KEY).unwrap_or_default();
     if !stored.is_empty() {
-        match crate::secret::open(&stored) {
+        match crate::infra::secret::open(&stored) {
             Ok(token) if !token.is_empty() => return token,
             Ok(_) => log::warn!("[lan] 落库口令为空，重新生成"),
             Err(_) => log::warn!("[lan] 口令解封失败（本机密钥不可用），已重新生成"),
         }
     }
     let token = uuid::Uuid::new_v4().to_string();
-    match crate::secret::seal(&token) {
+    match crate::infra::secret::seal(&token) {
         Ok(sealed) => {
             if let Err(error) = crate::db::set_setting_inner(app, TOKEN_KEY, &sealed) {
                 log::warn!("[lan] 口令落库失败（重启后需重扫码）: {error}");
@@ -624,7 +624,7 @@ pub fn get_lan_share_info(app: AppHandle) -> LanShareInfo {
 
 #[tauri::command]
 pub async fn set_lan_share_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
-    crate::offload::blocking_io(move || {
+    crate::infra::offload::blocking_io(move || {
         let result = set_enabled_inner(&app, enabled);
         // 广播给所有展示面（资源页弹层/空态卡/设置卡）：任何一处改动，
         // 其余各处即时刷新，不再各持陈旧状态。
@@ -638,7 +638,7 @@ pub async fn set_lan_share_enabled(app: AppHandle, enabled: bool) -> Result<(), 
 
 #[tauri::command]
 pub async fn set_lan_share_port(app: AppHandle, port: u16) -> Result<(), String> {
-    crate::offload::blocking_io(move || {
+    crate::infra::offload::blocking_io(move || {
         let result = set_port_inner(&app, port);
         if result.is_ok() {
             let _ = Emitter::emit(&app, "lan-share-changed", ());
@@ -650,9 +650,9 @@ pub async fn set_lan_share_port(app: AppHandle, port: u16) -> Result<(), String>
 
 #[tauri::command]
 pub async fn regenerate_lan_share_token(app: AppHandle) -> Result<String, String> {
-    crate::offload::blocking_io(move || {
+    crate::infra::offload::blocking_io(move || {
         let token = uuid::Uuid::new_v4().to_string();
-        let sealed = crate::secret::seal(&token)?;
+        let sealed = crate::infra::secret::seal(&token)?;
         crate::db::set_setting_inner(&app, TOKEN_KEY, &sealed).map_err(|e| e.to_string())?;
         *LAN_TOKEN.write().unwrap() = token.clone();
         // 口令变了 = 二维码地址变了，广播刷新（弹层/空态卡上的旧码作废）。
@@ -665,12 +665,12 @@ pub async fn regenerate_lan_share_token(app: AppHandle) -> Result<String, String
 /// 上传地址二维码（PNG data URL）：设置卡展示，手机扫码直达上传页。
 #[tauri::command]
 pub async fn lan_share_qrcode(app: AppHandle) -> Result<String, String> {
-    crate::offload::blocking_io(move || {
+    crate::infra::offload::blocking_io(move || {
         let info = get_lan_share_info(app.clone());
         if info.url.is_empty() {
             return Err("分享未开启或本机无局域网地址".to_string());
         }
-        let matrix = crate::qr::encode(&info.url)?;
+        let matrix = crate::ingest::qr::encode(&info.url)?;
         let mut img = image::RgbaImage::new(
             (matrix.size + 8) as u32 * 8,
             (matrix.size + 8) as u32 * 8,

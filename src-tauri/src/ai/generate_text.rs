@@ -66,7 +66,7 @@ fn ordered_text_channel_targets(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
 
-    let now_ms = crate::clock::now_ms();
+    let now_ms = crate::infra::clock::now_ms();
     let global_text_model = read_setting(conn, "ai_text_model");
     let mut targets = Vec::new();
     // Key 解不开的渠道（库是从别的电脑 / 系统账户迁来的）剔出调度，理由
@@ -82,7 +82,7 @@ fn ordered_text_channel_targets(
         let Some(model) = text_model_for_channel(text_model, &global_text_model) else {
             continue;
         };
-        let api_key = match crate::secret::open(api_key) {
+        let api_key = match crate::infra::secret::open(api_key) {
             Ok(key) => key,
             Err(reason) => {
                 log::warn!("[ai] 渠道 {name} 的 Key 解不开，已剔出文本调度：{reason}");
@@ -101,7 +101,7 @@ fn ordered_text_channel_targets(
         });
     }
     if targets.is_empty() && !locked_ids.is_empty() {
-        return Err(format!("启用渠道的{}", crate::secret::LOCKED_HINT));
+        return Err(format!("启用渠道的{}", crate::infra::secret::LOCKED_HINT));
     }
     if targets.is_empty() {
         return Err("没有可用的文本渠道：请到 设置 → 画布 为渠道填写文本模型（或设置全局默认文本模型）".to_string());
@@ -112,7 +112,7 @@ fn ordered_text_channel_targets(
         let picked: Vec<TextChannelTarget> = targets.into_iter().filter(|t| t.id == cid).collect();
         if picked.is_empty() {
             if locked_ids.iter().any(|locked| locked == cid) {
-                return Err(format!("所选渠道的{}", crate::secret::LOCKED_HINT));
+                return Err(format!("所选渠道的{}", crate::infra::secret::LOCKED_HINT));
             }
             return Err("所选渠道当前不可用（已停用、限流冷却中或未配置文本模型）".to_string());
         }
@@ -128,7 +128,7 @@ fn ordered_text_channel_targets(
                 .iter()
                 .any(|locked| locked == &sched.manual_channel_id)
             {
-                return Err(format!("手动指定渠道的{}", crate::secret::LOCKED_HINT));
+                return Err(format!("手动指定渠道的{}", crate::infra::secret::LOCKED_HINT));
             }
             return Err(
                 "手动指定的渠道当前不可用（不存在、已停用或冷却中）：请到 设置 → 画布 检查或恢复"
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn text_channel_targets_skip_locked_keys() {
         use crate::db::AI_CHANNEL_SCHEMA_SQL;
-        use crate::secret::LOCKED_HINT;
+        use crate::infra::secret::LOCKED_HINT;
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(AI_CHANNEL_SCHEMA_SQL).unwrap();
         conn.execute_batch(

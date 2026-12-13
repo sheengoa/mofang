@@ -44,7 +44,7 @@ CI（`.github/workflows/ci.yml`）在 push/PR 时跑同一套，另有 Windows �
 4. **领域规则全局共享**：`src/testing/architectureGuard.test.ts` 固化了 33 条行为规则（编号 1–33：扩展名唯一源、domain 层依赖方向、行数上限——热点目录 1000 行 + 前端全域 1600 行 + Rust 2000 行、命令面三方对齐、同步命令不得做文件 IO 等）；结构规则 34–37（`src/` 顶层白名单、依赖只向下、页面与窗口目录以 `index.tsx` 为入口、`src/testing/` 只放守卫）在 `src/testing/moduleStructure.test.ts`。新增例外必须修改守卫测试本身——这是刻意的「强制过评审」。
 5. **画布/热点文件行数上限**：热点目录的源文件超 1000 行会红，拆分模式参考 `src/pages/CanvasPage/`（nodes/engine/layers）与 `src/pages/ResourcePage/`（hooks + 叶子组件）。
 6. **新增 IPC 命令**：前端 invoke 字面量、`src/dev/mock` case、`lib.rs` generate_handler 清单三方必须对齐（守卫规则 28）；dev mock 命令实现参考 `src/dev/mock/commandsClipboard.ts`。
-7. **文件 IO 不得留在 UI 线程**：Tauri 的同步命令（非 `async fn`）在 UI 线程上执行，复制 / 读写 / 目录遍历会冻结窗口、快捷键与全部 IPC。做文件 IO 的命令一律写成 `async fn` 壳 + `blocking_io(move || 同步实现)`（`src-tauri/src/offload.rs`），守卫规则 32 沿调用图审计。
+7. **文件 IO 不得留在 UI 线程**：Tauri 的同步命令（非 `async fn`）在 UI 线程上执行，复制 / 读写 / 目录遍历会冻结窗口、快捷键与全部 IPC。做文件 IO 的命令一律写成 `async fn` 壳 + `blocking_io(move || 同步实现)`（`src-tauri/src/infra/offload.rs`），守卫规则 32 沿调用图审计。
 8. **i18n**：界面文案中英双语（`src/i18n/zh-CN.json` / `en.json` 平行结构），domain 层不依赖 i18n。
 9. **命名兼容契约**：界面「快捷输入」对应代码 `quick_input`/`phrases`；资源库磁盘约定 `.copy-creator/attachments` 前缀不变（数据兼容）。
 

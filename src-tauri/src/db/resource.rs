@@ -1,7 +1,7 @@
 // 资源库域：库同步/发现、列表、分组树与增删改移、备注与文本内容。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
-use crate::error_code::{codes, user_error, user_error_with};
-use crate::offload::blocking_io;
+use crate::infra::error_code::{codes, user_error, user_error_with};
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -125,7 +125,7 @@ pub(crate) fn write_text_content_inner<R: Runtime>(
         return Err("内容不能为空".to_string());
     }
     let target = resolve_resource_file_path(app, path)?;
-    if !crate::media_kind::is_text_extension(&target) && !crate::media_kind::is_probably_text_file(&target) {
+    if !crate::media::media_kind::is_text_extension(&target) && !crate::media::media_kind::is_probably_text_file(&target) {
         return Err("当前文件不是可编辑的文本文件".to_string());
     }
     ensure_capped_file(&target, QUICK_INPUT_TEXT_PREVIEW_LIMIT_BYTES, "文本内容不能超过 1 MB")?;
@@ -210,7 +210,7 @@ pub(crate) fn normalize_file_backed_text_records(conn: &Connection) -> usize {
     let mut normalized = 0;
     for (id, path_text) in rows {
         let path = PathBuf::from(&path_text);
-        if !crate::media_kind::is_text_extension(&path) || !path.is_file() {
+        if !crate::media::media_kind::is_text_extension(&path) || !path.is_file() {
             continue;
         }
         match conn.execute(
@@ -1066,7 +1066,7 @@ fn relocate_resource_records<R: Runtime>(
                 })
                 && path.file_name().is_some_and(|name| {
                     let old_name = name.to_string_lossy().to_lowercase();
-                    let old_kind = crate::media_kind::media_kind_for_path(path);
+                    let old_kind = crate::media::media_kind::media_kind_for_path(path);
                     arrived_files.iter().any(|candidate| {
                         candidate
                             .file_name()
@@ -1074,7 +1074,7 @@ fn relocate_resource_records<R: Runtime>(
                                 candidate_name.to_string_lossy().to_lowercase() == old_name
                             })
                             .unwrap_or(false)
-                            && crate::media_kind::media_kind_for_path(candidate) == old_kind
+                            && crate::media::media_kind::media_kind_for_path(candidate) == old_kind
                     })
                 })
         })
@@ -1083,7 +1083,7 @@ fn relocate_resource_records<R: Runtime>(
         .iter()
         .filter_map(|(id, old_path, _)| {
             let old_name = old_path.file_name()?.to_string_lossy().to_lowercase();
-            let old_kind = crate::media_kind::media_kind_for_path(old_path);
+            let old_kind = crate::media::media_kind::media_kind_for_path(old_path);
             let candidates: Vec<&PathBuf> = arrived_files
                 .iter()
                 .filter(|candidate| {
@@ -1092,7 +1092,7 @@ fn relocate_resource_records<R: Runtime>(
                             .file_name()
                             .map(|name| name.to_string_lossy().to_lowercase() == old_name)
                             .unwrap_or(false)
-                        && crate::media_kind::media_kind_for_path(candidate) == old_kind
+                        && crate::media::media_kind::media_kind_for_path(candidate) == old_kind
                 })
                 .collect();
             (candidates.len() == 1).then(|| (id.as_str(), candidates[0]))
@@ -1380,7 +1380,7 @@ pub(crate) fn resource_row_matches_query(record: &ResourceRow, query: &str) -> b
     record
         .path
         .as_deref()
-        .filter(|path| crate::media_kind::is_text_extension(path))
+        .filter(|path| crate::media::media_kind::is_text_extension(path))
         .and_then(resource_search_text_lower)
         .is_some_and(|content| content.contains(query))
 }
@@ -3343,7 +3343,7 @@ pub(crate) fn trace_relink_resource_internal<R: Runtime>(
 /// （db::dialog 骨架），但无体积上限——资源文件不受快捷输入的大小约束。
 #[tauri::command]
 pub async fn select_resource_trace_file(app: AppHandle) -> Result<serde_json::Value, String> {
-    let path_string = crate::dialog::dialog_path(&app, |dialog, tx| {
+    let path_string = crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog.pick_file(move |path| {
             let _ = tx.send(path);
         });
@@ -3675,7 +3675,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn select_storage_folder(app: AppHandle) -> Result<String, String> {
-    crate::dialog::dialog_path(&app, |dialog, tx| {
+    crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog.pick_folder(move |path| {
             let _ = tx.send(path);
         });
@@ -3685,7 +3685,7 @@ pub async fn select_storage_folder(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn select_resource_library_folder(app: AppHandle) -> Result<String, String> {
-    crate::dialog::dialog_path(&app, |dialog, tx| {
+    crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog.pick_folder(move |path| {
             let _ = tx.send(path);
         });

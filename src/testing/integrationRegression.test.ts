@@ -24,13 +24,14 @@ const DB_SOURCE_FILES = [
 const readDbSource = () =>
   DB_SOURCE_FILES.map((file) => readSource(`../../src-tauri/src/db/${file}`)).join("\n");
 
-// shortcut 模块已按窗口域拆分（shortcut / radial_window /
-// clipboard_create_window / win_hook）；守卫断言统一读拼接源。
+// shortcut 模块已按窗口域拆分并归位（platform/shortcut、windows/ 的
+// radial_window 与 clipboard_create_window、platform/win_hook）；守卫断言
+// 统一读拼接源。
 const SHORTCUT_SOURCE_FILES = [
-  "shortcut.rs",
-  "radial_window.rs",
-  "clipboard_create_window.rs",
-  "win_hook.rs",
+  "platform/shortcut.rs",
+  "windows/radial_window.rs",
+  "windows/clipboard_create_window.rs",
+  "platform/win_hook.rs",
 ] as const;
 const readShortcutSource = () =>
   SHORTCUT_SOURCE_FILES.map((file) => readSource(`../../src-tauri/src/${file}`)).join("\n");
@@ -96,7 +97,7 @@ describe("integration regressions", () => {
   });
 
   it("uses the shared main-window show path for Linux IPC", () => {
-    const ipcSource = readSource("../../src-tauri/src/ipc.rs");
+    const ipcSource = readSource("../../src-tauri/src/platform/ipc.rs");
 
     expect(ipcSource).toContain('crate::show_main_window(app, "ipc", false);');
     expect(ipcSource).not.toContain("static SHOWING");
@@ -195,7 +196,7 @@ describe("integration regressions", () => {
   });
 
   it("classifies manually saved content through the shared stash path", () => {
-    const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
+    const clipboardSource = readSource("../../src-tauri/src/clipboard/clipboard.rs");
     // 切到 save_stash_record_inner（wrapper 与相邻命令属性贴着，切
     // wrapper 会被下一个 #[tauri::command] 截断取不到分流逻辑）。
     const saveStart = clipboardSource.indexOf("pub(crate) fn save_stash_record_inner");
@@ -230,7 +231,7 @@ describe("integration regressions", () => {
 
   it("supports resource groups through library subfolders", () => {
     const dbSource = readDbSource();
-    const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
+    const clipboardSource = readSource("../../src-tauri/src/clipboard/clipboard.rs");
     const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 分组加载与库同步随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
@@ -290,7 +291,7 @@ describe("integration regressions", () => {
   });
 
   it("propagates external library changes and usage updates to the frontend", () => {
-    const watchSource = readSource("../../src-tauri/src/resource_watch.rs");
+    const watchSource = readSource("../../src-tauri/src/db/resource_watch.rs");
     const dbSource = readDbSource();
     const clipboardPageSource = readSource("../pages/ClipboardPage/index.tsx");
     const pageSource = readSource("../pages/ResourcePage/index.tsx");
@@ -592,7 +593,7 @@ describe("integration regressions", () => {
       "export function useHorizontalWheelScroll",
     );
     const libSource = readSource("../../src-tauri/src/lib.rs");
-    const mediaServerSource = readSource("../../src-tauri/src/media_server.rs");
+    const mediaServerSource = readSource("../../src-tauri/src/media/media_server.rs");
     const dbSource = readDbSource();
     expect(libSource).toContain("media_server::spawn");
     expect(mediaServerSource).toContain("Accept-Ranges: bytes");
@@ -677,7 +678,7 @@ describe("integration regressions", () => {
 
   it("keeps resource-library storage separate from the app database", () => {
     const dbSource = readDbSource();
-    const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
+    const clipboardSource = readSource("../../src-tauri/src/clipboard/clipboard.rs");
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     // 库路径加载与切换随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
@@ -840,13 +841,14 @@ describe("integration regressions", () => {
     expect(dbSource).toContain("read_quick_input_text_preview");
     expect(dbSource).toContain("read_clipboard_text_preview");
     // 后端文本预览与资源区共用同一份扩展名白名单（md 等常见格式均可预览）。
-    expect(dbSource).toContain("fn is_text_preview_extension(path: &Path) -> bool {\n    crate::media_kind::is_text_extension(path)\n}");
+    // （media_kind 归位 media 域后 crate:: 带领域前缀，锁的语义不变：db 委托唯一判定源。）
+    expect(dbSource).toContain("fn is_text_preview_extension(path: &Path) -> bool {\n    crate::media::media_kind::is_text_extension(path)\n}");
     expect(dbSource).not.toContain("仅支持预览 JSON、TXT 和 TOML 文件");
     expect(libSource).toContain("db::read_quick_input_text_preview");
   });
 
   it("starts Linux file drags from the top-level GTK window", () => {
-    const dragSource = readSource("../../src-tauri/src/radial_drag.rs");
+    const dragSource = readSource("../../src-tauri/src/windows/radial_drag.rs");
     const libSource = readSource("../../src-tauri/src/lib.rs");
     const shortcutSource = readShortcutSource();
     const radialMenu = readSource("../windows/RadialMenu/index.tsx");
@@ -1043,8 +1045,8 @@ describe("integration regressions", () => {
     const phraseList = readSource("../pages/PhrasePage/PhraseList.tsx");
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
-    const radialWindow = readSource("../../src-tauri/src/radial_window.rs");
-    const createWindow = readSource("../../src-tauri/src/clipboard_create_window.rs");
+    const radialWindow = readSource("../../src-tauri/src/windows/radial_window.rs");
+    const createWindow = readSource("../../src-tauri/src/windows/clipboard_create_window.rs");
 
     // 骨架态只保留首屏：三个列表的骨架条件都必须带 loadedOnce 门闸。
     expect(phraseList).toContain("loading && phrases.length === 0 && !loadedOnce");

@@ -1,6 +1,6 @@
 // 剪切板记录域：列表查询、内容更新、删除、使用记录与置顶。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -194,7 +194,7 @@ pub fn prune_old_records<R: Runtime>(
     drop(conn);
 
     for content in removable_images {
-        crate::paste::remove_cached_images(std::slice::from_ref(&content));
+        crate::clipboard::paste::remove_cached_images(std::slice::from_ref(&content));
         let Some(file_path) = resolve_relative_storage_path(&base_dir, &content) else {
             continue;
         };
@@ -910,7 +910,7 @@ pub(crate) fn delete_clipboard_records_internal<R: Runtime>(
     };
 
     let base_dir = get_storage_dir(app);
-    crate::paste::remove_cached_images(&removable_images);
+    crate::clipboard::paste::remove_cached_images(&removable_images);
     for content in removable_images {
         let Some(file_path) = resolve_managed_storage_path(app, &content) else {
             continue;

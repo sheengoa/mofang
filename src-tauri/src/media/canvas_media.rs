@@ -9,7 +9,7 @@
 // canvas_export_to_path）无条件使用，导入不能跟 CommandExt 一起挂
 // cfg(windows)——65c98f3 插入时把 cfg 属性错接到新行，CommandExt 在
 // Linux 上裸露（main 的 CI 自 2026-12-05 起因此常红，首跑修复实测）。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use serde_json::json;
@@ -46,7 +46,7 @@ pub async fn canvas_pick_media_file(
     app: AppHandle,
     extensions: Option<Vec<String>>,
 ) -> Result<serde_json::Value, String> {
-    let path_string = crate::dialog::dialog_path(&app, |mut dialog, tx| {
+    let path_string = crate::platform::dialog::dialog_path(&app, |mut dialog, tx| {
         // extensions 非空时对话框限定可选类型（前端按节点类型传图像/视频/
         // 音频扩展名，与资源库浮层的类型白名单同语义——图像节点选到视频
         // 只会得到一块空白格）；前端对返回路径仍做一次扩展名校验兜底。
@@ -71,7 +71,7 @@ pub async fn canvas_pick_media_file(
     if !meta.is_file() {
         return Err("请选择一个文件".to_string());
     }
-    crate::media_server::authorize_external_file(&app, &path_string);
+    crate::media::media_server::authorize_external_file(&app, &path_string);
     Ok(json!({ "path": path_string }))
 }
 
@@ -84,7 +84,7 @@ pub fn canvas_authorize_media(app: AppHandle, path: String) -> Result<(), String
     if !meta.is_file() {
         return Err("请拖入一个文件".to_string());
     }
-    crate::media_server::authorize_external_file(&app, path.trim());
+    crate::media::media_server::authorize_external_file(&app, path.trim());
     Ok(())
 }
 
@@ -92,7 +92,7 @@ pub fn canvas_authorize_media(app: AppHandle, path: String) -> Result<(), String
 #[tauri::command]
 pub async fn canvas_pick_save_dir(app: AppHandle) -> Result<String, String> {
     // 取消返回空串（前端静默跳过），与对话框骨架的 cancelled 约定互译。
-    match crate::dialog::dialog_path(&app, |dialog, tx| {
+    match crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog.pick_folder(move |path| {
             let _ = tx.send(path);
         });

@@ -1,12 +1,12 @@
 // 粘贴创建窗口域（A2 拆分）：尺寸记忆 / 几何计算 / 显示与打开。
 // 从 shortcut.rs 机械搬迁；实现与行为不变。
 use tauri::{AppHandle, Emitter, Manager};
-use crate::radial_window::{
+use crate::windows::radial_window::{
     get_cursor_position, is_popup_visible_for_toggle, raise_always_on_top,
     raise_visible_popup_windows,
 };
 #[cfg(target_os = "windows")]
-use crate::win_hook;
+use crate::platform::win_hook;
 
 // 窗口尺寸均含透明阴影边距（见文件顶部"窗口层级约定"注释）。
 const CLIPBOARD_CREATE_DEFAULT_WIDTH: f64 = 560.0 + 2.0 * crate::WINDOW_SHADOW_MARGIN;

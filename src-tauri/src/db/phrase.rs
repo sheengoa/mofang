@@ -1,6 +1,6 @@
 // 快捷输入域（历史标识 quick_input/phrases）：文件短语、分组与条目 CRUD、「全部」聚合视图。
 // 从 db/mod.rs 机械搬迁；实现与行为不变，共享助手经 super::* 引用。
-use crate::offload::blocking_io;
+use crate::infra::offload::blocking_io;
 use super::*;
 use rusqlite::params;
 use std::io::Read;
@@ -182,7 +182,7 @@ pub(crate) fn migrate_legacy_quick_input_file_names(app: &AppHandle) {
 
 #[tauri::command]
 pub async fn select_quick_input_file(app: AppHandle) -> Result<serde_json::Value, String> {
-    let path_string = crate::dialog::dialog_path(&app, |dialog, tx| {
+    let path_string = crate::platform::dialog::dialog_path(&app, |dialog, tx| {
         dialog.pick_file(move |path| {
             let _ = tx.send(path);
         });
@@ -238,7 +238,7 @@ pub(crate) fn is_quick_input_text_preview_path(path: &str) -> bool {
 // 与资源区可预览文本共用同一份扩展名清单（md/json/yaml 及各类代码等），
 // 避免出现「资源区能预览、快捷输入/剪切板不能」的割裂。
 pub(crate) fn is_text_preview_extension(path: &Path) -> bool {
-    crate::media_kind::is_text_extension(path)
+    crate::media::media_kind::is_text_extension(path)
 }
 
 /// 校验路径是不超过上限的文件，返回 metadata。预览读取、预检与写入
@@ -280,7 +280,7 @@ pub(crate) struct ResourceTextPreview {
 }
 
 fn is_previewable_text_path(path: &Path) -> bool {
-    crate::media_kind::is_text_extension(path) || crate::media_kind::is_probably_text_file(path)
+    crate::media::media_kind::is_text_extension(path) || crate::media::media_kind::is_probably_text_file(path)
 }
 
 /// UTF-8 解码：截断点落在多字节字符中间（末尾不完整序列）丢弃不完整
