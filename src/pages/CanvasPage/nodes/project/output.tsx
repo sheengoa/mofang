@@ -1,6 +1,6 @@
 import { Icons } from "../../../../components/Icons";
-import { NODE_ACCENTS } from "../../../ResourcePage/ProjectShell/colors";
-import { OUTPUT_H, OUTPUT_W } from "../../../ResourcePage/ProjectShell/layout";
+import { NODE_ACCENTS } from "../../../ResourcePage/projectView/canvas/colors";
+import { OUTPUT_H, OUTPUT_W } from "../../../ResourcePage/projectView/canvas/layout";
 import { OutputBody } from "./bodies";
 import type { NodeDefinition } from "../types";
 

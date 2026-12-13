@@ -205,7 +205,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 卡片进入资源库同款详情视图——组件本体复用（ResourceDetailPage 的
     // record 形态），资源特有件（备注/重命名/版本记录/标注/文件内联编辑）
     // 必须经 hideResourceOps 收敛，禁止复制一份详情页。
-    const detail = readSource("pages/ResourcePage/ResourceDetailPage.tsx");
+    const detail = readSource("pages/ResourcePage/detail/ResourceDetailPage.tsx");
     expect(
       detail,
       "编辑目标形态分派：资源形态编辑文件（含图像/文件引用的 .md，引用即 markdown 文本），record 形态经 onSaveContent 编辑记录正文（图文只读由 recordTextEditable 内含 !has_images 承担）（双击进编辑，无弹窗）",
@@ -439,7 +439,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       "卡片预览禁止以 recordType === \"file\" 自行判定文本预览取材（编辑后 type 已是 text）",
     ).toBe(false);
     expect(
-      readSource("pages/ResourcePage/ResourceCard.tsx"),
+      readSource("pages/ResourcePage/fileView/ResourceCard.tsx"),
       "资源卡必须经共享 CardVisual 渲染预览分支（禁止私有文本预览副本）",
     ).toContain("<CardVisual");
     const radialItem = readSource("components/RadialMenu/ResourceItemVisual.tsx");
@@ -454,7 +454,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 取材同源约束：详情页的正文展示、编辑底稿与编辑目标，径向菜单的预览
     // 面板与文件拖出，都不得按 record type 分叉——编辑过的记录 type 已是
     // text，按 type 判定必然取到过期副本或丢失文件语义。
-    const detail = readSource("pages/ResourcePage/ResourceDetailPage.tsx");
+    const detail = readSource("pages/ResourcePage/detail/ResourceDetailPage.tsx");
     expect(
       detail.includes("resourceTextPreviewPath"),
       "详情页文本展示与编辑目标必须经 domain resourceTextPreviewPath 取材",
@@ -508,9 +508,9 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 清单 = 发码命令（error_code.rs）的全部用户可见展示面：发新码接到
     // 新界面时同步补这里。
     for (const surface of [
-      "pages/ResourcePage/useResourceMove.tsx",
-      "pages/ResourcePage/useResourceDetailNoteRename.ts",
-      "pages/ResourcePage/useResourceGroupAdmin.ts",
+      "pages/ResourcePage/fileView/useResourceMove.tsx",
+      "pages/ResourcePage/detail/useResourceDetailNoteRename.ts",
+      "pages/ResourcePage/fileView/useResourceGroupAdmin.ts",
     ]) {
       expect(
         readSource(surface).includes("describeResourceSaveError"),
@@ -540,7 +540,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       "径向列表必须在 items 更新后恢复同视图滚动停留位置（后台重排不得顶走视口）",
     ).toBe(true);
     // 详情关闭后的像素兜底恢复随详情子系统收口在 useResourceDetail。
-    const resourceDetail = readSource("pages/ResourcePage/useResourceDetail.ts");
+    const resourceDetail = readSource("pages/ResourcePage/detail/useResourceDetail.ts");
     expect(
       resourceDetail.includes("pendingScrollTopRef"),
       "主窗口资源页的滚动位置保持机制不得移除",
@@ -568,7 +568,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // div 高度随内容自然增长，textarea 时代的 auto-height 强制布局测量
     // （height=auto 后读 scrollHeight）会塌缩正文并钳走滚动容器 scrollTop
     // ——那一整类补丁禁止回潮（用户感知为「一打字位置就跳、无法编辑」）。
-    const contentEdit = readSource("pages/ResourcePage/useResourceDetailContentEdit.ts");
+    const contentEdit = readSource("pages/ResourcePage/detail/useResourceDetailContentEdit.ts");
     expect(
       contentEdit.includes("contentEditable 胶囊编辑器")
         && !contentEdit.includes("el.style.height"),
@@ -604,7 +604,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 规划，详情页断头（点开详情后无路可走）。两个入口必须共存，且都以
     // RecordView/记录的 resourceMissing 事实字段为显隐与复制置灰依据，
     // 禁止在叶子内自行 stat 或另立判定。
-    const card = readSource("pages/ResourcePage/ResourceCard.tsx");
+    const card = readSource("pages/ResourcePage/fileView/ResourceCard.tsx");
     expect(
       card.includes("onTrace"),
       "资源卡片必须提供 onTrace 追溯入口（缺失记录的菜单项）",
@@ -617,7 +617,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       card.includes("disabled={view.resourceMissing}"),
       "卡片「复制」必须随缺失置灰（文件不在，复制必然失败）",
     ).toBe(true);
-    const detail = readSource("pages/ResourcePage/ResourceDetailPage.tsx");
+    const detail = readSource("pages/ResourcePage/detail/ResourceDetailPage.tsx");
     expect(
       detail.includes("onTrace"),
       "详情页必须提供 onTrace 追溯入口（缺失记录断头回退防线）",
@@ -770,7 +770,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       ["styles/resource", 1000],
       ["components/RadialMenu", 1000],
       ["pages/ResourcePage/index.tsx", 1000],
-      ["pages/ResourcePage/ResourceDetailPage.tsx", 1000],
+      ["pages/ResourcePage/detail/ResourceDetailPage.tsx", 1000],
       ["dev/mock", 1000],
       ["dev/tauriMock.ts", 1000],
     ];

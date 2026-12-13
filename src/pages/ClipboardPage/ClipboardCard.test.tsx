@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import { ClipboardCard } from "./ClipboardCard";
-import ResourceDetailPage from "../ResourcePage/ResourceDetailPage";
+import ResourceDetailPage from "../ResourcePage/detail/ResourceDetailPage";
 import { buildRecordView } from "../../domain/recordView";
 import type { ClipboardRecord } from "../../types";
 

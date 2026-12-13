@@ -50,7 +50,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import "../i18n";
-import ResourceDetailPage from "../pages/ResourcePage/ResourceDetailPage";
+import ResourceDetailPage from "../pages/ResourcePage/detail/ResourceDetailPage";
 import type { ClipboardRecord } from "../types";
 
 const record: ClipboardRecord = {

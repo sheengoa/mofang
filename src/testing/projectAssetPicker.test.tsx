@@ -85,7 +85,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import "../i18n";
 import { useProjectStore } from "../stores/projectStore";
-import ProjectAssetPicker from "../pages/ResourcePage/ProjectAssetPicker";
+import ProjectAssetPicker from "../pages/ResourcePage/projectView/ProjectAssetPicker";
 
 function makeRecords(count: number) {
   return Array.from({ length: count }, (_, index) => ({

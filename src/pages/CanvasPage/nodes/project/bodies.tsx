@@ -5,8 +5,8 @@ import { MediaRefLightbox, type MediaRefPreview } from "../../../../components/M
 import type { CanvasNode } from "../../../../stores/canvasStore";
 import { joinLibraryPath, characterAvatarInitial } from "../../../../domain/projectView";
 import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../../../../components/ResourceMedia";
-import type { EntityPhKind } from "../../../ResourcePage/ProjectShell/types";
-import { TextPaperBody } from "../../../ResourcePage/ProjectShell/TextPaperBody";
+import type { EntityPhKind } from "../../../ResourcePage/projectView/canvas/types";
+import { TextPaperBody } from "../../../ResourcePage/projectView/canvas/TextPaperBody";
 import { useProjectCanvas } from "./projectContext";
 import { NodeHint } from "../NodeHint";
 import { WheelGate } from "../WheelGate";

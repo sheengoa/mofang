@@ -16,8 +16,8 @@ import type {
   InfoGroup,
   PromptPh,
   ScriptPh,
-} from "../../../ResourcePage/ProjectShell/types";
-import type { DetailTarget } from "../../../ResourcePage/ProjectShell/DetailWindow";
+} from "../../../ResourcePage/projectView/canvas/types";
+import type { DetailTarget } from "../../../ResourcePage/projectView/canvas/DetailWindow";
 
 // 工程节点内容层的数据源（工程视图节点化 2026-11-05 阶段 B）：工程节点
 // defs 的 Component 经此读取工程库概览/按集画布状态与操作——旧 ProjectCanvas

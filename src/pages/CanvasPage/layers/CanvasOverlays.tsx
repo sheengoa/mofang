@@ -4,7 +4,7 @@ import type { CanvasNode } from "../../../stores/canvasStore";
 import type { RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { joinLibraryPath } from "../../../domain/projectView";
-import ProjectFilePickerDialog from "../../ResourcePage/ProjectFilePickerDialog";
+import ProjectFilePickerDialog from "../../ResourcePage/projectView/ProjectFilePickerDialog";
 import { useCanvasData } from "../dataContext";
 import { NodeHint } from "../nodes/NodeHint";
 import { WheelGate } from "../nodes/WheelGate";

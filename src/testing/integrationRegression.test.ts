@@ -135,7 +135,7 @@ describe("integration regressions", () => {
     // 同一预览分支组件 CardVisual；旧的通知行皮肤与卡内展开体系退役。
     const clipboardSource = readSource("../pages/ClipboardPage/ClipboardCard.tsx");
     const phraseSource = readSource("../pages/PhrasePage/PhraseList.tsx");
-    const resourceSource = readSource("../pages/ResourcePage/ResourceCard.tsx");
+    const resourceSource = readSource("../pages/ResourcePage/fileView/ResourceCard.tsx");
     const sharedStyles = readSource("../styles/components/cards.css");
 
     expect(clipboardSource).toContain("resource-card clipboard-card");
@@ -233,8 +233,8 @@ describe("integration regressions", () => {
     const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
     const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 分组加载与库同步随收口在 useResourceGroupSync。
-    const groupSyncSource = readSource("../pages/ResourcePage/useResourceGroupSync.ts");
-    const groupChipsSource = readSource("../pages/ResourcePage/ResourceGroupChips.tsx");
+    const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
+    const groupChipsSource = readSource("../pages/ResourcePage/fileView/ResourceGroupChips.tsx");
     const componentSource = readSource("../components/ClipboardCreateDialog/index.tsx");
 
     expect(dbSource).toContain("DROP TABLE IF EXISTS resource_groups");
@@ -295,7 +295,7 @@ describe("integration regressions", () => {
     const clipboardPageSource = readSource("../pages/ClipboardPage/index.tsx");
     const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 分组同步（事件监听/对账轮询/恢复显示重载）随收口在 useResourceGroupSync。
-    const groupSyncSource = readSource("../pages/ResourcePage/useResourceGroupSync.ts");
+    const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
 
     // 目录监听必须把删除/内容修改也转发进防抖汇聚（不只是新建/改名），
     // 否则文件管理器里删除内容后界面永远不会刷新（修复前的根因）。
@@ -355,7 +355,7 @@ describe("integration regressions", () => {
     // 不得回退到共享的 clipboardStore。
     expect(pageSource).toContain("useResourceStore");
     expect(pageSource).not.toContain("useClipboardStore");
-    const detailSource = readSource("../pages/ResourcePage/ResourceDetailPage.tsx");
+    const detailSource = readSource("../pages/ResourcePage/detail/ResourceDetailPage.tsx");
     expect(detailSource).toContain("useResourceStore");
 
     // 三个常挂页面的窗口恢复显示刷新必须齐全：短语页虽独占 phraseStore，
@@ -521,17 +521,17 @@ describe("integration regressions", () => {
   it("keeps resource detail flow and batch selection aligned with current records", () => {
     const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 批量选择（全量加载选中的请求序号竞态防护）随收口在 useResourceBatchSelection。
-    const batchSelectionSource = readSource("../pages/ResourcePage/useResourceBatchSelection.ts");
-    const cardSource = readSource("../pages/ResourcePage/ResourceCard.tsx");
-    const detailPageSource = readSource("../pages/ResourcePage/ResourceDetailPage.tsx");
+    const batchSelectionSource = readSource("../pages/ResourcePage/fileView/useResourceBatchSelection.ts");
+    const cardSource = readSource("../pages/ResourcePage/fileView/ResourceCard.tsx");
+    const detailPageSource = readSource("../pages/ResourcePage/detail/ResourceDetailPage.tsx");
     const config = JSON.parse(readSource("../../src-tauri/tauri.conf.json")) as {
       app: { security: { csp: string; assetProtocol: { enable: boolean } } };
       bundle: { targets: string[]; resources: Record<string, string> };
     };
     // 详情页正文取材分派随收口在 useDetailContentSource。
-    const detailMediaSource = readSource("../pages/ResourcePage/useDetailContentSource.ts");
-    const noteRenameSource = readSource("../pages/ResourcePage/useResourceDetailNoteRename.ts");
-    const infoPanelSource = readSource("../pages/ResourcePage/DetailInfoPanel.tsx");
+    const detailMediaSource = readSource("../pages/ResourcePage/detail/useDetailContentSource.ts");
+    const noteRenameSource = readSource("../pages/ResourcePage/detail/useResourceDetailNoteRename.ts");
+    const infoPanelSource = readSource("../pages/ResourcePage/detail/DetailInfoPanel.tsx");
     const detailLoaderBlock = detailMediaSource.slice(
       detailMediaSource.indexOf("useEffect(() =>"),
       detailMediaSource.indexOf("const fullTextContent"),
@@ -578,7 +578,7 @@ describe("integration regressions", () => {
     // 管理分组对话框的拖拽虚影必须 portal 到 body：对话框的
     // backdrop-filter/transform 会把 fixed 虚影的包含块劫持到对话框上。
     // （虚影 JSX 随管理分组子系统收口在 ResourceGroupDialogs。）
-    expect(readSource("../pages/ResourcePage/ResourceGroupDialogs.tsx")).toContain(
+    expect(readSource("../pages/ResourcePage/fileView/ResourceGroupDialogs.tsx")).toContain(
       "activeGroupRow && createPortal(",
     );
     // 「回到顶部」统一走共享模块（剪贴板/快捷输入/资源/径向菜单共用）。
@@ -586,7 +586,7 @@ describe("integration regressions", () => {
     expect(readSource("../hooks/useBackToTop.ts")).toContain("export function useBackToTop");
     // 分组栏滚轮横滚收敛到共享 hook（剪切板/快捷输入/资源/径向菜单共用），
     // 行为由 useHorizontalWheelScroll.test.ts 真实验证。
-    const groupChipsSource = readSource("../pages/ResourcePage/ResourceGroupChips.tsx");
+    const groupChipsSource = readSource("../pages/ResourcePage/fileView/ResourceGroupChips.tsx");
     expect(groupChipsSource).toContain("useHorizontalWheelScroll");
     expect(readSource("../hooks/useHorizontalWheelScroll.ts")).toContain(
       "export function useHorizontalWheelScroll",
@@ -640,7 +640,7 @@ describe("integration regressions", () => {
 
   it("renders resource list card images from backend thumbnails", () => {
     const mediaSource = readSource("../components/ResourceMedia.tsx");
-    const cardSource = readSource("../pages/ResourcePage/ResourceCard.tsx");
+    const cardSource = readSource("../pages/ResourcePage/fileView/ResourceCard.tsx");
     const radialSource = readSource("../components/RadialMenu/index.tsx")
       + readSource("../components/RadialMenu/ResourceItemVisual.tsx")
       // 径向图片条目的横幅经共享 FileMediaVisual 渲染（内含 ResourceFileImage 缩略图管线）。
@@ -680,7 +680,7 @@ describe("integration regressions", () => {
     const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     // 库路径加载与切换随收口在 useResourceGroupSync。
-    const groupSyncSource = readSource("../pages/ResourcePage/useResourceGroupSync.ts");
+    const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
     const createDialog = readSource("../components/ClipboardCreateDialog/index.tsx");
     const pruneBlock = dbSource.slice(
       dbSource.indexOf("pub fn prune_old_records"),
@@ -826,8 +826,8 @@ describe("integration regressions", () => {
     const pageFullSource = pageSource;
     expect(pageFullSource).toContain("hideResourceOps");
     expect(pageFullSource).not.toContain("pasteRecord");
-    const detailSource = readSource("../pages/ResourcePage/ResourceDetailPage.tsx");
-    const detailMediaSource = readSource("../pages/ResourcePage/useDetailContentSource.ts");
+    const detailSource = readSource("../pages/ResourcePage/detail/ResourceDetailPage.tsx");
+    const detailMediaSource = readSource("../pages/ResourcePage/detail/useDetailContentSource.ts");
     // 取材分派（分段预览管线）随收口在 useDetailContentSource。
     expect(detailMediaSource).toContain("loadRecordPreviewSegments");
     expect(detailSource).toContain("ResourceMediaPlayer");
@@ -1089,12 +1089,12 @@ describe("integration regressions", () => {
     );
     // 资源页的消费随详情子系统收口在 useResourceDetail（ResourcePage/index.tsx
     // 曾因此顶破规则 27 的 1000 行上限，effect 下沉）。
-    expect(readSource("../pages/ResourcePage/useResourceDetail.ts")).toContain(
+    expect(readSource("../pages/ResourcePage/detail/useResourceDetail.ts")).toContain(
       'pendingOpen.panel !== "resources"',
     );
     // 资源页直开走 openDetailRecord（useResourceDetail 的记录本体变体），
     // 不得绕过详情子系统的滚动锚点捕获。
-    expect(readSource("../pages/ResourcePage/useResourceDetail.ts")).toContain(
+    expect(readSource("../pages/ResourcePage/detail/useResourceDetail.ts")).toContain(
       "openDetailRecord",
     );
   });
@@ -1163,7 +1163,7 @@ describe("integration regressions", () => {
   it("confirms single-item trash purge and catches fire-and-forget invokes", () => {
     // 单条「彻底删除」与清空/批量彻底删除同为不可逆操作：行内按钮只开
     // 确认框，直接执行只允许存在于确认框 onConfirm 内一处。
-    const trashPanel = readSource("../pages/ResourcePage/TrashPanel.tsx");
+    const trashPanel = readSource("../pages/ResourcePage/fileView/TrashPanel.tsx");
     expect(trashPanel).toContain("onClick={() => setConfirmPurgeItem(item)}");
     expect(trashPanel).toContain('t("resources.trashPurgeConfirm"');
     expect(trashPanel).toContain('hint={t("resources.trashPurgeHint")}');

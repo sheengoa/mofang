@@ -249,7 +249,7 @@ pnpm smoke         # 真机冒烟：以隔离数据目录启动 release 二进�
 画布域（自由画布 + 工程画布）源文件上限 1000 行（目标 700-800），由 `src/testing/architectureGuard.test.ts` 规则 27 固化，超限即红。
 
 - 自由画布 `src/pages/CanvasPage/`：`FreeCanvas.tsx` 是组合层；`nodes/` 是编译期注册式节点基座（`NODE_DEFS: Record<CanvasNodeType, NodeDefinition>` 声明端口/配色/尺寸/菜单分组，`NodeShell` 统一 chrome，内容组件单路径分发），`engine/` 与 `layers/` 是手势引擎与渲染子层。
-- 工程画布 `src/pages/ResourcePage/ProjectShell/`：`ProjectCanvasShell.tsx` 是壳与装配，`projectProvider.ts` 提供上下文；`types/layout/colors` 模块层、`engine/` 数据与手势 hooks（useCanvasData/useGroupOps/useCanvasView/usePorts/useNodeMetrics/useWorkflowSeed）、`layers/` 渲染组件（SceneFrames/WiresLayer/NodeExtras/CanvasBars/Dialogs）、`DetailWindow.tsx` 详情窗。工程节点定义在 `src/pages/CanvasPage/nodes/project/`——工程画布建在自由画布基座上。
+- 工程画布 `src/pages/ResourcePage/projectView/canvas/`：`ProjectCanvasShell.tsx` 是壳与装配，`projectProvider.ts` 提供上下文；`types/layout/colors` 模块层、`engine/` 数据与手势 hooks（useCanvasData/useGroupOps/useCanvasView/usePorts/useNodeMetrics/useWorkflowSeed）、`layers/` 渲染组件（SceneFrames/WiresLayer/NodeExtras/CanvasBars/Dialogs）、`DetailWindow.tsx` 详情窗。工程节点定义在 `src/pages/CanvasPage/nodes/project/`——工程画布建在自由画布基座上。
 - 新增节点步骤（自由画布）：1) `CanvasNodeType` 加类型（store 联合类型 + Rust `NodeMeta` serde 变体 + i18n 双语两条）；2) `nodes/` 写一个自包含 def 文件（端口、配色、默认尺寸、菜单分组，需要交互再加 `Component`/`onDoubleClick`）；3) `nodes/registry.ts` 登记一行。类型系统保证注册完整性，其余查询（上游聚合/菜单过滤/拖入分发）自动查表。
 
 ## 项目结构

@@ -7,7 +7,7 @@ import { useWindowMaximized } from "./hooks/useWindowMaximized";
 import { invoke } from "@tauri-apps/api/core";
 import ClipboardPage from "./pages/ClipboardPage";
 import ResourcePage from "./pages/ResourcePage";
-import { notePhoneUploadRequested } from "./pages/ResourcePage/usePhoneUpload";
+import { notePhoneUploadRequested } from "./pages/ResourcePage/fileView/usePhoneUpload";
 import PhrasePage from "./pages/PhrasePage";
 import CanvasPage from "./pages/CanvasPage";
 import GlobalSearch from "./components/GlobalSearch";

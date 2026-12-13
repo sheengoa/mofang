@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
-import { ProjectDetailWindow, type DetailWindowOps } from "../pages/ResourcePage/ProjectShell/DetailWindow";
+import { ProjectDetailWindow, type DetailWindowOps } from "../pages/ResourcePage/projectView/canvas/DetailWindow";
 import type { ProjectCharacter } from "../stores/projectStore";
 import { useProjectStore } from "../stores/projectStore";
 

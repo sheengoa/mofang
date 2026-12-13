@@ -12,7 +12,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import ScheduledPasteManagerDialog from "../../components/ScheduledPaste/ManagerDialog";
 import SearchInput from "../../components/SearchInput";
 import { ClipboardCard } from "./ClipboardCard";
-import ResourceDetailPage from "../ResourcePage/ResourceDetailPage";
+import ResourceDetailPage from "../ResourcePage/detail/ResourceDetailPage";
 import BatchSelectionBar from "../../components/BatchSelectionBar";
 import { BackToTopButton } from "../../components/BackToTop";
 import { useBackToTop } from "../../hooks/useBackToTop";

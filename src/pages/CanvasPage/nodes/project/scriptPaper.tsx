@@ -1,6 +1,6 @@
 import { Icons } from "../../../../components/Icons";
-import { NODE_ACCENTS, PORT_COLORS } from "../../../ResourcePage/ProjectShell/colors";
-import { INFO_H, SCRIPT_W } from "../../../ResourcePage/ProjectShell/layout";
+import { NODE_ACCENTS, PORT_COLORS } from "../../../ResourcePage/projectView/canvas/colors";
+import { INFO_H, SCRIPT_W } from "../../../ResourcePage/projectView/canvas/layout";
 import { ScriptPaperBody } from "./bodies";
 import type { NodeDefinition } from "../types";
 

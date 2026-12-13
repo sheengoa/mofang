@@ -18,7 +18,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import SearchInput from "../../components/SearchInput";
 import { GroupChips } from "./GroupChips";
 import { PhraseList } from "./PhraseList";
-import ResourceDetailPage from "../ResourcePage/ResourceDetailPage";
+import ResourceDetailPage from "../ResourcePage/detail/ResourceDetailPage";
 import { GroupDialog } from "./GroupDialog";
 import { PhraseDialog } from "./PhraseDialog";
 import { ManageGroupsDialog } from "./ManageGroupsDialog";
