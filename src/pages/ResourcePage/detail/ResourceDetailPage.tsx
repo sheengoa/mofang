@@ -1,39 +1,28 @@
-import { openResourceFile, revealResourceFile } from "../../../domain/mediaAssets";
+import { openResourceFile } from "../../../domain/mediaAssets";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { ClipboardRecord } from "../../../types";
 import { useResourceStore } from "../../../stores/clipboardStore";
-import { Icons } from "../../../components/Icons";
 import { BackToTopButton } from "../../../components/BackToTop";
 import { useBackToTop } from "../../../hooks/useBackToTop";
 import { useDetailScrollThumb } from "./useDetailScrollThumb";
-import { ImageLightbox } from "../../../components/ImageLightbox";
-import FindReplaceBar from "../../../components/FindReplaceBar";
 import { useResourceFindReplace } from "./useResourceFindReplace";
-import { splitTextChunks, TEXT_DETAIL_CHUNK_CHARS_PER_LINE } from "../../../domain/preview";
 import { useDetailContentSource } from "./useDetailContentSource";
 import { useResourceAnnotations } from "./useResourceAnnotations";
-import { buildResourceGroupCrumbs, formatResourceBitrate, formatResourceDuration, formatResourceFileSize } from "../fileView/resourceUtils";
-import { textVersionSourceKey } from "../../../domain/textVersions";
+import { buildResourceGroupCrumbs, formatResourceBitrate, formatResourceDuration } from "../fileView/resourceUtils";
 import { useResourceVersionHistory } from "./useResourceVersionHistory";
 import { useResourceDetailNoteRename } from "./useResourceDetailNoteRename";
 import { useResourceDetailTags } from "./useResourceDetailTags";
 import { DetailInfoPanel } from "./DetailInfoPanel";
-import { ResourceFileTextBody } from "./ResourceFileTextBody";
-import { ResourceMarkdownEditor } from "./ResourceMarkdownEditor";
+import { DetailHeader } from "./DetailHeader";
+import { DetailStage } from "./DetailStage";
 import { useResourceDetailContentEdit } from "./useResourceDetailContentEdit";
 import { type ResourceMediaKind } from "../../../domain/mediaKind";
 import { getResourceFileName, isResourceTitleRenameable, splitResourceFileName } from "../../../domain/fileName";
 import { inferResourceMediaKind } from "../../../domain/mediaKind";
 import { getResourcePath, getResourceTitle, recordTextEditable, resourceMediaVersion, resourceTextPreviewPath } from "../../../domain/records";
 import { useRecordLocale } from "../../../hooks/useRecordLocale";
-import {
-  ResourceImageOriginal,
-  ResourceMediaPlayer,
-  ResourceSegments,
-  type ResourceMediaMetadata,
-} from "../../../components/ResourceMedia";
+import type { ResourceMediaMetadata } from "../../../components/ResourceMedia";
 
 interface ResourceDetailPageProps {
   record: ClipboardRecord;
@@ -378,181 +367,29 @@ export default function ResourceDetailPage({
 
   return (
     <div className="resource-detail-page" ref={pageRef}>
-      <header className="resource-detail-header">
-        <button type="button" className="resource-back-button" onClick={onBack}>
-          {Icons.arrowLeft}
-          <span>{backLabel ?? t("resources.backToLibrary")}</span>
-        </button>
-        <div className="resource-detail-actions">
-          {kind === "text" && !contentEditing && !previewEntry && (
-            <button
-              type="button"
-              className="resource-secondary-button"
-              onClick={() => {
-                // 旧正文的划选区间对新内容可能失效，刷新即清。
-                setAnnSelection(null);
-                setTextReloadKey((key) => key + 1);
-              }}
-            >
-              {Icons.refresh}
-              <span>{t("resources.refreshContent")}</span>
-            </button>
-          )}
-          {contentEditable && !hideResourceOps && !contentEditing && (
-            <span
-              className="text-history-anchor"
-              ref={historyAnchorRef}
-              onKeyDown={(event) => {
-                // Esc 分层：面板开着先关面板，且不触发页面级返回。
-                if (event.key === "Escape" && historyOpen) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setHistoryOpen(false);
-                }
-              }}
-            >
-              <button
-                type="button"
-                className={`resource-secondary-button${historyOpen ? " active" : ""}`}
-                onClick={toggleHistory}
-                aria-haspopup="dialog"
-                aria-expanded={historyOpen}
-              >
-                {Icons.recent}
-                <span>{t("resources.textHistory")}</span>
-              </button>
-              {historyOpen && (
-                <div className="text-history-pop" role="dialog" aria-label={t("resources.textHistory")}>
-                  <div className="text-history-head">
-                    <span>{t("resources.textHistory")}</span>
-                    <button
-                      type="button"
-                      className="text-history-clear"
-                      disabled={historyBusy || versions === null || versions.length === 0}
-                      onClick={() => void handleClearVersions()}
-                    >
-                      {t("resources.textHistoryClear")}
-                    </button>
-                  </div>
-                  <div className="text-history-list">
-                    {versions === null ? (
-                      <div className="text-history-empty">{t("common.loading")}</div>
-                    ) : versions.length === 0 ? (
-                      <div className="text-history-empty">{t("resources.textHistoryEmpty")}</div>
-                    ) : (
-                      versions.map((version) => {
-                        const previewing = previewEntry?.version.id === version.id;
-                        const current = version.id === versions[0].id;
-                        return (
-                          <div
-                            key={version.id}
-                            role="button"
-                            tabIndex={0}
-                            className={`text-history-item${previewing ? " previewing" : ""}${current ? " current" : ""}`}
-                            onClick={() => {
-                              if (current) handleBackToCurrent();
-                              else handlePreviewVersion(version);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                if (current) handleBackToCurrent();
-                                else handlePreviewVersion(version);
-                              }
-                            }}
-                          >
-                            <span className="text-history-dot" />
-                            <span className="text-history-body">
-                              <span className="text-history-time">
-                                {formatVersionTime(version.createdAt)}
-                              </span>
-                              <span className="text-history-meta">
-                                {formatResourceFileSize(version.byteSize)}
-                                {" · "}
-                                {t(textVersionSourceKey(version.source))}
-                              </span>
-                            </span>
-                            {(previewing || current) && (
-                              <span className={`text-history-badge${previewing ? " previewing" : ""}`}>
-                                {previewing
-                                  ? t("resources.versionPreviewBadge")
-                                  : t("resources.versionCurrent")}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                  <div className="text-history-foot">{t("resources.textHistoryHint")}</div>
-                </div>
-              )}
-            </span>
-          )}
-          {contentEditable && !contentEditing && (
-            <button
-              type="button"
-              className="resource-secondary-button"
-              onClick={startContentEdit}
-            >
-              {Icons.edit}
-              <span>{t("resources.editContent")}</span>
-            </button>
-          )}
-          {contentEditing && (
-            <>
-              <button
-                type="button"
-                className="resource-secondary-button"
-                onClick={cancelContentEdit}
-                disabled={contentSaving}
-              >
-                <span>{t("resources.discardChanges")}</span>
-              </button>
-              <button
-                type="button"
-                className="resource-primary-button"
-                onClick={() => void handleSaveContent()}
-                disabled={contentSaving || !contentDirty}
-              >
-                <span>{contentSaving ? t("common.saving") : t("resources.saveChanges")}</span>
-              </button>
-            </>
-          )}
-          {contentSaved && <span className="resource-content-saved" role="status">{t("resources.contentSaved")}</span>}
-          {contentSaveError !== null && (
-            <span className="resource-content-error" role="alert">
-              {contentSaveError || t("resources.contentSaveFailed")}
-            </span>
-          )}
-          {record.resource_missing && onTrace && (
-            <button
-              type="button"
-              className="resource-primary-button"
-              onClick={() => onTrace(record)}
-            >
-              {Icons.search}
-              <span>{t("resources.traceFile")}</span>
-            </button>
-          )}
-          {revealPath && (
-            <button
-              type="button"
-              className="resource-secondary-button"
-              onClick={() => void revealResourceFile(revealPath).catch(() => {})}
-              disabled={Boolean(record.resource_missing)}
-              title={record.resource_missing ? t("resources.openLocationMissingDisabled") : undefined}
-            >
-              {Icons.folderOpen}
-              <span>{t("resources.openLocation")}</span>
-            </button>
-          )}
-          <button type="button" className="resource-delete-button resource-detail-delete" onClick={() => onDelete(record.id)}>
-            {Icons.delete}
-            <span>{t("common.delete")}</span>
-          </button>
-        </div>
-      </header>
+      <DetailHeader
+        kind={kind}
+        record={record}
+        onBack={onBack}
+        onDelete={onDelete}
+        onTrace={onTrace}
+        backLabel={backLabel}
+        hideResourceOps={hideResourceOps}
+        revealPath={revealPath}
+        contentEditable={contentEditable}
+        contentSaved={contentSaved}
+        contentSaveError={contentSaveError}
+        setTextReloadKey={setTextReloadKey}
+        setAnnSelection={setAnnSelection}
+        history={{
+          historyOpen, setHistoryOpen, versions, previewEntry, historyBusy, historyAnchorRef,
+          toggleHistory, handleClearVersions, handleBackToCurrent, handlePreviewVersion, formatVersionTime,
+        }}
+        edit={{
+          contentEditing, contentSaving, contentDirty,
+          startContentEdit, cancelContentEdit, handleSaveContent,
+        }}
+      />
 
       <main
         className="resource-detail-body"
@@ -655,184 +492,38 @@ export default function ResourceDetailPage({
             <p className="resource-detail-subtitle">
               {typeLabel(kind)} · {record.source_app || t("resources.localSource")}
             </p>
-          )}
-          <div
-            ref={stageRef}
-            className={`resource-detail-stage resource-detail-stage-${kind}`}
-            onMouseUp={handleStageMouseUp}
-          >
-            {contentEditing && findOpen && createPortal(
-              <FindReplaceBar
-                style={{
-                  position: "fixed",
-                  top: findBarPos.top,
-                  right: findBarPos.right,
-                }}
-                query={findQuery}
-                replacement={findReplaceText}
-                caseSensitive={findCaseSensitive}
-                matchCount={findMatches.length}
-                matchIndex={findIndex}
-                onQueryChange={handleFindQueryChange}
-                onReplacementChange={setFindReplaceText}
-                onCaseSensitiveChange={handleFindCaseSensitiveChange}
-                onNext={() => goToFindMatch(findIndex + 1)}
-                onPrev={() => goToFindMatch(findIndex - 1)}
-                onReplaceCurrent={handleFindReplaceCurrent}
-                onReplaceAll={handleFindReplaceAll}
-                onClose={() => setFindOpen(false)}
-              />,
-              document.body,
-            )}
-            {errorReason !== null ? (
-              <div className="resource-detail-error" role="alert">
-                <strong>{t("resources.detailError")}</strong>
-                {errorReason && <span>{errorReason}</span>}
-                <button type="button" className="resource-secondary-button" onClick={onBack}>
-                  {t("resources.backToLibrary")}
-                </button>
-              </div>
-            ) : !contentReady ? (
-              <div className="resource-preview-loading" role="status">{t("common.loading")}</div>
-            ) : kind === "video" || kind === "audio" ? (
-              <ResourceMediaPlayer
-                kind={kind}
-                path={resourcePath}
-                resolvedSrc={mediaSource ?? undefined}
-                onMediaMetadata={setMediaMeta}
-                version={mediaVersion}
-              />
-            ) : kind === "image" ? (
-              <>
-                <ResourceImageOriginal
-                  path={resourcePath}
-                  alt={title}
-                  className="resource-segment-image"
-                  onMetadata={({ width, height }) => setMediaMeta({ width, height })}
-                  onZoom={(src) => setLightboxSrc(src)}
-                  version={mediaVersion}
-                />
-                {lightboxSrc && (
-                  <ImageLightbox
-                    src={lightboxSrc}
-                    alt={title}
-                    onClose={() => setLightboxSrc(null)}
-                  />
-                )}
-              </>
-            ) : kind === "file" ? (
-              <div className="resource-detail-file">
-                {Icons.file}
-                <strong>{getResourceFileName(resourcePath)}</strong>
-                <span>
-                  {t("resources.fileDetailNote")}
-                  {record.resource_file_size !== undefined && ` · ${formatResourceFileSize(record.resource_file_size)}`}
-                </span>
-                <code>{record.resource_relative_path || record.resource_path || record.content}</code>
-              </div>
-            ) : previewEntry ? (
-              // 改动记录的版本只读预览：展示历史快照并给出还原入口。
-              // 还原走正文写入通道且当前内容自动先存一版，无需确认框。
-              <div className="resource-detail-text-body">
-                <div className="resource-version-banner" role="note">
-                  <span className="resource-version-banner-text">
-                    {t("resources.versionPreview", {
-                      time: formatVersionTime(previewEntry.version.createdAt),
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    className="resource-secondary-button resource-version-restore"
-                    disabled={historyBusy}
-                    onClick={() => void handleRestoreVersion()}
-                  >
-                    {t("resources.versionRestore")}
-                  </button>
-                  <button
-                    type="button"
-                    className="resource-secondary-button"
-                    disabled={historyBusy}
-                    onClick={() => setPreviewEntry(null)}
-                  >
-                    {t("resources.versionExitPreview")}
-                  </button>
-                </div>
-                <div className="resource-detail-text-chunks">
-                  {splitTextChunks(previewEntry.content).map((chunk, index) => (
-                    <pre
-                      key={index}
-                      className="resource-detail-text-chunk"
-                      style={{
-                        containIntrinsicSize: `auto calc(${Math.ceil(chunk.length / TEXT_DETAIL_CHUNK_CHARS_PER_LINE)} * 1.9em)`,
-                      }}
-                    >
-                      {chunk}
-                    </pre>
-                  ))}
-                </div>
-              </div>
-            ) : contentEditing && contentEditable ? (
-              // 编辑态为胶囊化 contentEditable 编辑器（ResourceMarkdownEditor）：
-              // 媒体引用 token 渲染成与阅读态同族胶囊，文字照常编辑，onInput
-              // 序列化回写 contentDraft——保存链路以草稿字符串为唯一事实来源，
-              // 与旧 textarea 逐字节一致。
-              <ResourceMarkdownEditor
-                draft={contentDraft}
-                markdownPath={externalTextPath ?? undefined}
-                mediaVersion={mediaVersion}
-                disabled={contentSaving}
-                editorRef={contentEditorRef}
-                ariaLabel={t("resources.editContent")}
-                onDraftChange={(next) => {
-                  setContentDraft(next);
-                  setContentSaveError(null);
-                }}
-                onKeyDown={(event) => {
-                  // Escape 只退出编辑（放弃改动），不触发页面级返回。
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    cancelContentEdit();
-                    return;
-                  }
-                  // Ctrl+Enter 保存（双击选词与 Enter 换行语义保持原生）。
-                  // 中文输入法激活时 key 可能报 "Process"，补 code 物理键判断。
-                  if (
-                    (event.ctrlKey || event.metaKey)
-                    && (event.key === "Enter" || event.code === "Enter")
-                  ) {
-                    event.preventDefault();
-                    if (contentDirty && !contentSaving) void handleSaveContent();
-                    return;
-                  }
-                  // Ctrl+F 开/关查找替换条。
-                  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setFindOpen((open) => !open);
-                  }
-                }}
-              />
-            ) : externalTextPath ? (
-              <ResourceFileTextBody
-                content={textContent?.content ?? ""}
-                markdownPath={externalTextPath}
-                truncated={textDetailTruncated}
-                openExternalFailed={openExternalFailed}
-                onOpenExternal={handleOpenExternal}
-                contentEditing={contentEditing}
-                annotations={annotations}
-                annSelection={annSelection}
-                toolbarRef={toolbarRef}
-                annFeedback={annFeedback}
-                applyAnnotation={applyAnnotation}
-                clearAnnotationsInRange={clearAnnotationsInRange}
-                copySelectedText={copySelectedText}
-              />
-            ) : (
-              <ResourceSegments segments={segments || []} />
-            )}
-          </div>
+          )}          <DetailStage
+            kind={kind}
+            record={record}
+            stageRef={stageRef}
+            handleStageMouseUp={handleStageMouseUp}
+            errorReason={errorReason}
+            onBack={onBack}
+            contentReady={contentReady}
+            externalTextPath={externalTextPath}
+            textDetailTruncated={textDetailTruncated}
+            openExternalFailed={openExternalFailed}
+            handleOpenExternal={handleOpenExternal}
+            resourcePath={resourcePath}
+            mediaSource={mediaSource}
+            setMediaMeta={setMediaMeta}
+            mediaVersion={mediaVersion}
+            title={title}
+            lightboxSrc={lightboxSrc}
+            setLightboxSrc={setLightboxSrc}
+            segments={segments}
+            textContent={textContent}
+            previewEntry={previewEntry}
+            setPreviewEntry={setPreviewEntry}
+            contentEditable={contentEditable}
+            history={{ formatVersionTime, historyBusy, handleRestoreVersion }}
+            find={{ findOpen, findQuery, findReplaceText, setFindReplaceText, findCaseSensitive, findIndex, findBarPos, findMatches, goToFindMatch, handleFindQueryChange, handleFindCaseSensitiveChange, handleFindReplaceCurrent, handleFindReplaceAll, setFindOpen }}
+            annotations={annotations}
+            annotationTools={{ annSelection, toolbarRef, annFeedback, applyAnnotation, clearAnnotationsInRange, copySelectedText }}
+            edit={{ contentEditing, contentDraft, setContentDraft, contentEditorRef, contentSaving, contentDirty, handleSaveContent, cancelContentEdit }}
+            setContentSaveError={setContentSaveError}
+          />
+
         </section>
 
         <DetailInfoPanel

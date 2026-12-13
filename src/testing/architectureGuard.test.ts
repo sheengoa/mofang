@@ -623,12 +623,14 @@ describe("架构守卫：领域规则必须全局共享", () => {
       detail.includes("onTrace"),
       "详情页必须提供 onTrace 追溯入口（缺失记录断头回退防线）",
     ).toBe(true);
+    // 顶栏按钮已拆到 DetailHeader（4c），显隐与置灰断言随代码走。
+    const detailHeader = readSource("pages/ResourcePage/detail/DetailHeader.tsx");
     expect(
-      detail.includes("record.resource_missing && onTrace"),
+      detailHeader.includes("record.resource_missing && onTrace"),
       "详情页追溯入口必须以 resource_missing 为显隐条件",
     ).toBe(true);
     expect(
-      detail.includes("disabled={Boolean(record.resource_missing)}"),
+      detailHeader.includes("disabled={Boolean(record.resource_missing)}"),
       "详情页「复制」必须随缺失置灰",
     ).toBe(true);
   });

@@ -549,7 +549,9 @@ describe("integration regressions", () => {
     expect(cardSource).toContain("onOpenDetail");
     expect(cardSource).not.toContain("onTogglePreview");
     expect(detailLoaderBlock).toContain('|| kind === "image"');
-    expect(detailPageSource).toContain("<ResourceImage");
+    // 原图预览已随正文舞台拆到 DetailStage（4c）。
+    const detailStageSource = readSource("../pages/ResourcePage/detail/DetailStage.tsx");
+    expect(detailStageSource).toContain("<ResourceImage");
     expect(detailPageSource).toContain("getResourcePath");
     // 播放器实现自 ResourceMedia.tsx 拆至 ResourceMediaPlayer.tsx（媒体胶囊
     // 灯箱互引断链），契约断言随迁。
@@ -829,7 +831,7 @@ describe("integration regressions", () => {
     const pageFullSource = pageSource;
     expect(pageFullSource).toContain("hideResourceOps");
     expect(pageFullSource).not.toContain("pasteRecord");
-    const detailSource = readSource("../pages/ResourcePage/detail/ResourceDetailPage.tsx");
+    const detailSource = readSource("../pages/ResourcePage/detail/DetailStage.tsx");
     const detailMediaSource = readSource("../pages/ResourcePage/detail/useDetailContentSource.ts");
     // 取材分派（分段预览管线）随收口在 useDetailContentSource。
     expect(detailMediaSource).toContain("loadRecordPreviewSegments");
