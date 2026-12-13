@@ -5,10 +5,10 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
-import { Segmented } from "../ui";
-import IosSelect from "../ui/IosSelect";
-import { flattenResourceFolders } from "../../domain/groups";
-import type { ResourceFolder } from "../../types";
+import { Segmented } from "../../../components/ui";
+import IosSelect from "../../../components/ui/IosSelect";
+import { flattenResourceFolders } from "../../../domain/groups";
+import type { ResourceFolder } from "../../../types";
 
 type DefaultAction = "save" | "copy" | "pin";
 

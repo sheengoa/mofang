@@ -1188,7 +1188,7 @@ describe("integration regressions", () => {
     expect(readSource("../components/AiTextPanel/useAiTextStream.ts")).toContain(
       'void invoke("ai_cancel_generation", { requestId: requestIdRef.current }).catch(',
     );
-    expect(readSource("../components/settings/TranscriptionSettingsCard.tsx")).toContain(
+    expect(readSource("../pages/SettingsPage/sections/TranscriptionSettingsCard.tsx")).toContain(
       'void invoke("transcription_cancel_download", { requestId: progress.requestId }).catch(',
     );
     // ConfirmDialog 统一兜底 onConfirm 的 Promise（异步 onConfirm reject

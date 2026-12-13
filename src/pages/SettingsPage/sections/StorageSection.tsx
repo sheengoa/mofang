@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
+import { invokeNativeDialog } from "../../../utils/nativeDialogGuard";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { useSettingsStore } from "../../stores/settingsStore";
-import { ConfirmDialog } from "../ConfirmDialog";
+import { useSettingsStore } from "../../../stores/settingsStore";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { TranscriptionSettingsCard } from "./TranscriptionSettingsCard";
-import { InfoTip, Toggle } from "../ui";
+import { InfoTip, Toggle } from "../../../components/ui";
 
 interface StorageSectionProps {
   storagePath: string;

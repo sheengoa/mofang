@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // 截图与贴图卡（设置 → 采集）：自持久化卡语义——读取缺省、动作/分组/
-// 不透明度即时落库。快捷键已移到「快捷键」独立页（SettingsContent.test
+// 不透明度即时落库。快捷键已移到「快捷键」独立页（../index.test.tsx
 // 覆盖其注册/回滚语义）。invoke 全 mock，i18n 用真实模块（zh-CN 文案断言）。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import "../../i18n";
+import "../../../i18n";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 

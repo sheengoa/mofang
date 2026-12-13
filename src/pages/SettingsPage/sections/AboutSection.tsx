@@ -5,9 +5,9 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { InfoTip, Toggle } from "../ui";
-import { Icons } from "../Icons";
-import { useSettingsStore } from "../../stores/settingsStore";
+import { InfoTip, Toggle } from "../../../components/ui";
+import { Icons } from "../../../components/Icons";
+import { useSettingsStore } from "../../../stores/settingsStore";
 import {
   APP_DISPLAY_NAME,
   APP_VERSION,
@@ -15,8 +15,8 @@ import {
   REPO_URL,
   SITE_URL,
   openExternalUrl,
-} from "../../domain/appInfo";
-import { checkForUpdate, downloadAndInstall, type UpdateProgress } from "../../domain/updater";
+} from "../../../domain/appInfo";
+import { checkForUpdate, downloadAndInstall, type UpdateProgress } from "../../../domain/updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 type UpdatePhase =

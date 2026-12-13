@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { InfoTip } from "../ui";
+import { InfoTip } from "../../../components/ui";
 
 interface ShortcutSectionProps {
   localShortcutKey: string;

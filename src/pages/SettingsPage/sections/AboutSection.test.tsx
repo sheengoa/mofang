@@ -4,7 +4,7 @@
 // store 用真实现（同 settingsStore.test 的 tauri mock 组合）。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import "../../i18n";
+import "../../../i18n";
 
 const { invokeMock, checkMock, relaunchMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -30,8 +30,8 @@ vi.mock("@tauri-apps/plugin-process", () => ({
 }));
 
 import { AboutSection } from "./AboutSection";
-import { useSettingsStore } from "../../stores/settingsStore";
-import { APP_VERSION } from "../../domain/appInfo";
+import { useSettingsStore } from "../../../stores/settingsStore";
+import { APP_VERSION } from "../../../domain/appInfo";
 
 function fakeUpdate(version: string) {
   return {

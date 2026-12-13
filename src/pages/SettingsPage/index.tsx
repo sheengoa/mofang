@@ -1,13 +1,13 @@
-import { getStoragePath } from "../domain/mediaUrl";
+import { getStoragePath } from "../../domain/mediaUrl";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { useSettingsStore } from "../stores/settingsStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { useShallow } from "zustand/react/shallow";
-import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection, ExtensionStatusCard, ScreenshotSettingsCard, LanShareCard } from "./settings";
-import { useShortcutRecording } from "./settings/useShortcutRecording";
-import { Icons } from "./Icons";
+import { ClipboardSection, GeneralSection, ShortcutSection, RadialSection, StorageSection, BackupSection, CanvasSettings, AboutSection, ExtensionStatusCard, ScreenshotSettingsCard, LanShareCard } from "./sections";
+import { useShortcutRecording } from "./sections/useShortcutRecording";
+import { Icons } from "../../components/Icons";
 
 // 设置页分类：设置从纵向长列表升级为「左导航 + 右独立页」，
 // 每个分类一个单独页（画布页承载画布专属设置）。

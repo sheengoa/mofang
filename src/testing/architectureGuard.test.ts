@@ -582,7 +582,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 气泡（components/ui/InfoTip.tsx）。此后设置组件里「整段内容
     // 恰为一条 *Hint 文案」的静态 hint 元素一律禁止；操作反馈（进度、
     // 重启提示）、动作流内警告与安装命令等可操作/动态信息不受限。
-    const settingsDir = join(frontRoot, "components/settings");
+    const settingsDir = join(frontRoot, "pages/SettingsPage/sections");
     const offenders: string[] = [];
     for (const entry of readdirSync(settingsDir)) {
       if (!entry.endsWith(".tsx")) continue;
@@ -687,9 +687,9 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 与 styles/ui.css（基准规则见其 README）。此前设置域并存 3 种开关、
     // 2 种下拉、4 套分段与 10+ 种按钮类（历史映射见 ui/README.md），此
     // 规则锁定它们不再回来：新控件只能复用基准组件与 ui-* 类。
-    const settingsDir = join(frontRoot, "components/settings");
+    const settingsDir = join(frontRoot, "pages/SettingsPage/sections");
     const targets = [
-      join(frontRoot, "components/SettingsContent.tsx"),
+      join(frontRoot, "pages/SettingsPage/index.tsx"),
       ...readdirSync(settingsDir)
         .filter((entry) => entry.endsWith(".tsx"))
         .map((entry) => join(settingsDir, entry)),

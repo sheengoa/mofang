@@ -7,8 +7,8 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import { useSettingsStore } from "../../stores/settingsStore";
-import { InfoTip, IosSelect, Segmented, Toggle } from "../ui";
+import { useSettingsStore } from "../../../stores/settingsStore";
+import { InfoTip, IosSelect, Segmented, Toggle } from "../../../components/ui";
 
 interface TranscribeModelStatus {
   id: string;

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
-import { InfoTip } from "../ui";
+import { InfoTip } from "../../../components/ui";
 
 interface CollectServerInfo {
   running: boolean;

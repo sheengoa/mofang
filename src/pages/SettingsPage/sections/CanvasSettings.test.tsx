@@ -4,7 +4,7 @@
 // 保存后用返回的列表整体替换，提示消失。invoke 全 mock，store 用真实现。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import "../../i18n";
+import "../../../i18n";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 
@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { CanvasSettings } from "./CanvasSettings";
-import { useSettingsStore, type AiChannel } from "../../stores/settingsStore";
+import { useSettingsStore, type AiChannel } from "../../../stores/settingsStore";
 
 const LOCKED_NOTE = "这把密钥是在其他电脑或系统账户下保存的，本机无法解密。重新输入并保存后即可恢复使用。";
 

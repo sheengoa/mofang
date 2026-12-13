@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { IosSelect, InfoTip, Segmented, Toggle } from "../ui";
-import { useSettingsStore } from "../../stores/settingsStore";
+import { IosSelect, InfoTip, Segmented, Toggle } from "../../../components/ui";
+import { useSettingsStore } from "../../../stores/settingsStore";
 import { PasteEnvironmentCard } from "./PasteEnvironmentSection";
 
 type PasteMode = "normal" | "terminal";

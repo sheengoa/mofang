@@ -1,10 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { InfoTip } from "../ui";
+import { InfoTip } from "../../../components/ui";
 import {
   RADIAL_SCALE_DEFAULT,
   RADIAL_SCALE_MAX,
   RADIAL_SCALE_MIN,
-} from "../../stores/settingsStore";
+} from "../../../stores/settingsStore";
 
 interface RadialSectionProps {
   localRadialMenuScale: number;

@@ -4,9 +4,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { invokeNativeDialog } from "../../utils/nativeDialogGuard";
-import { useSettingsStore, AUTO_BACKUP_KEEP_OPTIONS } from "../../stores/settingsStore";
-import { InfoTip, IosSelect, Toggle } from "../ui";
+import { invokeNativeDialog } from "../../../utils/nativeDialogGuard";
+import { useSettingsStore, AUTO_BACKUP_KEEP_OPTIONS } from "../../../stores/settingsStore";
+import { InfoTip, IosSelect, Toggle } from "../../../components/ui";
 import { listen } from "@tauri-apps/api/event";
 import { relaunch } from "@tauri-apps/plugin-process";
 

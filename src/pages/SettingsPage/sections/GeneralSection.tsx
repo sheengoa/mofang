@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { useSettingsStore, type ContentSortMode } from "../../stores/settingsStore";
-import type { ThemePreference } from "../../utils/theme";
-import { openCrashLogDir } from "../../domain/errorReport";
-import { InfoTip, Segmented, Toggle } from "../ui";
+import { useSettingsStore, type ContentSortMode } from "../../../stores/settingsStore";
+import type { ThemePreference } from "../../../utils/theme";
+import { openCrashLogDir } from "../../../domain/errorReport";
+import { InfoTip, Segmented, Toggle } from "../../../components/ui";
 
 interface GeneralSectionProps {
   localLang: string;

@@ -5,7 +5,7 @@
 // zh-CN 文案断言）。快捷键从采集卡移入本页后的行为锁定。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import "../i18n";
+import "../../i18n";
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 
@@ -18,8 +18,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: vi.fn(async () => {}),
 }));
 
-import SettingsContent from "./SettingsContent";
-import { useSettingsStore } from "../stores/settingsStore";
+import SettingsContent from "./index";
+import { useSettingsStore } from "../../stores/settingsStore";
 
 const SETTINGS_BASE: Record<string, string> = {
   shortcut_key: "Ctrl+Shift+V",

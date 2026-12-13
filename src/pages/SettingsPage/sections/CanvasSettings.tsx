@@ -23,11 +23,11 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useShallow } from "zustand/react/shallow";
-import { isValidProxy } from "../../utils/proxyUrl";
-import { useSettingsStore, type AiChannel, type AiChannelInput, type AiStrategy } from "../../stores/settingsStore";
-import { ConfirmDialog } from "../ConfirmDialog";
-import { Icons } from "../Icons";
-import { IosSelect, Segmented, Toggle } from "../ui";
+import { isValidProxy } from "../../../utils/proxyUrl";
+import { useSettingsStore, type AiChannel, type AiChannelInput, type AiStrategy } from "../../../stores/settingsStore";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { Icons } from "../../../components/Icons";
+import { IosSelect, Segmented, Toggle } from "../../../components/ui";
 
 // ── 渠道行（可拖拽排序） ──
 

@@ -11,7 +11,7 @@ import { notePhoneUploadRequested } from "./pages/ResourcePage/fileView/usePhone
 import PhrasePage from "./pages/PhrasePage";
 import CanvasPage from "./pages/CanvasPage";
 import GlobalSearch from "./components/GlobalSearch";
-import SettingsContent from "./components/SettingsContent";
+import SettingsContent from "./pages/SettingsPage";
 import ApiKeyToast from "./components/ApiKeyToast";
 import ShortcutToast from "./components/ShortcutToast";
 import UpdateReadyToast from "./components/UpdateReadyToast";
