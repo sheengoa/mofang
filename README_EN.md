@@ -205,7 +205,7 @@ The two-language core (TypeScript + Rust) is the inherent shape of the Tauri arc
 | Language | Territory | Boundary |
 |:---|:---|:---|
 | TypeScript | all of `src/` | the only UI-layer language |
-| Rust | the `src-tauri/` backend | the only backend / system-layer language; `src/bin/` also holds the `mofang-ctl` controller shipped with Linux installers and the X11 diagnostic `mofang-doctor` |
+| Rust | the `src-tauri/` backend | the only backend / system-layer language; `src-tauri/src/bin/` also holds the `mofang-ctl` controller shipped with Linux installers and the X11 diagnostic `mofang-doctor` |
 | CSS | `src/styles/` | the only styling language — deliberately no Tailwind / SCSS or other preprocessors |
 | Node (ESM) | `scripts/*.mjs` | toolchain only: code generation, release, controller placement, Rust test entry |
 

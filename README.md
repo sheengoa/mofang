@@ -205,7 +205,7 @@ sudo dpkg -i mofang_*.deb
 | 语言 | 领地 | 边界 |
 |:---|:---|:---|
 | TypeScript | `src/` 前端全部 | UI 层唯一语言 |
-| Rust | `src-tauri/` 底座 | 后端 / 系统层唯一语言；`src/bin/` 下随 Linux 安装包分发的 `mofang-ctl` 控制器与 X11 诊断工具 `mofang-doctor` 也是 Rust |
+| Rust | `src-tauri/` 底座 | 后端 / 系统层唯一语言；`src-tauri/src/bin/` 下随 Linux 安装包分发的 `mofang-ctl` 控制器与 X11 诊断工具 `mofang-doctor` 也是 Rust |
 | CSS | `src/styles/` | 样式唯一语言——刻意不引 Tailwind / SCSS 等预处理器 |
 | Node（ESM） | `scripts/*.mjs` | 仅限工具链：代码生成、发布、控制器落位、Rust 单测入口 |
 
