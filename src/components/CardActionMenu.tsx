@@ -10,19 +10,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useEscapeKey } from "../hooks/useEscapeKey";
+import type { CardActionMenuAnchor } from "../utils/cardShell";
 
 // 卡片操作菜单的统一实现：挂载到文档根节点、fixed 定位、视口内自动收拢、
 // 外点/ESC 关闭、视口尺寸变化时跟随重算。此前剪贴板卡片与资源卡片各有一份
 // 手写定位实现，剪贴板版本因菜单挂在带 transform 的卡片内部，fixed 退化为
 // 相对卡片定位且被后续卡片盖住（搜索后右键菜单错位即此原因）。
-
-/** 视口坐标下的锚点矩形；右键菜单传 0×0 的点矩形。 */
-export interface CardActionMenuAnchor {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
 
 interface CardActionMenuProps {
   open: boolean;
