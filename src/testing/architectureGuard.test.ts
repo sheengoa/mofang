@@ -792,7 +792,10 @@ describe("架构守卫：领域规则必须全局共享", () => {
       try {
         stat = statSync(full);
       } catch {
-        return; // 路径不存在（如前端仓单独检出）
+        // 登记的路径不存在 = 这一条在空转：目录搬迁后忘了改路径时会静默跳过，
+        // 行数上限形同虚设。登记项都是前端仓必有的路径，缺失即红。
+        offenders.push(`${dir}：登记路径不存在（守卫空转），搬迁后请改指新位置`);
+        return;
       }
       if (!stat.isDirectory()) {
         checkFile(dir, full, limit);
@@ -802,6 +805,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       try {
         entries = readdirSync(full);
       } catch {
+        offenders.push(`${dir}：登记目录无法读取（守卫空转）`);
         return;
       }
       for (const entry of entries) {

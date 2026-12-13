@@ -133,7 +133,7 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 | 37 | `src/testing/` 里不放行为测试 | 同上 |
 
 规则 27–31 是 `architectureGuard.test.ts` 里与结构相关的几条（其余行为类规则见该文件各规则上方的注释）。
-规则 34–37 是结构规则，放在独立文件 `moduleStructure.test.ts`，随迁移第 2 步上线；上线之前以本文为准。
+规则 34–37 是结构规则，在独立文件 `moduleStructure.test.ts`；其中规则 34 目前只管前端顶层，后端顶层白名单随后端归位一并启用。
 新增豁免必须显式写进守卫并注明理由。
 
 ## 搬迁文件的标准流程
@@ -147,9 +147,9 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 
 ## 已知豁免与待办
 
-**页面之间的两处耦合**（守卫规则 35 的显式豁免）：
+**页面之间的两处耦合**（守卫规则 35 的显式豁免，豁免粒度精确到目录）：
 - 剪切板页与快捷输入页复用资源页的详情页：`pages/ClipboardPage`、`pages/PhrasePage` → `pages/ResourcePage/detail`。
-- 工程画布建在自由画布基座上：壳与引擎在 `pages/ResourcePage/projectView/canvas`，节点定义在 `pages/CanvasPage/nodes/project`，两边互相引用。
+- 工程画布建在自由画布基座上：壳与引擎在 `pages/ResourcePage/projectView/canvas`，节点定义在 `pages/CanvasPage/nodes/project`，类型与图纸在 `pages/ResourcePage/projectView`——`pages/CanvasPage` → `pages/ResourcePage/projectView` 与 `pages/ResourcePage/projectView/canvas` → `pages/CanvasPage` 两条。
 
 **Rust 巨型文件**（另立项，逐个拆）：
 - `db/resource.rs` 约 3,700 行、`db/project.rs` 约 3,100 行。
@@ -165,7 +165,7 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 | 步骤 | 内容 | 状态 |
 |:--|:--|:--|
 | 1 | 立标准：本文、`AGENTS.md`、文档对齐 | 已完成 |
-| 2 | 前端归位：资源页三分、窗口出 `components/`、设置页进 `pages/`、行为测试归位、守卫 34–37 | 进行中 |
-| 3 | 后端归位：39 个模块分进 8 个领域目录 | 未开始 |
+| 2 | 前端归位：资源页三分、窗口出 `components/`、设置页进 `pages/`、行为测试归位、守卫 34–37 | 已完成 |
+| 3 | 后端归位：39 个模块分进 8 个领域目录 | 进行中 |
 | 4 | 前端瘦身与巨型文件 | 未开始 |
 | 5 | 收尾：类型检查覆盖、扩展构建清理 | 未开始 |

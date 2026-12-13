@@ -41,7 +41,7 @@ CI（`.github/workflows/ci.yml`）在 push/PR 时跑同一套，另有 Windows �
 1. **结构规则**：目录地图与「新代码放哪」以 `ARCHITECTURE.md` 为准——一个目录只装一类东西、依赖只向下（基础层 ← 共用件 ← 页面与窗口）、页面和窗口目录以 `index.tsx` 为入口、一个文件一个主题、测试随代码走。新增文件先对照它的两张决策表；搬文件按它的标准流程走，守卫里写死的路径必须同步。
 2. **语言领地**：UI 只用 TypeScript（`src/`），系统层只用 Rust（`src-tauri/`），样式只用纯 CSS（`src/styles/`，不引预处理器），工具链脚本只用 Node ESM（`scripts/*.mjs`）。
 3. **扩展名单一配置源**：媒体扩展名只改 `config/media-types.json`，然后 `pnpm gen:media-types` 重新生成 TS/Rust 代码并一并提交生成物。
-4. **领域规则全局共享**：`src/testing/architectureGuard.test.ts` 固化了 33 条规则（编号 1–33：扩展名唯一源、domain 层依赖方向、行数上限——热点目录 1000 行 + 前端全域 1600 行 + Rust 2000 行、命令面三方对齐、同步命令不得做文件 IO 等）。新增例外必须修改守卫测试本身——这是刻意的「强制过评审」。
+4. **领域规则全局共享**：`src/testing/architectureGuard.test.ts` 固化了 33 条行为规则（编号 1–33：扩展名唯一源、domain 层依赖方向、行数上限——热点目录 1000 行 + 前端全域 1600 行 + Rust 2000 行、命令面三方对齐、同步命令不得做文件 IO 等）；结构规则 34–37（`src/` 顶层白名单、依赖只向下、页面与窗口目录以 `index.tsx` 为入口、`src/testing/` 只放守卫）在 `src/testing/moduleStructure.test.ts`。新增例外必须修改守卫测试本身——这是刻意的「强制过评审」。
 5. **画布/热点文件行数上限**：热点目录的源文件超 1000 行会红，拆分模式参考 `src/pages/CanvasPage/`（nodes/engine/layers）与 `src/pages/ResourcePage/`（hooks + 叶子组件）。
 6. **新增 IPC 命令**：前端 invoke 字面量、`src/dev/mock` case、`lib.rs` generate_handler 清单三方必须对齐（守卫规则 28）；dev mock 命令实现参考 `src/dev/mock/commandsClipboard.ts`。
 7. **文件 IO 不得留在 UI 线程**：Tauri 的同步命令（非 `async fn`）在 UI 线程上执行，复制 / 读写 / 目录遍历会冻结窗口、快捷键与全部 IPC。做文件 IO 的命令一律写成 `async fn` 壳 + `blocking_io(move || 同步实现)`（`src-tauri/src/offload.rs`），守卫规则 32 沿调用图审计。
