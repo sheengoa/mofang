@@ -156,7 +156,12 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 - `clipboard/paste.rs` 约 2,750 行、`clipboard/clipboard.rs` 约 2,100 行。
 - `db/tests/resource_command_tests.rs` 约 4,200 行。
 
-**前端待拆文件**：见迁移进度第 4 步。没有现成拆分缝的文件（画布壳、三库面板、径向菜单入口）单独评估，不硬切。
+**前端待拆文件**（第 4 步余量，拆分缝已勘定）：
+- `stores/projectStore.ts`（1,389 行）：类型块（约 220 行）先落 `projectTypes.ts` 并从 store 再出口；store 体按 zustand slice 拆——剧集切换/加载、全局三库、场景与镜头、画布记忆、搜索定位。
+- `pages/SettingsPage/sections/CanvasSettings.tsx`（1,210 行）：`ChannelRow`（475 行）+ `ChannelCreateForm` 落 `CanvasChannelEditor.tsx`，主组件与 `RoutePreview` 留守。
+- `windows/ClipboardCreateDialog/StashEditor.tsx`（1,552 行）与 `index.tsx`（1,144 行）：编辑器纯机制（快照/选区/序列化，约 460 行）落 `StashEditorModel.ts`，窗口外壳与编辑器组件分开。
+
+没有现成拆分缝的文件（画布壳、三库面板、径向菜单入口）单独评估，不硬切。
 
 **其余**：CSS 内部组织与 stores 内部组织不在本轮范围；扩展构建不清空输出目录，无源码的旧产物会被打进安装包。
 
@@ -167,5 +172,5 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 | 1 | 立标准：本文、`AGENTS.md`、文档对齐 | 已完成 |
 | 2 | 前端归位：资源页三分、窗口出 `components/`、设置页进 `pages/`、行为测试归位、守卫 34–37 | 已完成 |
 | 3 | 后端归位：39 个模块分进 8 个领域目录 | 已完成 |
-| 4 | 前端瘦身与巨型文件 | 未开始 |
+| 4 | 前端瘦身与巨型文件 | 进行中（4a 资源页入口 918→696；4b 详情窗 1571→7 文件；4c 详情页 884→575+2；4d 选择器/数据源 680→540+150；4e–4g 见文末待拆清单） |
 | 5 | 收尾：类型检查覆盖、扩展构建清理 | 未开始 |
