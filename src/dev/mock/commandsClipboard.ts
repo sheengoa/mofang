@@ -219,6 +219,12 @@ export function handleClipboardCommands(cmd: string, args: Record<string, unknow
     // ── 资源域与通用命令（画布链路会碰到的） ──
     case "get_resource_library_path":
       return libraryRoot;
+    case "get_storage_path":
+      // 存储根目录与资源库根同义（mock 记录的相对路径都拼在它下面）。
+      return libraryRoot;
+    case "trash_items_count":
+      // mock 无回收站写入路径（删除即彻底删除），计数恒 0。
+      return 0;
     case "get_media_server_origin":
       // 浏览器 mock 无回环媒体服务：返回确定结构让 resolveResourceMediaUrl
       // 走完正常链路，产出 /media?… 地址 404 后由各媒体组件的占位/回退
