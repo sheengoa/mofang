@@ -46,6 +46,10 @@ interface PhraseListProps {
   selectionMode: boolean;
   isSelected: (id: string) => boolean;
   onToggleSelected: (id: string) => void;
+  /** 「全部」跨分组视图禁拖拽（最近使用排序，无目标槽位语义）。
+   *  逐项 disabled 而不是换空传感器组：DndContext 内部 useEffect 的
+   *  deps 长度不得随视图摆动（React 变长告警，2026-12 修复）。 */
+  dragDisabled?: boolean;
   /** dnd 键盘拖拽进行中禁用方向键导航（方向键此时是拖拽移动语义）。 */
   navDisabled?: boolean;
 }
@@ -84,6 +88,7 @@ function PhraseCard({
   selectionMode,
   selected,
   onToggleSelected,
+  dragDisabled,
 }: {
   phrase: Phrase;
   search?: string;
@@ -95,12 +100,13 @@ function PhraseCard({
   selectionMode: boolean;
   selected: boolean;
   onToggleSelected: (id: string) => void;
+  dragDisabled?: boolean;
 }) {
   const { t } = useTranslation();
   const isCountSort = useSettingsStore((s) => s.contentSort === "count");
   const {
     attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging,
-  } = useSortable({ id: phrase.id, disabled: selectionMode });
+  } = useSortable({ id: phrase.id, disabled: selectionMode || dragDisabled });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -299,6 +305,7 @@ export function PhraseList({
   selectionMode,
   isSelected,
   onToggleSelected,
+  dragDisabled,
   navDisabled,
 }: PhraseListProps) {
   const { t } = useTranslation();
@@ -384,6 +391,7 @@ export function PhraseList({
                   selectionMode={selectionMode}
                   selected={isSelected(p.id)}
                   onToggleSelected={onToggleSelected}
+                  dragDisabled={dragDisabled}
                 />
               </div>
             ))}

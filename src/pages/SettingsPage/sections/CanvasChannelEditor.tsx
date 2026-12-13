@@ -237,27 +237,27 @@ export function ChannelRow({
           {channel.status === "auto_disabled" && channel.lastError && (
             <span className="canvas-lat off" title={channel.lastError}>{t("settings.canvas.autoDisabled")}</span>
           )}
-          {(cooling || disabled || failed) && (
-            <button
-              type="button"
-              className="canvas-ch-restore"
-              title={channel.lastError || undefined}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRestore();
-              }}
-            >
-              {t("settings.canvas.restore")}
-            </button>
-          )}
           <span className={`canvas-lat${latencyClass}`}>{latencyText}</span>
-          <Toggle
-            checked={channel.enabled}
-            onChange={onEnabledChange}
-            ariaLabel={channel.name}
-          />
-          <span className="canvas-chev">{Icons.chevronRight}</span>
         </button>
+        {/* 恢复按钮是摘要按钮的兄弟而非子节点：button 不可嵌套 button
+            （HTML 不合法，React 嵌套告警）。兄弟层级天然不触发摘要的
+            onToggle，无需 stopPropagation。 */}
+        {(cooling || disabled || failed) && (
+          <button
+            type="button"
+            className="canvas-ch-restore"
+            title={channel.lastError || undefined}
+            onClick={onRestore}
+          >
+            {t("settings.canvas.restore")}
+          </button>
+        )}
+        <Toggle
+          checked={channel.enabled}
+          onChange={onEnabledChange}
+          ariaLabel={channel.name}
+        />
+        <span className="canvas-chev">{Icons.chevronRight}</span>
       </div>
       {open && (
         <div className="canvas-ch-body">

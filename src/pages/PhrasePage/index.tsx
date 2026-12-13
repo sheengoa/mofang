@@ -231,8 +231,9 @@ export default function PhrasePage() {
     // 跨列 300+px 永远走不到，键盘排序形同虚设。
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  // 「全部」视图按最近使用排序，拖拽排序仅分组视图可用：以无传感器禁用拖拽。
-  const noDragSensors = useSensors();
+  // 「全部」视图按最近使用排序，拖拽排序仅分组视图可用：经 dragDisabled
+  // 逐项禁用（useSortable disabled）。不得换成空传感器组——DndContext
+  // 内部 useEffect 的 deps 长度会随视图摆动，触发 React 变长告警。
 
   const [activePhraseId, setActivePhraseId] = useState<string | null>(null);
   const [previewPhrases, setPreviewPhrases] = useState<Phrase[] | null>(null);
@@ -652,7 +653,7 @@ export default function PhrasePage() {
           rectIntersection 永远找不到落点（键盘方向键只挪 25px 即停，
           鼠标拖进列间隙也无预览），网格配方的标准选择是最近中心。
           「全部」视图仍无传感器禁拖。 */}
-      <DndContext sensors={isAllView ? noDragSensors : sensors} collisionDetection={closestCenter} onDragStart={handlePhraseDragStart} onDragOver={handlePhraseDragOver} onDragEnd={handlePhraseDragEnd} onDragCancel={handlePhraseDragCancel}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handlePhraseDragStart} onDragOver={handlePhraseDragOver} onDragEnd={handlePhraseDragEnd} onDragCancel={handlePhraseDragCancel}>
         <SortableContext items={renderedPhrases.map(p => p.id)} strategy={rectSortingStrategy}>
           <PhraseList
             phrases={searchedPhrases}
@@ -671,6 +672,7 @@ export default function PhrasePage() {
             selectionMode={isSelecting}
             isSelected={isSelected}
             onToggleSelected={toggleSelected}
+            dragDisabled={isAllView}
           />
         </SortableContext>
         {createPortal(phraseDragOverlay, document.body)}
