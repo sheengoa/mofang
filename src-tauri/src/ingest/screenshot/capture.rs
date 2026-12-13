@@ -81,6 +81,8 @@ pub(crate) fn bgra_to_rgba(mut bgra: Vec<u8>) -> Vec<u8> {
 
 /// 从整帧裁出矩形（图像像素坐标）。越界部分被钳回帧内；结果宽高至少
 /// 1px。返回 None 表示与帧完全无交集（调用方按参数错误处理）。
+/// 生产路径走 crop_rgba（借像素免克隆）；本克隆版是测试断言的便利封装。
+#[cfg(test)]
 pub(crate) fn crop_frame(frame: &Frame, x: i64, y: i64, width: i64, height: i64) -> Option<Frame> {
     crop_rgba(&frame.rgba, frame.width, frame.height, x, y, width, height)
 }

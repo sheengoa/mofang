@@ -257,7 +257,7 @@ mod benchmark {
 
         // 7. 单条插入（含 FTS 触发器同步）：100 条取均值。
         let state = handle.state::<DbState>();
-        let mut insert_conn = state.conn.lock().unwrap();
+        let insert_conn = state.conn.lock().unwrap();
         let median = bench(|| {
             for n in 0..100 {
                 insert_conn

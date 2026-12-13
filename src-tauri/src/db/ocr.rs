@@ -15,7 +15,6 @@
 //! .md 暂存的图片附件不提取（正文文本本身可搜，图内文字暂缺）。
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
@@ -34,7 +33,9 @@ const OCR_LOOP_IDLE: Duration = Duration::from_secs(60);
 /// 启动延迟：与错误上报启动扫描同一惯例。
 const OCR_STARTUP_DELAY: Duration = Duration::from_secs(10);
 
-/// ocr_state 取值。
+/// ocr_state 取值。PENDING（0）没有具名常量：行存在即视为待处理，
+/// 生产路径只写终态（DONE/FAILED），PENDING 仅测试断言用到。
+#[cfg(test)]
 const OCR_STATE_PENDING: i64 = 0;
 const OCR_STATE_DONE: i64 = 1;
 const OCR_STATE_FAILED: i64 = 2;
@@ -202,6 +203,8 @@ mod engine {
             .clone()
     }
 
+    /// 探测引擎可用性：仅供测试断言（生产走 extract 的失败路径提示）。
+    #[cfg(test)]
     pub(super) fn available() -> bool {
         cached_engine().is_some()
     }
@@ -304,6 +307,8 @@ mod engine {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
+    /// 探测 tesseract 可用性：仅供测试断言（生产走 extract 的失败路径提示）。
+    #[cfg(test)]
     pub(super) fn available() -> bool {
         *AVAILABLE.get_or_init(|| Command::new("tesseract").arg("--version").output().is_ok())
     }
@@ -350,6 +355,8 @@ mod engine {
     }
 }
 
+/// 引擎探测：仅供测试断言（生产端点直接走 extract，不可用即在错误文案里体现）。
+#[cfg(test)]
 pub(crate) fn ocr_available() -> bool {
     engine::available()
 }

@@ -824,9 +824,6 @@ pub fn show_radial_menu(app: &AppHandle) {
         };
         let (strip_left, preview_w) = decide_radial_strip(px, win_w, monitor, scale, dpi);
         let full_strip = full_strip_w(scale, dpi);
-        // Linux 窗口恒为"面板 + 满额条带"（创建时已定，见 lib.rs）；
-        // Windows 窗口不含条带，展开时才 resize 到"面板 + 预览宽"。
-        let win_w_total = win_w + full_strip;
 
         if let Ok(mut slot) = RADIAL_STRIP.lock() {
             *slot = (strip_left, preview_w, full_strip, win_w, win_h, px, py);

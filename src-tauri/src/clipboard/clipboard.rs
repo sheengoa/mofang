@@ -1525,7 +1525,7 @@ fn foreground_source() -> Option<(String, String)> {
             return Some((title, String::new()));
         }
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok().and_then(
-            |handle| unsafe {
+            |handle| {
                 let mut size: u32 = 1024;
                 let mut buf = vec![0u16; size as usize];
                 let ok =

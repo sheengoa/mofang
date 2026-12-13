@@ -16,8 +16,8 @@ pub(super) struct ImageTaskResult {
     pub(super) slot: usize,
     pub(super) data_url: Option<String>,
     pub(super) error: Option<String>,
-    /// 实际使用的渠道名（成功或最终失败时记录，供排查与展示）。
-    pub(super) channel: Option<String>,
+    // 实际使用的渠道名不再单独携带：失败路径已把它并进 error 前缀，
+    // 此前这个字段只写不读（死字段，2026-12 清理）。
 }
 
 // ── 等待点助手：一份取消等待跨多个等待点复用 ─────────────────

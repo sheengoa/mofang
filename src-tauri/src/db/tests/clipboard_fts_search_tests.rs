@@ -1,4 +1,4 @@
-    use crate::db::{get_clipboard_records_inner, get_resource_groups_inner, DbState};
+    use crate::db::{get_clipboard_records_inner, DbState};
     use rusqlite::Connection;
     use std::sync::Mutex;
     use tauri::Manager;

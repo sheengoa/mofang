@@ -539,7 +539,7 @@ fn respond_bytes(mut stream: &TcpStream, status: u16, content_type: &str, body: 
     stream.flush()
 }
 
-fn write_json(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result<()> {
+fn write_json(stream: &TcpStream, status: u16, body: &str) -> std::io::Result<()> {
     respond_bytes(stream, status, "application/json; charset=utf-8", body.as_bytes())
 }
 

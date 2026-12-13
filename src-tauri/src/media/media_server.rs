@@ -838,7 +838,6 @@ mod media_serving_tests {
     use crate::db::{ensure_schema, DbState};
     use rusqlite::params;
     use std::io::{Read, Write};
-    use std::path::PathBuf;
     use std::sync::Mutex;
     use tauri::Manager;
 

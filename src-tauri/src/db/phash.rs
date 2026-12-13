@@ -22,7 +22,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::db::{get_setting_sync, DbState};
+use crate::db::DbState;
 use crate::infra::offload::blocking_io;
 
 /// 单文件大小上限（与 OCR 同值）：超大图解码慢且收益低，归失败终态。
@@ -34,8 +34,8 @@ const PHASH_LOOP_IDLE: Duration = Duration::from_secs(60);
 /// 启动延迟：与 OCR / 错误上报同一惯例（让开启动 IO 高峰）。
 const PHASH_STARTUP_DELAY: Duration = Duration::from_secs(10);
 
-/// phash_state 取值（与 ocr_state 同语义）。
-const PHASH_STATE_PENDING: i64 = 0;
+/// phash_state 取值（与 ocr_state 同语义）。PENDING（0）没有具名常量：
+/// 行存在即视为待处理，生产路径只写终态。
 const PHASH_STATE_DONE: i64 = 1;
 const PHASH_STATE_FAILED: i64 = 2;
 

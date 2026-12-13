@@ -268,14 +268,3 @@ pub fn clear_resource_text_versions(app: AppHandle, record_id: String) -> Result
     clear_resource_text_versions_inner(&app, &record_id)
 }
 
-/// 记录删除（入回收站/彻底删除/过期清理）后版本由外键级联清理，无需
-/// 手写；此助手仅供测试断言使用。
-#[cfg(test)]
-pub(crate) fn text_version_count(conn: &Connection, record_id: &str) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*) FROM resource_text_versions WHERE record_id = ?1",
-        params![record_id],
-        |row| row.get(0),
-    )
-    .unwrap_or(0)
-}

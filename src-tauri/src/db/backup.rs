@@ -884,7 +884,7 @@ mod tests {
         let a = state.begin_export();
         assert!(state.is_exporting());
         // B 覆盖 A 的单槽。
-        let b = state.begin_export();
+        let _b = state.begin_export();
         assert!(state.is_exporting());
         // A 的取消标记已被覆盖：cancel 命令操作的是 B 的标记。
         assert!(state.cancel_export());

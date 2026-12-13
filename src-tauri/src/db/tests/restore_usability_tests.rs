@@ -5,7 +5,7 @@
     use crate::db::trash_backend::fake_count;
     use rusqlite::params;
     use std::io::{Read, Write};
-    use std::path::PathBuf;
+    
     use std::sync::Mutex;
     use tauri::Manager;
 

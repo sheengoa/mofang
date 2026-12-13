@@ -2212,8 +2212,7 @@ pub(crate) fn execute_scheduled_paste(
 #[cfg(test)]
 mod tests {
     use super::{
-        expand_phrase_placeholders_with, parse_resource_markdown_segments, parse_stash_segments,
-        parse_scheduled_payload, ScheduledPastePlan, StashSegment, STASH_IMAGE_PLACEHOLDER,
+        expand_phrase_placeholders_with, parse_resource_markdown_segments, parse_stash_segments, StashSegment, STASH_IMAGE_PLACEHOLDER,
     };
     use chrono::TimeZone;
 

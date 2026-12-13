@@ -218,17 +218,16 @@ struct AiChannelRow {
     base_url: String,
     api_key: String,
     model: String,
-    enabled: bool,
-    status: String,
     proxy: String,
 }
 
 /// 单条渠道读取（测速 / 拉模型清单用）。列里的 Key 是封存值，在这里
 /// 解封成明文供发请求；解不开直接报「重新输入」——不带着密文去撞 401。
+/// enabled/status 不取：这条读取路径用不到，故障态走渠道列表页。
 fn load_channel(conn: &rusqlite::Connection, channel_id: &str) -> Result<AiChannelRow, String> {
     let mut channel = conn
         .query_row(
-            "SELECT id, name, protocol, base_url, api_key, model, enabled, status, proxy \
+            "SELECT id, name, protocol, base_url, api_key, model, proxy \
          FROM ai_channels WHERE id = ?1",
             params![channel_id],
             |row| {
@@ -239,9 +238,7 @@ fn load_channel(conn: &rusqlite::Connection, channel_id: &str) -> Result<AiChann
                     base_url: row.get(3)?,
                     api_key: row.get(4)?,
                     model: row.get(5)?,
-                    enabled: row.get::<_, i64>(6)? != 0,
-                    status: row.get(7)?,
-                    proxy: row.get(8)?,
+                    proxy: row.get(6)?,
                 })
             },
         )
@@ -572,7 +569,7 @@ pub async fn ai_generate_image(app: AppHandle, canvas_id: String, node_id: Strin
                 let cancel_fut = notify.notified();
                 tokio::pin!(cancel_fut);
                 let Ok(_permit) = acquire_slot_or_cancel(&semaphore, &mut cancel_fut).await else {
-                    return ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()), channel: None };
+                    return ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()) };
                 };
                 let started = std::time::Instant::now();
                 // 每槽位独立请求（n=1 × count 次）：与单请求 n=count 等价，
@@ -643,9 +640,9 @@ pub async fn ai_generate_image(app: AppHandle, canvas_id: String, node_id: Strin
                             "canvas-generation-progress",
                             json!({ "requestId": request_id2, "nodeId": node_id2, "slot": slot, "dataUrl": url }),
                         );
-                        ImageTaskResult { slot, data_url: Some(url), error: None, channel: used_channel }
+                        ImageTaskResult { slot, data_url: Some(url), error: None }
                     }
-                    None if last_error == "__cancelled__" => ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()), channel: used_channel },
+                    None if last_error == "__cancelled__" => ImageTaskResult { slot, data_url: None, error: Some("__cancelled__".to_string()) },
                     None => {
                         let error = if used_channel.is_some() {
                             format!("[{}] {}", used_channel.clone().unwrap_or_default(), last_error)
@@ -656,7 +653,7 @@ pub async fn ai_generate_image(app: AppHandle, canvas_id: String, node_id: Strin
                             "canvas-generation-progress",
                             json!({ "requestId": request_id2, "nodeId": node_id2, "slot": slot, "error": error }),
                         );
-                        ImageTaskResult { slot, data_url: None, error: Some(error), channel: used_channel }
+                        ImageTaskResult { slot, data_url: None, error: Some(error) }
                     }
                 }
             }));
@@ -705,7 +702,7 @@ pub async fn ai_generate_image(app: AppHandle, canvas_id: String, node_id: Strin
             let ext = if mime.contains("jpeg") { "jpg" } else if mime.contains("webp") { "webp" } else { "png" };
             let file = gen_dir.join(format!("{}-{}.{}", uuid::Uuid::new_v4(), idx, ext));
             std::fs::write(&file, &bytes).map_err(|e| format!("写入产物失败：{e}"))?;
-            let dims = image::io::Reader::open(&file)
+            let dims = image::ImageReader::open(&file)
                 .and_then(|r| r.with_guessed_format())
                 .map_err(|e| e.to_string())
                 .and_then(|r| r.into_dimensions().map_err(|e| e.to_string()))

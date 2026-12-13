@@ -1379,7 +1379,7 @@ mod windows_drag {
                 if GetCursorPos(&mut pos).is_err() {
                     (pos.x, pos.y) = (0, 0);
                 }
-                if unsafe { (GetAsyncKeyState(super::VK_LBUTTON) as u16 & 0x8000) == 0 } {
+                if (GetAsyncKeyState(super::VK_LBUTTON) as u16 & 0x8000) == 0 {
                     log::info!(
                         "[radial_drag] 拖动启动时左键已释放，取消本次拖动 (cursor=({}, {}))",
                         pos.x,

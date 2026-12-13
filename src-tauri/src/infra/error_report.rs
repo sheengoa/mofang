@@ -24,7 +24,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 use crate::infra::offload::blocking_io;
 
@@ -372,6 +372,8 @@ fn build_envelope(record: &CrashRecord, dsn: &SentryDsn) -> String {
     let event_id = uuid::Uuid::new_v4().simple().to_string();
     let header = serde_json::json!({
         "event_id": event_id,
+        // envelope 头必须带 dsn（Sentry 规范）：此前漏写，严格端点会拒收。
+        "dsn": format!("{}://{}@{}/{}", dsn.scheme, dsn.key, dsn.host, dsn.project_id),
         "sent_at": crate::infra::clock::now_rfc3339(),
     });
     let event = serde_json::json!({

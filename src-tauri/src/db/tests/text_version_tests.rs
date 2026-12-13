@@ -2,7 +2,7 @@
         add_text_version, clear_resource_text_versions_inner, list_resource_text_versions_inner,
         record_versions_after_write, restore_resource_text_version_inner,
         top_text_version_content, write_text_content_inner,
-        DbState, simplify_windows_path, VERSION_SOURCE_EDIT, VERSION_SOURCE_EXTERNAL,
+        DbState, VERSION_SOURCE_EDIT, VERSION_SOURCE_EXTERNAL,
         VERSION_SOURCE_INIT, VERSION_SOURCE_RESTORE,
     };
     use rusqlite::{params, Connection};

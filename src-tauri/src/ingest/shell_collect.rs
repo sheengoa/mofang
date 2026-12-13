@@ -11,7 +11,7 @@
 
 use std::sync::Mutex;
 
-use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
 /// 动词注册位置：`*` = 所有文件类型（图片/视频/文档等）。

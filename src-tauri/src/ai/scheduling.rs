@@ -195,15 +195,6 @@ pub(super) fn ordered_channel_targets(conn: &rusqlite::Connection, sched: &Sched
     }
 }
 
-fn latency_map(conn: &rusqlite::Connection) -> std::collections::HashMap<String, i64> {
-    conn.prepare("SELECT id, last_latency_ms FROM ai_channels WHERE last_latency_ms IS NOT NULL")
-        .and_then(|mut stmt| {
-            stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
-                .map(|rows| rows.filter_map(|r| r.ok()).collect())
-        })
-        .unwrap_or_default()
-}
-
 /// 生成失败分类：鉴权/欠费类（重试无意义）→ 自动停用；限流类 →
 /// 冷却到期自动恢复；**超时不冷却**（2026-11-06 用户反馈：单次超时多
 /// 为网络抖动或本张生成超预算，渠道本身没坏——拉出调度 5 分钟等于把

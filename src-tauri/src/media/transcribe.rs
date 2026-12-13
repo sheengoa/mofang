@@ -25,8 +25,6 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine as _;
 use serde_json::{json, Value};
 use sha2::Digest as _;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -42,8 +40,8 @@ const TRANSCRIBE_LOOP_IDLE: Duration = Duration::from_secs(60);
 /// 启动延迟：模型大、首转写加载重，比 OCR 晚一点让启动更清爽。
 const TRANSCRIBE_STARTUP_DELAY: Duration = Duration::from_secs(15);
 
-/// transcript_state 取值（与 ocr_state 同语义）。
-const TRANSCRIPT_STATE_PENDING: i64 = 0;
+/// transcript_state 取值（与 ocr_state 同语义）。PENDING（0）没有具名
+/// 常量：行存在即视为待处理，生产路径只写终态。
 const TRANSCRIPT_STATE_DONE: i64 = 1;
 const TRANSCRIPT_STATE_FAILED: i64 = 2;
 

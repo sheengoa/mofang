@@ -23,6 +23,7 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+#[cfg(any(not(windows), test))]
 use age::secrecy::ExposeSecret as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
@@ -152,7 +153,9 @@ impl Store {
         }
     }
 
-    /// 显式密钥目录的 age 方案（全平台可测：Windows 上也走这条验证 age 分支）。
+    /// 显式密钥目录的 age 方案（全平台可测：Windows 上也走这条验证 age
+    /// 分支）。仅供测试构造——生产端 Windows 走 DPAPI、Linux 走默认密钥目录。
+    #[cfg(test)]
     fn with_age_key_dir(key_dir: &Path) -> Store {
         Store {
             primary: load_or_create_age_key(key_dir).map(Primary::Age),
@@ -195,8 +198,10 @@ fn seal_value(scheme: &str, bytes: &[u8]) -> String {
     format!("{SEALED_PREFIX}{scheme}:{}", BASE64_STANDARD.encode(bytes))
 }
 
-// ── 方案：age（密钥文件） ─────────────────────────────
+// ── 方案：age（密钥文件）── Linux 的主方案（Windows 生产走 DPAPI）；
+// 密钥文件管理簇在 Windows 仅测试编译（any(not(windows), test)）。
 
+#[cfg(any(not(windows), test))]
 fn load_or_create_age_key(key_dir: &Path) -> Result<Arc<age::pq::Identity>, String> {
     let path = key_dir.join("secret.key");
     std::fs::create_dir_all(key_dir).map_err(|e| format!("密钥目录创建失败：{e}"))?;
@@ -222,6 +227,7 @@ fn load_or_create_age_key(key_dir: &Path) -> Result<Arc<age::pq::Identity>, Stri
     parse_age_identity(&text).map(Arc::new)
 }
 
+#[cfg(any(not(windows), test))]
 fn parse_age_identity(text: &str) -> Result<age::pq::Identity, String> {
     use std::str::FromStr as _;
     age::pq::Identity::from_str(text.trim())
@@ -229,6 +235,7 @@ fn parse_age_identity(text: &str) -> Result<age::pq::Identity, String> {
 }
 
 /// 新建密钥文件；Unix 下创建即 0600（不经 umask 放宽，密钥落盘的瞬间起仅本人可读）。
+#[cfg(any(not(windows), test))]
 fn create_key_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -247,9 +254,12 @@ fn restrict_key_dir(key_dir: &Path) {
     let _ = std::fs::set_permissions(key_dir, std::fs::Permissions::from_mode(0o700));
 }
 
-#[cfg(not(unix))]
+/// 非 Unix 平台的空实现：Windows 生产不走密钥文件；测试构建（Windows
+/// 验证 age 分支）与其它平台保编译完整。
+#[cfg(all(not(unix), any(not(windows), test)))]
 fn restrict_key_dir(_key_dir: &Path) {}
 
+#[cfg(any(not(windows), test))]
 fn write_key_file(mut file: std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     file.write_all(bytes)?;

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::infra::offload::blocking_io;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 #[tauri::command]
 pub async fn get_image_base64(app: AppHandle, path: String) -> Result<String, String> {

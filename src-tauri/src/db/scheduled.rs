@@ -369,9 +369,3 @@ pub(crate) fn prune_finished_scheduled_pastes<R: Runtime>(app: &AppHandle<R>) ->
     prune_finished_scheduled_pastes_conn(&conn)?;
     Ok(())
 }
-
-#[cfg(test)]
-pub(crate) fn scheduled_paste_count(conn: &Connection) -> i64 {
-    conn.query_row("SELECT COUNT(*) FROM scheduled_paste", [], |row| row.get(0))
-        .unwrap_or(0)
-}
