@@ -25,6 +25,7 @@ import {
   openDetailOf,
   openResourceFileView,
   scrollTopOf,
+  settleListGeometry,
   topAnchor,
 } from "./resourceHelpers";
 
@@ -32,6 +33,7 @@ test.describe("资源详情往返滚动锚点", () => {
   test("①全部视图：详情往返精确还原（返回按钮）", async ({ page }: { page: Page }) => {
     await openResourceFileView(page, "&mockStrict=1");
     await deepScrollTo(page, 3_000);
+    await settleListGeometry(page);
     const anchor = await topAnchor(page);
     expect(anchor).not.toBeNull();
     await openDetailOf(page, anchor!.id);
@@ -61,6 +63,7 @@ test.describe("资源详情往返滚动锚点", () => {
       )
       .toBeGreaterThan(50);
     await deepScrollTo(page, 3_000);
+    await settleListGeometry(page);
     const anchor = await topAnchor(page);
     expect(anchor).not.toBeNull();
     await openDetailOf(page, anchor!.id);
@@ -76,6 +79,7 @@ test.describe("资源详情往返滚动锚点", () => {
     test.setTimeout(60_000);
     await openResourceFileView(page);
     await deepScrollTo(page, 3_000);
+    await settleListGeometry(page);
     const anchor = await topAnchor(page);
     expect(anchor).not.toBeNull();
     const capturedScrollTop = await scrollTopOf(page);

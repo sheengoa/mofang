@@ -40,6 +40,37 @@ export interface TopAnchor {
   offset: number;
 }
 
+/** 等列表几何结算稳定：content-visibility 的渲染化是阶梯式批次结算，
+ *  深滚指令完成后仍有 1-2 个批次落地（视口上方内容增高，Chrome 原生
+ *  滚动锚定同步补偿 scrollTop）。**锚点捕获必须等批次落完**——否则捕
+ *  获的是一个即将失效的几何，恢复后的精确对位反而被测成 258px 漂移
+ *  （间歇 ~15%，2026-12-14 实测定位）。判据：sh 连续 3 个 150ms 采样
+ *  不变。 */
+export async function settleListGeometry(page: Page): Promise<void> {
+  await page.waitForFunction(
+    (selector) => {
+      const list = document.querySelector<HTMLElement>(selector);
+      if (!list) return false;
+      const w = window as unknown as { __anchorSettleSh?: string; __anchorSettleN?: number };
+      const key = String(list.scrollHeight);
+      if (w.__anchorSettleSh === key) {
+        w.__anchorSettleN = (w.__anchorSettleN ?? 0) + 1;
+      } else {
+        w.__anchorSettleSh = key;
+        w.__anchorSettleN = 0;
+      }
+      return (w.__anchorSettleN ?? 0) >= 3;
+    },
+    LIST,
+    { timeout: 10_000, polling: 150 },
+  );
+  // 清理会话标记：同页多次调用不得继承上一轮的计数。
+  await page.evaluate(() => {
+    delete (window as unknown as { __anchorSettleSh?: string; __anchorSettleN?: number }).__anchorSettleSh;
+    delete (window as unknown as { __anchorSettleN?: number }).__anchorSettleN;
+  });
+}
+
 /** 视口顶条目（captureListScrollAnchor 同口径）：DOM 序第一个底边仍在
  *  容器上缘之下的条目。无条目返回 null。 */
 export function topAnchor(page: Page): Promise<TopAnchor | null> {
