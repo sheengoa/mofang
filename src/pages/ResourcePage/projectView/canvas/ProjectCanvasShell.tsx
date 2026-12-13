@@ -22,7 +22,8 @@ import { useNodeMetrics } from "./engine/useNodeMetrics";
 import { usePorts } from "./engine/usePorts";
 import { WIRES_VIEWPORT_PAD } from "./layout";
 import { WiresLayer } from "./layers/WiresLayer";
-import { buildProjectCanvasApi, buildProjectNodes } from "./projectProvider";
+import { buildProjectCanvasApi } from "./projectProvider";
+import { buildProjectNodes } from "./projectNodes";
 import { SceneFrames } from "./layers/SceneFrames";
 import { EpisodeCard, AddBtnBar, IssueBar } from "./layers/CanvasBars";
 import {

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
@@ -6,13 +6,15 @@ import type { ClipboardRecord } from "../../../types";
 import { Icons } from "../../../components/Icons";
 import { isTextPreviewableFile, inferResourceMediaKind } from "../../../domain/mediaKind";
 import { openResourceFile, readResourceTextPreview, type ResourceTextPreview } from "../../../domain/mediaAssets";
-import { ResourceFileImage, ResourceImageOriginal, ResourceMediaPlayer, ResourceVideoPoster } from "../../../components/ResourceMedia";
+
 import {
   assetKindLabelKey,
   joinLibraryPath,
   projectFileDisplayName,
   relativeLibraryPath,
 } from "../../../domain/projectView";
+import { ResourceImageOriginal, ResourceMediaPlayer } from "../../../components/ResourceMedia";
+import { type PickerFolder, PickerCardThumb, PickerTreeRow } from "./ProjectFilePickerRows";
 
 export interface PickedLibraryFile {
   /** 相对资源库根的路径（工程域路径约定）。 */
@@ -44,152 +46,7 @@ export interface ProjectFilePickerDialogProps {
 /** 单页条数：后端按关键词搜索 + 偏移分页，大库不再只有最新 200 条可选。 */
 const PAGE_SIZE = 500;
 
-/** list_resource_groups 的树节点：path 为相对库根的分组路径（"" 即库根
- *  「未分组」，首项固定是它），count 为含全部子级的文件数。 */
-interface PickerFolder {
-  name: string;
-  path: string;
-  count: number;
-  children: PickerFolder[];
-}
 
-/** 选择器卡片缩略图：图片/视频出真预览（真懒加载，滚动到才解码，大库
- *  不卡），音频/文本/文件出类型占位——预览让「选哪个」选得有把握。
- *  整块可点击：点缩略图开灯箱预览（放大看图/播视频/读文本），stopPropagation
- *  把行的「选择/挂靠」行为留给卡片其余区域。 */
-function PickerCardThumb({
-  item,
-  libraryRoot,
-  onPreview,
-}: {
-  item: { filePath: string; kind: string; name: string };
-  libraryRoot: string;
-  onPreview: () => void;
-}) {
-  const { t } = useTranslation();
-  const kindKey = t(assetKindLabelKey(item.kind));
-  const absolutePath = joinLibraryPath(libraryRoot, item.filePath);
-  const previewHint = t("project.asset.previewHint");
-  if (item.kind === "image") {
-    return (
-      <button
-        type="button"
-        className="project-library-thumb"
-        title={previewHint}
-        aria-label={`${previewHint} · ${item.name}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onPreview();
-        }}
-      >
-        <ResourceFileImage path={absolutePath} alt={item.filePath} className="project-library-thumb-img" />
-      </button>
-    );
-  }
-  if (item.kind === "video") {
-    return (
-      <button
-        type="button"
-        className="project-library-thumb"
-        title={previewHint}
-        aria-label={`${previewHint} · ${item.name}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onPreview();
-        }}
-      >
-        <ResourceVideoPoster path={absolutePath} fallbackLabel={kindKey} />
-        <span className="project-library-thumb-play">{Icons.play}</span>
-      </button>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className="project-library-thumb is-placeholder"
-      title={previewHint}
-      aria-label={`${previewHint} · ${item.name}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        onPreview();
-      }}
-    >
-      {item.kind === "audio" ? Icons.audio : Icons.file}
-      <span>{kindKey}</span>
-    </button>
-  );
-}
-
-/** 分组树行：递归渲染多级分组。行本体点击选中分组，展开箭头只管折叠
- *  （stopPropagation），计数用后端给的含子级总量，不随搜索词变化。 */
-function PickerTreeRow({
-  folder,
-  depth,
-  selectedGroup,
-  expandedPaths,
-  onSelect,
-  onToggle,
-}: {
-  folder: PickerFolder;
-  depth: number;
-  selectedGroup: string | null;
-  expandedPaths: Set<string>;
-  onSelect: (path: string) => void;
-  onToggle: (path: string) => void;
-}) {
-  const { t } = useTranslation();
-  const hasChildren = folder.children.length > 0;
-  const isOpen = expandedPaths.has(folder.path);
-  return (
-    <Fragment key={folder.path}>
-      <div
-        className={`project-picker-tree-row${selectedGroup === folder.path ? " active" : ""}`}
-        style={{ paddingLeft: 4 + depth * 14 }}
-        onClick={() => onSelect(folder.path)}
-      >
-        {hasChildren ? (
-          <button
-            type="button"
-            className={`project-picker-tree-twist${isOpen ? " open" : ""}`}
-            aria-label={isOpen ? t("resources.collapseGroup") : t("resources.expandGroup")}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle(folder.path);
-            }}
-          >
-            {Icons.chevronDown}
-          </button>
-        ) : (
-          <span className="project-picker-tree-twist is-leaf" aria-hidden="true" />
-        )}
-        <span className="project-picker-tree-label">
-          {Icons.folderFine}
-          <span className="project-picker-tree-name">{folder.name}</span>
-          <span className="project-picker-tree-count">{folder.count}</span>
-        </span>
-      </div>
-      {hasChildren &&
-        isOpen &&
-        folder.children.map((child) => (
-          <PickerTreeRow
-            key={child.path}
-            folder={child}
-            depth={depth + 1}
-            selectedGroup={selectedGroup}
-            expandedPaths={expandedPaths}
-            onSelect={onSelect}
-            onToggle={onToggle}
-          />
-        ))}
-    </Fragment>
-  );
-}
-
-/** 通用「从资源库选文件」浮层：左侧多级分组树（后端分组过滤，含子级
- *  聚合语义）+ 搜索分页 + 缩略图预览 + 库外文件导入（复制进库根「未
- *  分组」）。工程域的挂靠、三库图片路径等都以薄壳复用它，只各自的
- *  onPick 里做回填/挂靠。搜索跟随当前分组（后端 AND 叠加），分组内搜
- *  不到时给「在全部文件中搜索」一键跳出，避免「明明有却搜不到」。 */
 export default function ProjectFilePickerDialog({
   title,
   onPick,
