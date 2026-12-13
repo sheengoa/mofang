@@ -238,6 +238,8 @@ pnpm tauri build   # production build
 pnpm test:rust     # Rust lib tests (Windows embeds the manifest via RUSTFLAGS automatically, same as CI)
 pnpm test:e2e      # Browser e2e (Playwright/Chromium; run `pnpm exec playwright install chromium` before the first run)
 pnpm bundle:ctl    # Pre-step for any Linux cargo command: build & place the mofang-ctl controller (tauri-build validates the externalBin path; the bundler does not compile it)
+pnpm fetch:ffmpeg  # Place ffmpeg for video frame extraction / speech transcription (pinned version + SHA-256 check; skip if ffmpeg is already on PATH)
+pnpm smoke         # Real-app smoke test: launch the release binary with an isolated data dir and verify it starts, creates the database and logs no panic (run `pnpm tauri build` first; the CI release build runs it automatically)
 ```
 
 > Windows note: if Visual Studio lives outside the default location (missing SDK registry entries), or building from Git Bash fails with a `link.exe` conflict (the wrong `/usr/bin/link.exe` gets picked up), use a local launcher script that sets up the MSVC/SDK environment: put the real MSVC `bin\Hostx64\x64` first on `PATH` and point `INCLUDE`/`LIB` at the MSVC and Windows SDK include/lib directories.
@@ -247,29 +249,23 @@ pnpm bundle:ctl    # Pre-step for any Linux cargo command: build & place the mof
 Source files in the canvas domain (free canvas + project canvas) are capped at 1000 lines (target 700-800), enforced by rule 27 in `src/testing/architectureGuard.test.ts`.
 
 - Free canvas `src/pages/CanvasPage/`: `FreeCanvas.tsx` is the composition layer; `nodes/` is a compile-time registered node base (`NODE_DEFS: Record<CanvasNodeType, NodeDefinition>` declares ports/colors/sizes/menu groups, `NodeShell` provides unified chrome, content components dispatch on a single path), with `engine/` and `layers/` as gesture-engine and rendering sublayers.
-- Project canvas `src/pages/ResourcePage/ProjectCanvas.tsx` + `ProjectCanvas/`: `types/layout/colors` module layer, `engine/` data & gesture hooks (useCanvasData/useGroupOps/useCanvasView/usePorts/useNodeMetrics/useDeleteOps/useGestures), and `layers/` rendering components (SceneFrames/WiresLayer/ShotCards/InfoLayer/NodeExtras/CanvasBars/Dialogs/DetailDialog/chrome).
+- Project canvas `src/pages/ResourcePage/ProjectShell/`: `ProjectCanvasShell.tsx` is the shell and composition layer, `projectProvider.ts` provides its context; `types/layout/colors` module layer, `engine/` data & gesture hooks (useCanvasData/useGroupOps/useCanvasView/usePorts/useNodeMetrics/useWorkflowSeed), `layers/` rendering components (SceneFrames/WiresLayer/NodeExtras/CanvasBars/Dialogs) and `DetailWindow.tsx` (detail window). Project node definitions live in `src/pages/CanvasPage/nodes/project/` — the project canvas is built on the free-canvas base.
 - Adding a node (free canvas): 1) add the type to `CanvasNodeType` (store union type + Rust `NodeMeta` serde variant + two i18n entries); 2) write a self-contained def file under `nodes/` (ports, colors, default size, menu group; add `Component`/`onDoubleClick` when interaction is needed); 3) register one line in `nodes/registry.ts`. The type system guarantees registration completeness.
 
 ## Project structure
 
+The full directory map, the "where does new code go" decision tables (one for TypeScript, one for Rust), dependency direction and the list of guard rules live in [ARCHITECTURE.md](ARCHITECTURE.md) — the single source of truth for the project's architecture; migration progress is at its end. The entry point for development sessions is `AGENTS.md`. Only the top-level layout, which does not change with refactoring, is listed here:
+
 ```
-├── src/                    # Frontend source code
-│   ├── components/         # React components (incl. RadialMenu)
-│   ├── pages/              # Page components (Clipboard / Quick Input / Resources / Canvas)
-│   ├── stores/             # Zustand state management
-│   ├── domain/             # Domain layer: media kind / record semantics / preview / media URL
-│   ├── hooks/              # Shared hooks
-│   ├── styles/             # CSS style files
-│   ├── i18n/               # Internationalization config
-│   ├── utils/              # Utility functions
-│   └── types/              # TypeScript type definitions
-├── src-tauri/              # Tauri backend source code
-│   ├── src/                # Rust source code (clipboard, resource library, AI generation, canvas, paste, mofang-ctl controller, etc.)
-│   └── Cargo.toml          # Rust dependency config
-├── public/                 # Static assets
-├── e2e/                    # Playwright browser e2e (radial-menu scroll anchors / search interactions, runs on the dev mock)
+├── src/                    # Frontend: pages / components / stores / domain / hooks /
+│                           #   styles / i18n / utils / types / dev (browser mock) / testing (guards)
+├── src-tauri/              # Tauri backend (src/ holds the Rust sources, bin/ the standalone binaries shipped with the app)
+├── extension/              # Chromium extension (browser collection)
+├── e2e/                    # Playwright browser e2e (settings, global search, radial menu, resource library; runs on the dev mock)
 ├── config/media-types.json # Single source for extension lists
-└── scripts/                # Generators and release scripts (incl. mofang-ctl placement, Rust test entry)
+├── scripts/                # Node ESM toolchain: generators, build & release scripts, Rust test entry, real-app smoke test
+├── packaging/              # Flatpak manifest
+└── public/  assets/        # Static assets, README screenshots
 ```
 
 Naming note: the in-app feature is called "Quick Input" (快捷输入); code and IPC commands keep the historical identifiers `quick_input` / `phrases` (e.g. `get_all_phrases`, the `phrases` table) as semantic equivalents. The on-disk library conventions (attachment folder `.copy-creator/attachments`, auto-naming prefix `copy-creator-{id}-`) are compatibility contracts for existing data and stay unchanged.

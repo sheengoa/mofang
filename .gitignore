@@ -8,6 +8,8 @@ com.copycreator.app/
 **/.agents/
 **/AGENTS.md
 **/CLAUDE.md
+# 例外：仓库根的 AGENTS.md 是开发会话入口（指向 ARCHITECTURE.md），纳入版本控制
+!/AGENTS.md
 
 # Local browser QA and prototype artifacts
 .playwright-cli/
