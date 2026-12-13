@@ -457,6 +457,8 @@ describe("integration regressions", () => {
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
     const radialMenu = readSource("../windows/RadialMenu/index.tsx");
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
+    // 卡片网格已随列表区拆到 ResourceListView（4a）。
+    const resourceListView = readSource("../pages/ResourcePage/fileView/ResourceListView.tsx");
 
     expect(appSource).toContain('titleKey: "tabs.resources"');
     expect(appSource).toContain('{ panelType: "resources" }');
@@ -465,7 +467,7 @@ describe("integration regressions", () => {
     expect(clipboardPage).not.toContain("useResourceGroupStore");
     expect(resourcePage).toContain("resource-library-page");
     expect(resourcePage).not.toContain("resource-mode-tab");
-    expect(resourcePage).toContain("<ResourceCard");
+    expect(resourceListView).toContain("<ResourceCard");
     expect(resourcePage).not.toContain("ResourceQuickPreview");
     expect(resourcePage).toContain("<ResourceDetailPage");
     expect(resourcePage).toContain('loadRecords(false, "resources", resourceGroup)');
@@ -1044,7 +1046,7 @@ describe("integration regressions", () => {
   it("空列表间切换不再闪骨架屏，弹窗 toggle 排除最小化", () => {
     const phraseList = readSource("../pages/PhrasePage/PhraseList.tsx");
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
-    const resourcePage = readSource("../pages/ResourcePage/index.tsx");
+    const resourcePage = readSource("../pages/ResourcePage/fileView/ResourceListView.tsx");
     const radialWindow = readSource("../../src-tauri/src/windows/radial_window.rs");
     const createWindow = readSource("../../src-tauri/src/windows/clipboard_create_window.rs");
 
@@ -1123,7 +1125,8 @@ describe("integration regressions", () => {
     // store 的 loadError 此前在剪切板页零消费（列表失败呈现「暂无记录」
     // 假象）：对齐资源页，必须渲染失败条与重试入口，文案走独立键。
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
-    const resourcePage = readSource("../pages/ResourcePage/index.tsx");
+    // 资源页失败条已随列表区拆到 ResourceListView（4a），契约基准随代码走。
+    const resourcePage = readSource("../pages/ResourcePage/fileView/ResourceListView.tsx");
     expect(resourcePage, "资源页失败条是本契约的基准形态").toContain(
       'className="resource-load-error"',
     );

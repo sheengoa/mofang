@@ -559,7 +559,8 @@ describe("架构守卫：领域规则必须全局共享", () => {
       resourceDetail.includes('RESOURCE_SCROLL_ITEM_ATTRIBUTE = "data-resource-item-id"'),
       "资源滚动锚点常量名与 ResourcePage JSX 字面量必须一致（data-resource-item-id）",
     ).toBe(true);
-    const resourcePage = readSource("pages/ResourcePage/index.tsx");
+    // 列表条目 JSX 已拆到 ResourceListView（4a），锚点标记随代码走。
+    const resourcePage = readSource("pages/ResourcePage/fileView/ResourceListView.tsx");
     expect(
       resourcePage.includes("data-resource-item-id={record.id}"),
       "资源列表条目必须挂 data-resource-item-id（详情返回条目级对位的捕获标记）",

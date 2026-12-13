@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
@@ -7,15 +7,9 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useShallow } from "zustand/react/shallow";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useMultiSelect } from "../../hooks/useMultiSelect";
-import { useArrowKeyNav } from "../../hooks/useArrowKeyNav";
 import { useCardColumns } from "../../hooks/useCardColumns";
-import { Icons } from "../../components/Icons";
-import SearchInput from "../../components/SearchInput";
 import BatchSelectionBar from "../../components/BatchSelectionBar";
-import { BackToTopButton } from "../../components/BackToTop";
 import { useBackToTop } from "../../hooks/useBackToTop";
-import { useRecordLocale } from "../../hooks/useRecordLocale";
-import { useEscapeKey } from "../../hooks/useEscapeKey";
 import ResourceDetailPage from "./detail/ResourceDetailPage";
 import { LibrarySettingsPopover } from "./fileView/LibrarySettingsPopover";
 import { useResourceGroupSync } from "./fileView/useResourceGroupSync";
@@ -31,24 +25,23 @@ import { PHONE_UPLOAD_GROUP, usePhoneUpload } from "./fileView/usePhoneUpload";
 import { TrashPanel } from "./fileView/TrashPanel";
 import { ResourceTagDialog } from "./fileView/ResourceTagDialog";
 import { useResourceTagFilter } from "./fileView/useResourceTagFilter";
-import type { ResourceMediaKind as ResourceMediaKindLabel } from "../../domain/mediaKind";
-import { RESOURCE_MEDIA_KIND_LABEL_KEYS } from "../../domain/mediaKind";
-import { ResourceCard } from "./fileView/ResourceCard";
-import { buildRecordView, type RecordView } from "../../domain/recordView";
+import { RESOURCE_MEDIA_KIND_LABEL_KEYS, type ResourceMediaKind } from "../../domain/mediaKind";
 import { type ResourceTypeFilter } from "../../domain/mediaKind";
-import {
-  RESOURCE_COLUMN_MAX_EXPANDED,
-  resourceCardScale,
-} from "../../utils/cardGrid";
-import { packResourceColumnsForViews } from "./fileView/resourceColumnPacking";
+import { RESOURCE_COLUMN_MAX_EXPANDED } from "../../utils/cardGrid";
 import { findResourceFolder, getResourceFolderRoot } from "../../domain/groups";
-import { matchesResourceType } from "../../domain/mediaKind";
 import type { ResourcePageTypeFilter } from "./fileView/resourceTypeFilters";
 import { ResourceFilterRow } from "./fileView/ResourceFilterRow";
+import { LibraryToolbar } from "./fileView/LibraryToolbar";
+import { MissingActionBar } from "./fileView/MissingActionBar";
+import { ResourceListView } from "./fileView/ResourceListView";
+import { useResourceCardSize } from "./fileView/useResourceCardSize";
+import { useLibrarySettingsPopover } from "./fileView/useLibrarySettingsPopover";
+import { useBatchSelectionDeleteKey } from "./fileView/useBatchSelectionDeleteKey";
+import { useProjectViewBridge } from "./fileView/useProjectViewBridge";
+import { useResourceListModel } from "./fileView/useResourceListModel";
 import ProjectView from "./projectView/ProjectView";
 import ProjectViewSwitch from "./projectView/ProjectViewSwitch";
 import ProjectSearchResults from "./projectView/ProjectSearchResults";
-import { isResourceRecord } from "../../domain/records";
 
 export default function ResourcePage() {
   const { t } = useTranslation();
@@ -88,27 +81,7 @@ export default function ResourcePage() {
   const contentSort = useSettingsStore((s) => s.contentSort);
   const resourceCardSize = useSettingsStore((s) => s.resourceCardSize);
   const setResourceCardSize = useSettingsStore((s) => s.setResourceCardSize);
-  // 卡片大小滑块的本地即时值：拖动实时重排列表，防抖后持久化到设置表。
-  const [cardSizeDraft, setCardSizeDraft] = useState<number | null>(null);
-  const cardSize = cardSizeDraft ?? resourceCardSize;
-  const cardSizeSaveTimerRef = useRef<number | null>(null);
-  const handleCardSizeChange = useCallback(
-    (size: number) => {
-      setCardSizeDraft(size);
-      if (cardSizeSaveTimerRef.current !== null) window.clearTimeout(cardSizeSaveTimerRef.current);
-      cardSizeSaveTimerRef.current = window.setTimeout(() => {
-        cardSizeSaveTimerRef.current = null;
-        void setResourceCardSize(size);
-      }, 400);
-    },
-    [setResourceCardSize],
-  );
-  useEffect(
-    () => () => {
-      if (cardSizeSaveTimerRef.current !== null) window.clearTimeout(cardSizeSaveTimerRef.current);
-    },
-    [],
-  );
+  const { cardSize, handleCardSizeChange } = useResourceCardSize(resourceCardSize, setResourceCardSize);
 
   const [typeFilter, setTypeFilter] = useState<ResourcePageTypeFilter>("all");
   const resourceListRef = useRef<HTMLDivElement>(null);
@@ -119,11 +92,8 @@ export default function ResourcePage() {
   const [missingCount, setMissingCount] = useState(0);
   const feedbackTimerRef = useRef<number | null>(null);
 
-  const [resourceSettingsOpen, setResourceSettingsOpen] = useState(false);
   // 分组选中态以 store 为单一来源：store 字段同时驱动 record-updated 事件
   // 的过滤（recordMatchesCategory），页面只读写 store，不再维护本地副本。
-  const resourceSettingsButtonRef = useRef<HTMLButtonElement>(null);
-  const resourceSettingsPopoverRef = useRef<HTMLElement>(null);
   const [confirmState, setConfirmState] = useState<{
     message: string;
     hint?: string;
@@ -137,9 +107,6 @@ export default function ResourcePage() {
   const searchResults = useProjectStore((state) => state.searchResults);
   const clearProjectSearch = useProjectStore((state) => state.runProjectSearch);
   const [trashCount, setTrashCount] = useState(0);
-
-  // 缺失追溯与清理子系统收口于 useResourceMissingTrace（见下方调用）。
-
 
   const refreshTrashCount = useCallback(() => {
     invoke<number>("trash_items_count")
@@ -160,7 +127,7 @@ export default function ResourcePage() {
   );
   // 卡片回调保持引用稳定：ResourceCard 已 memo，内联箭头函数会让 memo 失效。
   const cardTypeLabel = useCallback(
-    (kind: ResourceMediaKindLabel) => t(RESOURCE_MEDIA_KIND_LABEL_KEYS[kind]),
+    (kind: ResourceMediaKind) => t(RESOURCE_MEDIA_KIND_LABEL_KEYS[kind]),
     [t],
   );
   // 分组浏览的本地排序（最新/最旧）。「全部」视图按内容排序偏好展示，控件隐藏。
@@ -254,29 +221,28 @@ export default function ResourcePage() {
     return () => window.clearTimeout(timer);
   }, [loadRecords, resourceGroup, search]);
 
-  const filteredRecords = useMemo(() => {
-    const next = records.filter((record) => (
-      isResourceRecord(record)
-      && (typeFilter === "missing"
-        ? Boolean(record.resource_missing)
-        : matchesResourceType(record, typeFilter))
-    ));
-    // 分组浏览保留「最新/最旧」本地排序；「全部」视图按内容排序偏好由后端排序。
-    if (resourceGroup !== null && sortOrderLocal === "oldest") {
-      return [...next].sort((left, right) => (
-        new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
-      ));
-    }
-    return next;
-  }, [records, typeFilter, resourceGroup, sortOrderLocal]);
+  // 列数随列表宽度动态变化（最少两列）；卡片大小设置改变最小列宽槽位，
+  // 紧凑档同宽容纳更多列。三页共用 hook，观察与钳制集中在其中；列表视图
+  // 模型在下方按列数打包（高度感知最短列优先）。
+  const columnCount = useCardColumns(listElement, cardSize, RESOURCE_COLUMN_MAX_EXPANDED);
 
-  const visibleIds = useMemo(
-    () => filteredRecords.map((record) => record.id),
-    [filteredRecords],
-  );
+  // 列表视图模型：类型/缺失过滤、分组本地排序、记录视图与分列收口于
+  // useResourceListModel。
+  const { filteredRecords, visibleIds, resourceViews, columns } = useResourceListModel({
+    records,
+    typeFilter,
+    resourceGroup,
+    sortOrderLocal,
+    columnCount,
+  });
+
   // 手机上传（工具栏按钮 + 二维码弹层 + 「手机上传」分组空态卡，见
   // usePhoneUpload）：弹层与库设置弹层同容器锚定，互斥展示。空态卡条件
   // 对齐下方空态分支（文件视图、选中该分组、无搜索/类型过滤、确实为空）。
+  // 库设置弹层开合收口于 useLibrarySettingsPopover（下方调用，门控要读
+  // 审查弹窗的挂起态）；两个子系统先于它初始化，经由 setter 前转器操作
+  // 弹层——真实 setter 在 effect 里落到 ref。
+  const resourceSettingsSetterRef = useRef<(open: boolean) => void>(() => {});
   const phoneUpload = usePhoneUpload({
     showEmptyCard: !trashOpen
       && projectView === "file"
@@ -284,7 +250,7 @@ export default function ResourcePage() {
       && !search.trim()
       && typeFilter === "all"
       && filteredRecords.length === 0,
-    closeLibrarySettings: () => setResourceSettingsOpen(false),
+    closeLibrarySettings: () => resourceSettingsSetterRef.current(false),
   });
   const {
     isSelecting,
@@ -350,7 +316,7 @@ export default function ResourcePage() {
     setMissingCount,
     showFeedback,
     resourceLibraryPath,
-    setResourceSettingsOpen,
+    setResourceSettingsOpen: (open: boolean) => resourceSettingsSetterRef.current(open),
   });
 
   // 重复图片审查子系统：入口在资源库设置面板内 → 先扫后确认对话框，组内
@@ -365,21 +331,22 @@ export default function ResourcePage() {
     cancelResourceSelection,
   });
 
-  // 设置面板的外点/Esc 关闭在审查弹窗打开期间挂起：面板垫在弹窗遮罩下保持
-  // 原位，审查关闭后设置上下文不丢（外点落在遮罩上、Esc 落在 document 层，
-  // 不挂起的话两条路都会误杀面板）。位置在 dupes hook 之后：deps 里要读 dupesOpen。
+  // 库设置弹层开合（状态/按钮与弹层引用/外点与 Esc 门控）收口于
+  // useLibrarySettingsPopover：审查弹窗打开期间挂起关闭（面板垫在弹窗
+  // 遮罩下保持原位），打开前先收手机上传弹层（同容器互斥）。
+  const {
+    open: resourceSettingsOpen,
+    setOpen: setResourceSettingsOpen,
+    toggle: toggleResourceSettings,
+    buttonRef: resourceSettingsButtonRef,
+    popoverRef: resourceSettingsPopoverRef,
+  } = useLibrarySettingsPopover({
+    suspendClose: dupesOpen,
+    closeSiblings: phoneUpload.closePhoneUpload,
+  });
   useEffect(() => {
-    if (!resourceSettingsOpen || dupesOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (resourceSettingsPopoverRef.current?.contains(target)) return;
-      if (resourceSettingsButtonRef.current?.contains(target)) return;
-      setResourceSettingsOpen(false);
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [resourceSettingsOpen, dupesOpen]);
-  useEscapeKey(() => setResourceSettingsOpen(false), resourceSettingsOpen && !dupesOpen);
+    resourceSettingsSetterRef.current = setResourceSettingsOpen;
+  }, [setResourceSettingsOpen]);
 
   // 「缺失」筛选下的记录被追溯/清理/自动恢复清零后，chip 会消失，
   // 筛选状态跟着退回「全部」，避免停留在无提示的空视图。
@@ -406,39 +373,8 @@ export default function ResourcePage() {
     resourceGroups,
   });
 
-  // 视图模型与分列都 memo 化：避免任意一次无关 state 变化触发全量重建
-  // （buildRecordView 每卡一次）导致整页卡片级重渲。
-  const recordLocale = useRecordLocale();
-  const resourceViews = useMemo(() => {
-    const views = new Map<string, RecordView>();
-    for (const record of filteredRecords) {
-      views.set(record.id, buildRecordView(record, { locale: recordLocale }));
-    }
-    return views;
-  }, [filteredRecords, recordLocale]);
-  // 列数随列表宽度动态变化（最少两列）；卡片大小设置改变最小列宽槽位，
-  // 紧凑档同宽容纳更多列。三页共用 hook，观察与钳制集中在其中。
-  const columnCount = useCardColumns(listElement, cardSize, RESOURCE_COLUMN_MAX_EXPANDED);
-  // 高度感知分列（最短列优先，适配层 resourceColumnPacking）：原生比例下
-  // 卡片高度差异大（竖版视频可达文本卡的 2 倍以上），等数量轮流分配会让
-  // 矮列提前收尾、列表尾部出现「两根长列孤零零在左、其余列大段空腔」的
-  // 排布（2026-11-22 用户实测）。
-  const columns = useMemo(
-    () => packResourceColumnsForViews(filteredRecords, columnCount, resourceViews),
-    [filteredRecords, columnCount, resourceViews],
-  );
-
   // 统一的「回到顶部」：批量选择模式下隐藏。
   const backToTop = useBackToTop({ enabled: !isSelecting });
-
-  // 方向键导航：瀑布流按列分组（上下列内移动、左右跨列同位）。
-  const columnsRef = useRef<HTMLDivElement>(null);
-  const arrowNav = useArrowKeyNav({
-    containerRef: columnsRef,
-    itemSelector: ".resource-card",
-    columnar: true,
-    columnSelector: ".resource-column",
-  });
 
   const handleSearchChange = useCallback((value: string) => {
     cancelResourceSelection();
@@ -485,31 +421,18 @@ export default function ResourcePage() {
     setStoreResourceGroup(name);
   }, [cancelResourceSelection, setStoreResourceGroup]);
 
-  // 工程视图下工具行搜索框联动跨实体搜索（300ms 防抖）；文件视图仍走
-  // 原记录搜索，工程结果清空。
-  useEffect(() => {
-    if (projectView !== "project") {
-      if (searchResults.length > 0) void clearProjectSearch("");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void runProjectSearch(search);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [projectView, search, runProjectSearch, clearProjectSearch, searchResults.length]);
-
-  // 工程侧「在资源库中显示」：切回文件视图并定位到素材所在分组
-  // （path 首段；库根文件为未分组）。分组级定位，卡片级高亮后续打磨。
+  // 工程视图联动（搜索防抖 + 「在资源库中显示」定位）收口于 useProjectViewBridge。
   const locateRequest = useProjectStore((state) => state.locateRequest);
-  useEffect(() => {
-    if (!locateRequest) return;
-    const group = locateRequest.path.split("/")[0] ?? "";
-    handleSelectResourceGroup(group || null);
-    // 按文件名（去扩展名）过滤列表，目标文件立即可见；清空搜索即回全组。
-    const fileName = locateRequest.path.split("/").pop() ?? "";
-    const stem = fileName.replace(/\.[^.]+$/, "");
-    if (stem) setSearch(stem);
-  }, [locateRequest, handleSelectResourceGroup, setSearch]);
+  useProjectViewBridge({
+    projectView,
+    search,
+    setSearch,
+    searchResultCount: searchResults.length,
+    runProjectSearch,
+    clearProjectSearch,
+    onSelectResourceGroup: handleSelectResourceGroup,
+    locateRequest,
+  });
 
   // 分组管理子系统（对话框状态机/树形派生/CRUD/排序持久化）收口于
   // useResourceGroupAdmin；浏览态与加载通道由主组件注入。返回的 bundle
@@ -527,34 +450,21 @@ export default function ResourcePage() {
   });
   const { resourceGroupManageOpen, openResourceGroupManage, handleReorderTopGroups } = groupAdmin;
 
-  // 批量选择模式下按 Delete 键等同操作条删除按钮：复用同一确认流程；
-  // 焦点在输入框、详情页或任一对话框打开时不响应。
-  useEffect(() => {
-    if (!isSelecting || selectedCount === 0) return;
-    if (projectView !== "file" || trashOpen || detailRecordId) return;
-    if (confirmState || moveDialog || cleanupOpen || traceRecord || resourceGroupManageOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Delete" || event.ctrlKey || event.altKey || event.metaKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      event.preventDefault();
-      handleDeleteSelected();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    cleanupOpen,
-    confirmState,
-    detailRecordId,
-    handleDeleteSelected,
-    isSelecting,
-    moveDialog,
-    projectView,
-    resourceGroupManageOpen,
-    selectedCount,
-    traceRecord,
-    trashOpen,
-  ]);
+  // 批量选择模式下按 Delete 键等同操作条删除按钮（复用同一确认流程）：
+  // 生效条件折叠为 active——批量选择中、文件视图、详情页与任一对话框未打开。
+  useBatchSelectionDeleteKey({
+    active: isSelecting
+      && selectedCount > 0
+      && projectView === "file"
+      && !trashOpen
+      && !detailRecordId
+      && !confirmState
+      && !moveDialog
+      && !cleanupOpen
+      && !traceRecord
+      && !resourceGroupManageOpen,
+    onDelete: handleDeleteSelected,
+  });
 
   const openResourceCreate = useCallback(async () => {
     try {
@@ -604,44 +514,17 @@ export default function ResourcePage() {
       {/* 回收站视图整条隐藏库工具栏（搜索/库设置/新建均与场景无关，
           回收站面板自带完整头部：返回/标题计数/选择/清空）。 */}
       {!trashOpen && (
-        <div className="resource-library-toolbar">
-          <div className="page-search">
-            <SearchInput
-              placeholder={t("resources.search")}
-              value={search}
-              onChange={handleSearchChange}
-            />
-          </div>
-          <button
-            type="button"
-            className={`resource-secondary-button resource-trash-button${trashOpen ? " active" : ""}`}
-            onClick={() => setTrashOpen((open) => !open)}
-            aria-pressed={trashOpen}
-          >
-            {Icons.delete}
-            <span>{t("resources.trashTitle")}</span>
-            {trashCount > 0 && <span className="resource-trash-badge">{trashCount}</span>}
-          </button>
-          {phoneUpload.phoneUploadButtonElement}
-          <button
-            type="button"
-            ref={resourceSettingsButtonRef}
-            className="resource-secondary-button resource-settings-button"
-            onClick={() => {
-              if (!resourceSettingsOpen) phoneUpload.closePhoneUpload();
-              setResourceSettingsOpen((open) => !open);
-            }}
-            aria-expanded={resourceSettingsOpen}
-            aria-haspopup="dialog"
-          >
-            {Icons.settings}
-            <span>{t("resources.librarySettings")}</span>
-          </button>
-          <button type="button" className="resource-new-button" onClick={() => void openResourceCreate()}>
-            {Icons.add}
-            <span>{t("resources.new")}</span>
-          </button>
-        </div>
+        <LibraryToolbar
+          ref={resourceSettingsButtonRef}
+          search={search}
+          onSearchChange={handleSearchChange}
+          trashCount={trashCount}
+          onToggleTrash={() => setTrashOpen(true)}
+          phoneUploadButtonElement={phoneUpload.phoneUploadButtonElement}
+          settingsOpen={resourceSettingsOpen}
+          onToggleSettings={toggleResourceSettings}
+          onCreate={() => void openResourceCreate()}
+        />
       )}
 
       {/* 文件视图 / 工程视图切换：与工具行共用，回收站全屏时隐藏。
@@ -732,29 +615,12 @@ export default function ResourcePage() {
 
       {/* 缺失筛选视图的操作条：重新检查（实时对账救回）与批量清理入口。 */}
       {typeFilter === "missing" && !isSelecting && (
-        <div className="resource-missing-bar" role="status">
-          <span className="resource-missing-bar-mark" aria-hidden="true" />
-          <span>{t("resources.missingBarText", { count: missingAllCount })}</span>
-          <span className="resource-missing-bar-grow" />
-          <button
-            type="button"
-            className="resource-missing-bar-btn"
-            disabled={missingRecheckRunning}
-            onClick={() => void runMissingRecheck()}
-          >
-            {Icons.recent}
-            <span>{missingRecheckRunning ? t("resources.rechecking") : t("resources.recheck")}</span>
-          </button>
-          <button
-            type="button"
-            className="resource-missing-bar-btn is-danger"
-            disabled={missingAllCount === 0}
-            onClick={() => void openMissingCleanup()}
-          >
-            {Icons.delete}
-            <span>{t("resources.cleanAllMissing")}</span>
-          </button>
-        </div>
+        <MissingActionBar
+          count={missingAllCount}
+          recheckRunning={missingRecheckRunning}
+          onRecheck={() => void runMissingRecheck()}
+          onCleanup={() => void openMissingCleanup()}
+        />
       )}
         </>
       )}
@@ -767,134 +633,46 @@ export default function ResourcePage() {
       {projectView === "project" && !trashOpen && <ProjectView />}
 
       {!trashOpen && projectView === "file" && (
-      <section className="resource-list-area">
-        <div className="resource-list-heading">
-          <div className="resource-list-heading-main">
-            <h2>
-              {resourceGroup === ""
-                ? t("resources.ungrouped")
-                : selectedResourceFolder?.name ?? t("resources.modeResource")}
-            </h2>
-            <span>{t("resources.itemCount", { count: filteredRecords.length })}</span>
-          </div>
-          <div className="resource-list-heading-actions">
-            {!isSelecting && filteredRecords.length > 0 && (
-              <button
-                type="button"
-                className="phrase-add-btn selection-mode-btn resource-selection-button"
-                onClick={startResourceSelection}
-              >
-                {Icons.check}
-                <span>{t("common.select")}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {loadError && (
-          <div className="resource-load-error" role="alert">
-            <span>{t("resources.loadError")}</span>
-            <button type="button" onClick={() => void loadRecords(false, "resources", resourceGroup)}>
-              {t("common.retry")}
-            </button>
-          </div>
-        )}
-
-        {loading && records.length === 0 && !loadedOnce ? (
-          <div className="resource-list resource-list-skeleton" aria-busy="true">
-            {[1, 2, 3, 4].map((item) => (
-              <div className="resource-card-skeleton" key={item}>
-                <div className="resource-skeleton-preview" />
-                <div className="resource-skeleton-line long" />
-                <div className="resource-skeleton-line short" />
-              </div>
-            ))}
-          </div>
-        ) : filteredRecords.length === 0 ? (
-          <div className="resource-empty-state">
-            <div className="empty-icon-compact">{Icons.resources}</div>
-            <strong>
-              {search.trim() || typeFilter !== "all"
-                ? t("resources.noMatches")
-                : resourceGroup !== null
-                  ? t("resources.groupEmpty")
-                  : t("resources.empty")}
-            </strong>
-            <span>{t("resources.modeResourceHint")}</span>
-            {phoneUpload.phoneUploadEmptyCardElement}
-            {hasMore && (
-              <button type="button" className="resource-secondary-button" onClick={() => void loadRecords(true, "resources", resourceGroup)}>
-                {t("resources.loadMore")}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div
-            className="resource-list"
-            ref={(element) => {
-              resourceListRef.current = element;
-              setListElement(element);
-              backToTop.containerRef(element);
-            }}
-            data-resource-scroll
-          >
-            {/* 手动拖拽排序已移除：「全部分组」按排序偏好，分组浏览按时间序。 */}
-            {/* is-native-ratio：预览框随素材自身比例伸缩（媒体实测、超高钳制），
-                信息区标题两行完整展示——资源页专属，剪切板/快捷输入不启用。 */}
-            <div
-              className="resource-columns is-native-ratio"
-              ref={columnsRef}
-              onKeyDown={arrowNav}
-              style={{
-                gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
-                // 卡片整体缩放：字号/内边距随滑块等比（预览区经 aspect-ratio 天然随列宽缩放）。
-                "--card-scale": resourceCardScale(cardSize),
-              } as CSSProperties}
-            >
-              {columns.map((column, columnIndex) => (
-                <div className="resource-column" key={`column-${columnIndex}`}>
-                  {column.map((record) => {
-                    const view = resourceViews.get(record.id);
-                    if (!view) return null;
-                    return (
-                    // data-resource-item-id：详情返回滚动锚点标记（useResourceDetail 捕获视口顶条目按条目对位）。
-                    <div className="resource-item" key={record.id} data-resource-item-id={record.id}>
-                      <ResourceCard
-                        view={view}
-                        search={search}
-                        typeLabel={cardTypeLabel}
-                        selectionMode={isSelecting}
-                        selected={isSelected(view.id)}
-                        nativeRatio
-                        showGroupTag={resourceGroup === null}
-                        showUsageBadge={contentSort === "count" && resourceGroup === null}
-                        onOpenDetail={openDetail}
-                        onDelete={handleDeleteRecord}
-                        onToggleSelected={toggleSelected}
-                        onMove={handleMoveCard}
-                        onTrace={handleTraceCard}
-                        onTagClick={handleSelectTag}
-                      />
-                    </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-            {hasMore && (
-              <button type="button" className="clipboard-load-more" onClick={() => void loadRecords(true, "resources", resourceGroup)}>
-                {t("resources.loadMore")}
-              </button>
-            )}
-          </div>
-        )}
-
-        <BackToTopButton
-          visible={backToTop.visible}
-          onTop={backToTop.scrollToTop}
-          label={t("common.backToTop")}
+        <ResourceListView
+          records={records}
+          filteredRecords={filteredRecords}
+          resourceViews={resourceViews}
+          columns={columns}
+          columnCount={columnCount}
+          cardSize={cardSize}
+          loading={loading}
+          loadedOnce={loadedOnce}
+          loadError={loadError}
+          onRetry={() => void loadRecords(false, "resources", resourceGroup)}
+          hasMore={hasMore}
+          onLoadMore={() => void loadRecords(true, "resources", resourceGroup)}
+          resourceGroup={resourceGroup}
+          search={search}
+          typeFilter={typeFilter}
+          contentSort={contentSort}
+          headingName={
+            resourceGroup === ""
+              ? t("resources.ungrouped")
+              : selectedResourceFolder?.name ?? t("resources.modeResource")
+          }
+          isSelecting={isSelecting}
+          isSelected={isSelected}
+          onStartSelection={startResourceSelection}
+          cardTypeLabel={cardTypeLabel}
+          onOpenDetail={openDetail}
+          onDelete={handleDeleteRecord}
+          onToggleSelected={toggleSelected}
+          onMove={handleMoveCard}
+          onTrace={handleTraceCard}
+          onTagClick={handleSelectTag}
+          onListElement={(element) => {
+            resourceListRef.current = element;
+            setListElement(element);
+            backToTop.containerRef(element);
+          }}
+          backToTop={backToTop}
+          phoneUploadEmptyCardElement={phoneUpload.phoneUploadEmptyCardElement}
         />
-      </section>
       )}
 
       {feedback && (

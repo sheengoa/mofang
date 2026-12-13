@@ -118,7 +118,8 @@ describe("standalone window chrome", () => {
   });
 
   it("keeps resource selection beside the resource heading", () => {
-    const pageSource = readSource("../pages/ResourcePage/index.tsx");
+    // 列表区（标题行与「选择」入口）已拆到 ResourceListView（4a）。
+    const pageSource = readSource("../pages/ResourcePage/fileView/ResourceListView.tsx");
     const resourceCss = readStyle("resource/library.css");
 
     expect(pageSource).not.toContain('className="resource-mode-row"');
