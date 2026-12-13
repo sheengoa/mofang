@@ -66,7 +66,7 @@ export async function deepScroll(page: Page, to: "bottom" | number = "bottom"): 
 /** 等换视图的新内容落地：条目 id 序列既不同于 before，且非空。 */
 export async function waitForViewContent(page: Page, before: string): Promise<void> {
   await expect
-    .poll(() => topItemIds(page), { timeout: 10_000, interval: 100 })
+    .poll(() => topItemIds(page), { timeout: 10_000, intervals: [100] })
     .not.toBe(before);
   await expect.poll(() => itemCount(page), { timeout: 5_000 }).toBeGreaterThan(0);
 }

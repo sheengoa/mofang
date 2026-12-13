@@ -128,7 +128,7 @@ export async function expectAnchorRestored(
       : `off:error=${error.toFixed(1)} scrollTop=${Math.round(scrollTop)} sh=${sh} ch=${ch} lists=${count}`;
   };
   await expect
-    .poll(readState, { timeout: 10_000, interval: 100 })
+    .poll(readState, { timeout: 10_000, intervals: [100] })
     .toBe("ok");
   await page.waitForTimeout(600);
   expect(await readState()).toBe("ok");

@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.e2e.json && tsc -p extension/tsconfig.json --noEmit",
     "tauri": "tauri",
     "gen:media-types": "node scripts/generate-media-types.mjs",
     "gen:check": "node scripts/generate-media-types.mjs --check",
