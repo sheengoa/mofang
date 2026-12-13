@@ -23,7 +23,7 @@ import { readResourceTextPreview } from "../../../domain/mediaAssets";
 // 已与共享清单漂移——m4a/aac/opus 在画布可载、此处对话框却筛掉）。
 import { AUDIO_EXTS } from "../../CanvasPage/nodes/exts";
 import { MediaRefLightbox, type MediaRefPreview } from "../../../components/MediaRefLightbox";
-import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../ResourceMedia";
+import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../../../components/ResourceMedia";
 import type { EntityPhKind, PendingLink, PromptPh, ScriptPh } from "./types";
 import { MediaPlayback } from "../../../components/MediaPlayback";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";

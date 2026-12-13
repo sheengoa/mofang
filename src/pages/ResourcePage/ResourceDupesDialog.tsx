@@ -5,7 +5,7 @@
 import { useTranslation } from "react-i18next";
 import { Icons } from "../../components/Icons";
 import { Segmented } from "../../components/ui";
-import { ResourceImage } from "./ResourceMedia";
+import { ResourceImage } from "../../components/ResourceMedia";
 import type { DupesCheckSummary, DupesGroup, DupesThreshold } from "./useResourceDupes";
 
 interface ResourceDupesDialogProps {

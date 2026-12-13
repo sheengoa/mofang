@@ -7,7 +7,7 @@ import { resolveResourceMediaUrl } from "../../domain/mediaUrl";
 import { captureVideoPosterFrame, loadSavedVideoPosterDataUrl } from "../../domain/videoPoster";
 import { findMatchPositions } from "../../utils/findReplace";
 import { Icons } from "../Icons";
-import { ResourceMediaPlayer } from "../../pages/ResourcePage/ResourceMedia";
+import { ResourceMediaPlayer } from "../ResourceMedia";
 import { classifyStashPaths } from "./stashFiles";
 
 export interface StashImage {

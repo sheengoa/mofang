@@ -1,14 +1,14 @@
-import { getResourceFileThumbnail } from "../../domain/mediaAssets";
-import { mediaRatioKey, rememberMediaRatio } from "../../domain/mediaRatios";
+import { getResourceFileThumbnail } from "../domain/mediaAssets";
+import { mediaRatioKey, rememberMediaRatio } from "../domain/mediaRatios";
 import { useEffect, useRef, useState } from "react";
-import { useInViewOnce } from "../../hooks/useInViewOnce";
-import { useResourceMediaSrc } from "../../hooks/useResourceMediaSrc";
+import { useInViewOnce } from "../hooks/useInViewOnce";
+import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
 import { useTranslation } from "react-i18next";
-import type { RadialPreviewSegment } from "../../domain/preview";
-import { Icons } from "../../components/Icons";
-import { MediaRefCapsule } from "../../components/MediaRefCapsule";
-import { MediaRefLightbox, type MediaRefPreview } from "../../components/MediaRefLightbox";
-import { VideoPoster, type VideoPosterProps } from "../../components/VideoPoster";
+import type { RadialPreviewSegment } from "../domain/preview";
+import { Icons } from "./Icons";
+import { MediaRefCapsule } from "./MediaRefCapsule";
+import { MediaRefLightbox, type MediaRefPreview } from "./MediaRefLightbox";
+import { VideoPoster, type VideoPosterProps } from "./VideoPoster";
 import { ResourceMediaPlayer, type ResourceMediaMetadata } from "./ResourceMediaPlayer";
 
 export interface ResourceImageMetadata {

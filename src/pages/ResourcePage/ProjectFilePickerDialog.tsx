@@ -6,7 +6,7 @@ import type { ClipboardRecord } from "../../types";
 import { Icons } from "../../components/Icons";
 import { isTextPreviewableFile, inferResourceMediaKind } from "../../domain/mediaKind";
 import { openResourceFile, readResourceTextPreview, type ResourceTextPreview } from "../../domain/mediaAssets";
-import { ResourceFileImage, ResourceImageOriginal, ResourceMediaPlayer, ResourceVideoPoster } from "./ResourceMedia";
+import { ResourceFileImage, ResourceImageOriginal, ResourceMediaPlayer, ResourceVideoPoster } from "../../components/ResourceMedia";
 import {
   assetKindLabelKey,
   joinLibraryPath,

@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Icons } from "./Icons";
 import { fileMediaKindFromPath } from "../domain/mediaKind";
-import { ResourceImage } from "../pages/ResourcePage/ResourceMedia";
+import { ResourceImage } from "./ResourceMedia";
 import { VideoPoster } from "./VideoPoster";
 
 /**

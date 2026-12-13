@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useProjectStore, type ProjectEpisode } from "../../stores/projectStore";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IosSelect } from "../../components/ui";
-import { ResourceImage } from "./ResourceMedia";
+import { ResourceImage } from "../../components/ResourceMedia";
 import ProjectLibraryPanel from "./ProjectLibraryPanel";
 import ProjectCanvasShell from "./ProjectShell/ProjectCanvasShell";
 import ProjectAssetPicker from "./ProjectAssetPicker";

@@ -5,9 +5,9 @@
 // 出口，既有 import 零改动。
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { openResourceFile } from "../../domain/mediaAssets";
-import { useResourceMediaSrc } from "../../hooks/useResourceMediaSrc";
-import { Icons } from "../../components/Icons";
+import { openResourceFile } from "../domain/mediaAssets";
+import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
+import { Icons } from "./Icons";
 
 export interface ResourceMediaMetadata {
   duration?: number;

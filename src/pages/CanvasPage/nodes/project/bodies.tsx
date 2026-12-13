@@ -4,7 +4,7 @@ import { Icons } from "../../../../components/Icons";
 import { MediaRefLightbox, type MediaRefPreview } from "../../../../components/MediaRefLightbox";
 import type { CanvasNode } from "../../../../stores/canvasStore";
 import { joinLibraryPath, characterAvatarInitial } from "../../../../domain/projectView";
-import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../../../ResourcePage/ResourceMedia";
+import { ResourceFileImage, ResourceImage, ResourceVideoPoster } from "../../../../components/ResourceMedia";
 import type { EntityPhKind } from "../../../ResourcePage/ProjectShell/types";
 import { TextPaperBody } from "../../../ResourcePage/ProjectShell/TextPaperBody";
 import { useProjectCanvas } from "./projectContext";

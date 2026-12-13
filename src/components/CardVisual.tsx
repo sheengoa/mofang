@@ -1,7 +1,7 @@
 import { Icons } from "./Icons";
 import { HighlightText } from "./HighlightText";
 import { InlineTextFilePreview } from "./InlinePreview";
-import { ResourceFileImage } from "../pages/ResourcePage/ResourceMedia";
+import { ResourceFileImage } from "./ResourceMedia";
 import { VideoPoster } from "./VideoPoster";
 import { type ResourceMediaKind } from "../domain/mediaKind";
 

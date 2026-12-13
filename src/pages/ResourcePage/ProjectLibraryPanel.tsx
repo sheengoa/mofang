@@ -10,7 +10,7 @@ import {
   type ProjectProp,
 } from "../../stores/projectStore";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { ResourceImage } from "./ResourceMedia";
+import { ResourceImage } from "../../components/ResourceMedia";
 import { Icons } from "../../components/Icons";
 import { IosSelect } from "../../components/ui";
 import ProjectFilePickerDialog from "./ProjectFilePickerDialog";

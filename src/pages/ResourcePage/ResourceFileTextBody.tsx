@@ -28,7 +28,7 @@ import {
 import { MediaRefCapsule } from "../../components/MediaRefCapsule";
 import { MediaRefLightbox, type MediaRefPreview } from "../../components/MediaRefLightbox";
 import { useResourceMediaSrc } from "../../hooks/useResourceMediaSrc";
-import { ResourceMediaPlayer } from "./ResourceMedia";
+import { ResourceMediaPlayer } from "../../components/ResourceMedia";
 import { ANN_ICONS } from "./annotationIcons";
 
 // content-visibility 跳渲染时的高度估算：每行约 72 个全半角混合字符，

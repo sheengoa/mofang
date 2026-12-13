@@ -33,7 +33,7 @@ import {
   ResourceMediaPlayer,
   ResourceSegments,
   type ResourceMediaMetadata,
-} from "./ResourceMedia";
+} from "../../components/ResourceMedia";
 
 interface ResourceDetailPageProps {
   record: ClipboardRecord;

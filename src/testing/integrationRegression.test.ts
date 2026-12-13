@@ -550,7 +550,7 @@ describe("integration regressions", () => {
     expect(detailPageSource).toContain("getResourcePath");
     // 播放器实现自 ResourceMedia.tsx 拆至 ResourceMediaPlayer.tsx（媒体胶囊
     // 灯箱互引断链），契约断言随迁。
-    const mediaSource = readSource("../pages/ResourcePage/ResourceMediaPlayer.tsx");
+    const mediaSource = readSource("../components/ResourceMediaPlayer.tsx");
     expect(mediaSource).toContain('openResourceFile(path)');
     expect(mediaSource).toContain('errorName !== "AbortError"');
     expect(mediaSource).toContain("if (failed || mediaFailed)");
@@ -561,7 +561,7 @@ describe("integration regressions", () => {
     expect(mediaSource).toContain("event.currentTarget !== mediaRef.current");
     expect(mediaSource).toContain("onMediaMetadata");
     // 原图尺寸上报（onMetadata）留在 ResourceMedia.tsx 的 ResourceImageOriginal。
-    expect(readSource("../pages/ResourcePage/ResourceMedia.tsx")).toContain("onMetadata");
+    expect(readSource("../components/ResourceMedia.tsx")).toContain("onMetadata");
     // 媒体 URL 解析收口在 hooks/useResourceMediaSrc（内部经 domain/mediaUrl）。
     expect(mediaSource).toContain("useResourceMediaSrc");
     // 媒体 URL 必须携带文件版本（mediaVersion）：地址只由路径决定时，
@@ -639,7 +639,7 @@ describe("integration regressions", () => {
   });
 
   it("renders resource list card images from backend thumbnails", () => {
-    const mediaSource = readSource("../pages/ResourcePage/ResourceMedia.tsx");
+    const mediaSource = readSource("../components/ResourceMedia.tsx");
     const cardSource = readSource("../pages/ResourcePage/ResourceCard.tsx");
     const radialSource = readSource("../components/RadialMenu/index.tsx")
       + readSource("../components/RadialMenu/ResourceItemVisual.tsx")

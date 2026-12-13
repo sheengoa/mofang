@@ -10,7 +10,7 @@ import { getResourceFileName } from "../domain/fileName";
 import { isTextPreviewableFile } from "../domain/mediaKind";
 import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
 import { Icons } from "./Icons";
-import { ResourceMediaPlayer } from "../pages/ResourcePage/ResourceMediaPlayer";
+import { ResourceMediaPlayer } from "./ResourceMediaPlayer";
 
 /** 媒体引用胶囊（MediaRefCapsule）的完整预览目标：胶囊点击时组装，
  * null 即不渲染。 */

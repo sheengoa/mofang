@@ -104,7 +104,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       .sort();
     expect(offenders, "视频/音频渲染必须复用 VideoPoster/ResourceMediaPlayer/FileMediaVisual/MediaPlayback").toEqual([
       "/components/MediaPlayback.tsx",
-      "/pages/ResourcePage/ResourceMediaPlayer.tsx",
+      "/components/ResourceMediaPlayer.tsx",
     ]);
   });
 

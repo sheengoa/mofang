@@ -7,7 +7,7 @@ import {
 } from "../domain/preview";
 import { MediaRefCapsule } from "./MediaRefCapsule";
 import { MediaRefLightbox, type MediaRefPreview } from "./MediaRefLightbox";
-import { ResourceMediaPlayer } from "../pages/ResourcePage/ResourceMedia";
+import { ResourceMediaPlayer } from "./ResourceMedia";
 import { useResourceMediaSrc } from "../hooks/useResourceMediaSrc";
 import { Icons } from "./Icons";
 
