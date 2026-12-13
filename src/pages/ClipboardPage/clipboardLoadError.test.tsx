@@ -31,9 +31,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
-import "../i18n";
-import ClipboardPage from "../pages/ClipboardPage";
-import { useClipboardStore } from "../stores/clipboardStore";
+import "../../i18n";
+import ClipboardPage from "./index";
+import { useClipboardStore } from "../../stores/clipboardStore";
 
 // jsdom 没有 IntersectionObserver / ResizeObserver（卡片懒加载与瀑布流
 // 列数计算用到）；真实 WebView 存在。

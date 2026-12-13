@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import "../i18n";
-import BatchSelectionBar from "../components/BatchSelectionBar";
+import BatchSelectionBar from "./BatchSelectionBar";
 
 // vitest 未开 globals，testing-library 的自动清理不生效，需手动卸载，
 // 否则上一用例的「恢复」按钮会泄漏进负向断言。

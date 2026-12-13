@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import "../i18n";
-import { ProjectDetailWindow, type DetailWindowOps } from "../pages/ResourcePage/projectView/canvas/DetailWindow";
-import type { ProjectCharacter } from "../stores/projectStore";
-import { useProjectStore } from "../stores/projectStore";
+import "../../../../i18n";
+import { ProjectDetailWindow, type DetailWindowOps } from "./DetailWindow";
+import type { ProjectCharacter } from "../../../../stores/projectStore";
+import { useProjectStore } from "../../../../stores/projectStore";
 
 // 剧本详情体自 2026-12-04 挂 AiTextPanel（关态只绑事件监听）：真实
 // @tauri-apps/api 在 jsdom 下 listen 必拒绝（无 __TAURI_INTERNALS__），

@@ -1,20 +1,20 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import "../i18n";
-import type { CanvasNode } from "../stores/canvasStore";
-import type { ProjectCharacter, ProjectProp, ProjectSegment } from "../stores/projectStore";
+import "../../../../i18n";
+import type { CanvasNode } from "../../../../stores/canvasStore";
+import type { ProjectCharacter, ProjectProp, ProjectSegment } from "../../../../stores/projectStore";
 import {
   EntityBody,
   PromptPaperBody,
   ScriptPaperBody,
   SegmentBody,
-} from "../pages/CanvasPage/nodes/project/bodies";
+} from "./bodies";
 import {
   ProjectCanvasContext,
   type ProjectCanvasContextValue,
-} from "../pages/CanvasPage/nodes/project/projectContext";
-import type { NodeProps } from "../pages/CanvasPage/nodes/types";
+} from "./projectContext";
+import type { NodeProps } from "../types";
 
 // 工程节点渲染体守卫（2026-12 预览改版）：资料节点「一沓照片」堆叠
 // （节点挂载集优先/实体参考图回退/单图不堆）、片段产出视频点击灯箱

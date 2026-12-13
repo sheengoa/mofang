@@ -64,9 +64,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
-import "../i18n";
-import ResourceDetailPage from "../pages/ResourcePage/detail/ResourceDetailPage";
-import type { ClipboardRecord } from "../types";
+import "../../../i18n";
+import ResourceDetailPage from "./ResourceDetailPage";
+import type { ClipboardRecord } from "../../../types";
 
 const record: ClipboardRecord = {
   id: "resource-file:/lib/audio_log.txt",

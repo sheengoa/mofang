@@ -83,9 +83,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, args?: Record<string, unknown>) => invokeMock(cmd, args),
 }));
 
-import "../i18n";
-import { useProjectStore } from "../stores/projectStore";
-import ProjectAssetPicker from "../pages/ResourcePage/projectView/ProjectAssetPicker";
+import "../../../i18n";
+import { useProjectStore } from "../../../stores/projectStore";
+import ProjectAssetPicker from "./ProjectAssetPicker";
 
 function makeRecords(count: number) {
   return Array.from({ length: count }, (_, index) => ({

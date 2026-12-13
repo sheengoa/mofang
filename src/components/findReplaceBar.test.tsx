@@ -21,7 +21,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { listen } from "@tauri-apps/api/event";
 import "../i18n";
-import FindReplaceBar from "../components/FindReplaceBar";
+import FindReplaceBar from "./FindReplaceBar";
 import { useSettingsStore } from "../stores/settingsStore";
 import { serializeFindHistory, type FindHistoryEntry } from "../utils/findHistory";
 

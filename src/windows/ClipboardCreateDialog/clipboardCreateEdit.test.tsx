@@ -5,7 +5,7 @@
 // 主干、分组回填，保存携带 id + resourceName 走编辑更新。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import "../i18n";
+import "../../i18n";
 
 const invokeMock = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
   if (cmd === "get_setting") return "";
@@ -82,7 +82,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
-import ClipboardCreateDialog from "../windows/ClipboardCreateDialog";
+import ClipboardCreateDialog from "./index";
 
 // jsdom 不实现 innerText（StashEditor 摘要逻辑依赖），用 textContent 等价替身。
 Object.defineProperty(HTMLElement.prototype, "innerText", {

@@ -57,8 +57,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
-import "../i18n";
-import ResourcePage from "../pages/ResourcePage";
+import "../../i18n";
+import ResourcePage from "./index";
 
 // jsdom 没有 IntersectionObserver（视频海报懒加载用到）；真实 WebView 存在。
 class IntersectionObserverStub {
@@ -124,7 +124,7 @@ describe("资源缺失清理链路", () => {
 // 卸载整棵组件树（用户实测「一点清理整页消失」）。
 describe("清理对话框字段容错", () => {
   it("收到 snake_case 载荷（字段全缺）时降级渲染，不整页崩溃", async () => {
-    const { default: ResourceCleanupDialog } = await import("../pages/ResourcePage/fileView/ResourceCleanupDialog");
+    const { default: ResourceCleanupDialog } = await import("./fileView/ResourceCleanupDialog");
     const badPayload = {
       // 模拟漏改名的后端：字段仍是蛇形
       library_accessible: true,
