@@ -1,7 +1,7 @@
 // 资源分组与库同步子系统：分组列表加载、库修订号基线、
 // resource-groups-changed 事件监听与 10s 对账轮询兜底、
 // 窗口恢复显示重载、资源库路径的加载与切换。
-// 自 ResourcePage.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
+// 自 ResourcePage/index.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
 // 浏览态（resourceGroup 当前分组）、列表重载（loadRecords）、
 // 回收站角标刷新（refreshTrashCount）、库路径切换后的选中复位
 // （setStoreResourceGroup）与主列表共享，经 params 注入。

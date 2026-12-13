@@ -118,7 +118,7 @@ describe("standalone window chrome", () => {
   });
 
   it("keeps resource selection beside the resource heading", () => {
-    const pageSource = readSource("../pages/ResourcePage.tsx");
+    const pageSource = readSource("../pages/ResourcePage/index.tsx");
     const resourceCss = readStyle("resource/library.css");
 
     expect(pageSource).not.toContain('className="resource-mode-row"');

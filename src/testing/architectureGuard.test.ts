@@ -113,7 +113,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     for (const container of [
       "pages/ClipboardPage/index.tsx",
       "components/RadialMenu/index.tsx",
-      "pages/ResourcePage.tsx",
+      "pages/ResourcePage/index.tsx",
     ]) {
       expect(readSource(container), `${container} 应 import domain`).toContain(
         '/domain/',
@@ -559,7 +559,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       resourceDetail.includes('RESOURCE_SCROLL_ITEM_ATTRIBUTE = "data-resource-item-id"'),
       "资源滚动锚点常量名与 ResourcePage JSX 字面量必须一致（data-resource-item-id）",
     ).toBe(true);
-    const resourcePage = readSource("pages/ResourcePage.tsx");
+    const resourcePage = readSource("pages/ResourcePage/index.tsx");
     expect(
       resourcePage.includes("data-resource-item-id={record.id}"),
       "资源列表条目必须挂 data-resource-item-id（详情返回条目级对位的捕获标记）",
@@ -769,7 +769,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       ["styles/components", 1000],
       ["styles/resource", 1000],
       ["components/RadialMenu", 1000],
-      ["pages/ResourcePage.tsx", 1000],
+      ["pages/ResourcePage/index.tsx", 1000],
       ["pages/ResourcePage/ResourceDetailPage.tsx", 1000],
       ["dev/mock", 1000],
       ["dev/tauriMock.ts", 1000],

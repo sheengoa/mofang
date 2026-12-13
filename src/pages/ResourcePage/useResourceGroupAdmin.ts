@@ -1,6 +1,6 @@
 // 资源分组管理子系统：管理对话框/移动分组对话框的状态机、树形派生
 // （折叠展平/父映射/拖拽虚影）、分组 CRUD 与跨重启排序持久化。
-// 自 ResourcePage.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
+// 自 ResourcePage/index.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
 // 浏览态（resourceGroup 当前分组）与分组加载（loadResourceGroups）、
 // 列表重载（loadRecords）、确认框（setConfirmState）、选择取消
 // （cancelResourceSelection）与主列表共享，经 params 注入。

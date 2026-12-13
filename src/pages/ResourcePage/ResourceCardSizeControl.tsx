@@ -3,7 +3,7 @@ import { RESOURCE_CARD_SIZE_MAX, RESOURCE_CARD_SIZE_MIN } from "../../stores/set
 
 // 卡片大小滑杆（资源库设置面板内的一行）：展示件——即时值与防抖持久化
 // 状态留在父层（拖动实时重排列表 + 网格 --card-scale 同源消费），这里只
-// 画范围与读写。自 ResourcePage.tsx 拆出（2026-11-21：原生比例瀑布流与
+// 画范围与读写。自 ResourcePage/index.tsx 拆出（2026-11-21：原生比例瀑布流与
 // 滚动锚定两波改动叠加顶过规则 27 的 1000 行红线，此块自成一体先行外迁）。
 export function ResourceCardSizeControl({
   cardSize,

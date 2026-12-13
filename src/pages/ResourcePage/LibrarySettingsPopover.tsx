@@ -1,6 +1,6 @@
 // 资源库设置弹层（工具栏「库设置」）：库路径展示/更换、重复图片审查入口
 // （按钮元素由 useResourceDupes 收口传入）、卡片大小控制。纯展示组件——
-// 状态与动作都在 ResourcePage / 各 hook（ResourcePage.tsx 贴行数守卫，
+// 状态与动作都在 ResourcePage / 各 hook（ResourcePage/index.tsx 贴行数守卫，
 // JSX 尽量留子文件）。外层 ref 用 forwardRef（点外关闭的 contains 判定
 // 需要；StashEditor 同款先例——ref 不经 props，编译器 ref 规则无感）。
 import { forwardRef } from "react";

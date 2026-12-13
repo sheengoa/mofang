@@ -150,7 +150,7 @@ describe("integration regressions", () => {
     for (const page of [
       "../pages/ClipboardPage/index.tsx",
       "../pages/PhrasePage/index.tsx",
-      "../pages/ResourcePage.tsx",
+      "../pages/ResourcePage/index.tsx",
     ]) {
       expect(readSource(page), `${page} 必须消费共享 useCardColumns`).toContain("useCardColumns(");
     }
@@ -231,7 +231,7 @@ describe("integration regressions", () => {
   it("supports resource groups through library subfolders", () => {
     const dbSource = readDbSource();
     const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
-    const pageSource = readSource("../pages/ResourcePage.tsx");
+    const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 分组加载与库同步随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/useResourceGroupSync.ts");
     const groupChipsSource = readSource("../pages/ResourcePage/ResourceGroupChips.tsx");
@@ -293,7 +293,7 @@ describe("integration regressions", () => {
     const watchSource = readSource("../../src-tauri/src/resource_watch.rs");
     const dbSource = readDbSource();
     const clipboardPageSource = readSource("../pages/ClipboardPage/index.tsx");
-    const pageSource = readSource("../pages/ResourcePage.tsx");
+    const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 分组同步（事件监听/对账轮询/恢复显示重载）随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/useResourceGroupSync.ts");
 
@@ -455,7 +455,7 @@ describe("integration regressions", () => {
     const appSource = readSource("../App.tsx");
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
     const radialMenu = readSource("../components/RadialMenu/index.tsx");
-    const resourcePage = readSource("../pages/ResourcePage.tsx");
+    const resourcePage = readSource("../pages/ResourcePage/index.tsx");
 
     expect(appSource).toContain('titleKey: "tabs.resources"');
     expect(appSource).toContain('{ panelType: "resources" }');
@@ -519,7 +519,7 @@ describe("integration regressions", () => {
   });
 
   it("keeps resource detail flow and batch selection aligned with current records", () => {
-    const pageSource = readSource("../pages/ResourcePage.tsx");
+    const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 批量选择（全量加载选中的请求序号竞态防护）随收口在 useResourceBatchSelection。
     const batchSelectionSource = readSource("../pages/ResourcePage/useResourceBatchSelection.ts");
     const cardSource = readSource("../pages/ResourcePage/ResourceCard.tsx");
@@ -678,7 +678,7 @@ describe("integration regressions", () => {
   it("keeps resource-library storage separate from the app database", () => {
     const dbSource = readDbSource();
     const clipboardSource = readSource("../../src-tauri/src/clipboard.rs");
-    const resourcePage = readSource("../pages/ResourcePage.tsx");
+    const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     // 库路径加载与切换随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/useResourceGroupSync.ts");
     const createDialog = readSource("../components/ClipboardCreateDialog/index.tsx");
@@ -719,7 +719,7 @@ describe("integration regressions", () => {
   });
 
   it("keeps the resource area single-mode without a mode switch", () => {
-    const pageSource = readSource("../pages/ResourcePage.tsx");
+    const pageSource = readSource("../pages/ResourcePage/index.tsx");
 
     expect(pageSource).not.toContain("handleSwitchMode");
     expect(pageSource).not.toContain("ResourceMode");
@@ -1042,7 +1042,7 @@ describe("integration regressions", () => {
   it("空列表间切换不再闪骨架屏，弹窗 toggle 排除最小化", () => {
     const phraseList = readSource("../pages/PhrasePage/PhraseList.tsx");
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
-    const resourcePage = readSource("../pages/ResourcePage.tsx");
+    const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     const radialWindow = readSource("../../src-tauri/src/radial_window.rs");
     const createWindow = readSource("../../src-tauri/src/clipboard_create_window.rs");
 
@@ -1087,7 +1087,7 @@ describe("integration regressions", () => {
     expect(readSource("../pages/PhrasePage/index.tsx")).toContain(
       'pendingOpen.panel !== "phrases"',
     );
-    // 资源页的消费随详情子系统收口在 useResourceDetail（ResourcePage.tsx
+    // 资源页的消费随详情子系统收口在 useResourceDetail（ResourcePage/index.tsx
     // 曾因此顶破规则 27 的 1000 行上限，effect 下沉）。
     expect(readSource("../pages/ResourcePage/useResourceDetail.ts")).toContain(
       'pendingOpen.panel !== "resources"',
@@ -1121,7 +1121,7 @@ describe("integration regressions", () => {
     // store 的 loadError 此前在剪切板页零消费（列表失败呈现「暂无记录」
     // 假象）：对齐资源页，必须渲染失败条与重试入口，文案走独立键。
     const clipboardPage = readSource("../pages/ClipboardPage/index.tsx");
-    const resourcePage = readSource("../pages/ResourcePage.tsx");
+    const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     expect(resourcePage, "资源页失败条是本契约的基准形态").toContain(
       'className="resource-load-error"',
     );

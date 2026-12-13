@@ -1,6 +1,6 @@
 // 资源页过滤行（纯展示叶子）：类型 chips（含「缺失」伪筛选）、标签
 // 过滤下拉、分组浏览排序控件。状态与回调全部经 props 注入
-// （页面持权，组件纯渲染）——自 ResourcePage.tsx 拆出
+// （页面持权，组件纯渲染）——自 ResourcePage/index.tsx 拆出
 // （架构守卫规则 27 行数上限；标签过滤子系统见 useResourceTagFilter）。
 
 import { useTranslation } from "react-i18next";

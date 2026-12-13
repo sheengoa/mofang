@@ -1,5 +1,5 @@
 // 分组管理对话框的可拖拽树行（dnd-kit sortable + 折叠箭头 + 行内动作组）。
-// 自 ResourcePage.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）——
+// 自 ResourcePage/index.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）——
 // 纯展示组件，回调与数据全部经 props 注入。
 
 import { useSortable } from "@dnd-kit/sortable";

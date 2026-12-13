@@ -1,6 +1,6 @@
 // 资源详情子系统：详情记录状态、打开/关闭（含 history pushState 与
 // popstate 回退联动）、滚动位置记忆恢复、Esc 关闭与单条删除确认。
-// 自 ResourcePage.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
+// 自 ResourcePage/index.tsx 拆出（2026-11-14，架构守卫规则 27 行数上限）。
 // 记录列表（records）、删除通道、确认框、反馈与缺失计数、列表滚动
 // 容器经 params 注入。
 //

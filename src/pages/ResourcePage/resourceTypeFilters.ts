@@ -1,5 +1,5 @@
 // 资源页类型筛选常量与类型：页面与过滤行组件共用的最小切片
-// （自 ResourcePage.tsx 拆出，架构守卫规则 27 行数上限）。
+// （自 ResourcePage/index.tsx 拆出，架构守卫规则 27 行数上限）。
 
 import type { ResourceTypeFilter } from "../../domain/mediaKind";
 

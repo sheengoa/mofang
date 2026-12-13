@@ -1,5 +1,5 @@
 // 资源分组三对话框：管理对话框（dnd-kit 树行排序 + 拖拽虚影 portal）、
-// 新建/重命名对话框、移动分组目标树对话框。自 ResourcePage.tsx 拆出
+// 新建/重命名对话框、移动分组目标树对话框。自 ResourcePage/index.tsx 拆出
 // （2026-11-14，架构守卫规则 27 行数上限）；状态机与动作收口在
 // useResourceGroupAdmin，本组件经 admin bundle 消费（JSX 为原文机械重命名）。
 
