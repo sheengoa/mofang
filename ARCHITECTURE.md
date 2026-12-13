@@ -160,7 +160,7 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 - `windows/ClipboardCreateDialog/index.tsx`（1,144 行）：窗口外壳；编辑器已各自成文件（StashEditor / StashEditorModel / StashPreviewLightbox）。剩余大块是分组下拉与「已有内容」下拉两组 JSX，其状态与窗口级事件链（Esc 分段关闭、clipboard-create-show 唤起、失焦收起、切换保存位置）交织，抽出必须重设状态归属，不是平移级改动。
 - 画布壳、三库面板、径向菜单入口。
 
-**其余**：CSS 内部组织与 stores 内部组织不在本轮范围；扩展构建不清空输出目录，无源码的旧产物会被打进安装包（等「扩展安装」那条线落地后一并清理，含删除 pairing.js）。
+**其余**：CSS 内部组织与 stores 内部组织不在本轮范围（clipboard/settings/radial-menu 三个 CSS 巨头已冻结登记进守卫规则 27，只减不增）；扩展构建不清空输出目录，无源码的旧产物会被打进安装包（等「扩展安装」那条线落地后一并清理，含删除 pairing.js）。
 
 ## 迁移进度
 

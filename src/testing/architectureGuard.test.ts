@@ -774,6 +774,11 @@ describe("架构守卫：领域规则必须全局共享", () => {
       ["windows/RadialMenu", 1000],
       ["pages/ResourcePage/index.tsx", 1000],
       ["pages/ResourcePage/detail/ResourceDetailPage.tsx", 1000],
+      // CSS 三巨头冻结豁免（规则 30 只管 .ts/.tsx，此前这三个文件在所有
+      // 硬线之外无界生长）：拆分按窗口/分区走，登记后只减不增。
+      ["styles/clipboard.css", 2000],
+      ["styles/settings.css", 2000],
+      ["styles/radial-menu.css", 2000],
       ["dev/mock", 1000],
       ["dev/tauriMock.ts", 1000],
     ];
