@@ -36,6 +36,24 @@ const DB_SOURCE_FILES = [
 const readDbSource = () =>
   DB_SOURCE_FILES.map((file) => readSource(`../../src-tauri/src/db/${file}`)).join("\n");
 
+// clipboard.rs 已按主题拆为 clipboard/clipboard/ 目录模块（2026-12-14）；
+// 拼接序 = 拆分后的主题序（装配头 → 分类 → 暂存 → 资源化写出 → 入库 →
+// 判重缓存与监听 → 前台来源 → 轮询），断言内容不变。
+const CLIPBOARD_SOURCE_FILES = [
+  "mod.rs",
+  "classify.rs",
+  "stash.rs",
+  "resource_write.rs",
+  "ingest.rs",
+  "capture.rs",
+  "foreground.rs",
+  "poll.rs",
+] as const;
+const readClipboardSource = () =>
+  CLIPBOARD_SOURCE_FILES.map((file) =>
+    readSource(`../../src-tauri/src/clipboard/clipboard/${file}`),
+  ).join("\n");
+
 // shortcut 模块已按窗口域拆分并归位（platform/shortcut、windows/ 的
 // radial_window 与 clipboard_create_window、platform/win_hook）；守卫断言
 // 统一读拼接源。
@@ -208,7 +226,7 @@ describe("integration regressions", () => {
   });
 
   it("classifies manually saved content through the shared stash path", () => {
-    const clipboardSource = readSource("../../src-tauri/src/clipboard/clipboard.rs");
+    const clipboardSource = readClipboardSource();
     // 切到 save_stash_record_inner（wrapper 与相邻命令属性贴着，切
     // wrapper 会被下一个 #[tauri::command] 截断取不到分流逻辑）。
     const saveStart = clipboardSource.indexOf("pub(crate) fn save_stash_record_inner");
@@ -243,7 +261,7 @@ describe("integration regressions", () => {
 
   it("supports resource groups through library subfolders", () => {
     const dbSource = readDbSource();
-    const clipboardSource = readSource("../../src-tauri/src/clipboard/clipboard.rs");
+    const clipboardSource = readClipboardSource();
     const pageSource = readSource("../pages/ResourcePage/index.tsx");
     // 分组加载与库同步随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
@@ -713,7 +731,7 @@ describe("integration regressions", () => {
 
   it("keeps resource-library storage separate from the app database", () => {
     const dbSource = readDbSource();
-    const clipboardSource = readSource("../../src-tauri/src/clipboard/clipboard.rs");
+    const clipboardSource = readClipboardSource();
     const resourcePage = readSource("../pages/ResourcePage/index.tsx");
     // 库路径加载与切换随收口在 useResourceGroupSync。
     const groupSyncSource = readSource("../pages/ResourcePage/fileView/useResourceGroupSync.ts");
