@@ -873,7 +873,7 @@
     fn import_file_into_library_opts_target_details() {
         // 入库带目标详情端到端：test_app 里把库根设到临时目录，产物按
         // 分组+基名落库并登记；无详情时库内源保持原位不复制（旧路径）。
-        let (app, _dir) = super::resource_command_tests::test_app();
+        let (app, _dir) = super::resource_command_support::test_app();
         let root = crate::db::get_resource_library_dir(app.handle());
         std::fs::create_dir_all(&root).unwrap();
         let product = std::env::temp_dir().join(format!(

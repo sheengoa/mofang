@@ -27,7 +27,47 @@ mod record_classification_tests;
 
 
 #[cfg(test)]
-mod resource_command_tests;
+mod resource_command_support;
+
+
+#[cfg(test)]
+mod resource_query_search_tests;
+
+
+#[cfg(test)]
+mod resource_group_tests;
+
+
+#[cfg(test)]
+mod resource_file_rename_move_tests;
+
+
+#[cfg(test)]
+mod resource_sync_settle_tests;
+
+
+#[cfg(test)]
+mod resource_settle_redirect_tests;
+
+
+#[cfg(test)]
+mod resource_text_tests;
+
+
+#[cfg(test)]
+mod resource_stash_save_tests;
+
+
+#[cfg(test)]
+mod resource_usage_tests;
+
+
+#[cfg(test)]
+mod resource_missing_path_tests;
+
+
+#[cfg(test)]
+mod resource_journey_tests;
 
 
 #[cfg(test)]
