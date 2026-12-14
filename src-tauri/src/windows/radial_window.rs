@@ -787,7 +787,7 @@ pub fn show_radial_menu(app: &AppHandle) {
         }
 
         // 记录呼出前焦点是否在本应用窗口（主窗口 / 新建弹窗）：径向菜单
-        // 粘贴时据此判断目标是自家编辑器还是外部应用（见 paste.rs 的
+        // 粘贴时据此判断目标是自家编辑器还是外部应用（见 paste/defocus.rs 的
         // defocus_windows），必须在径向窗口抢焦点之前判定。
         let own_focus = ["main", "clipboard-create"].iter().any(|label| {
             app.get_webview_window(label)

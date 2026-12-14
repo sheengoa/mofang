@@ -1,4 +1,4 @@
-// 工程域实体类型（与后端 db/project.rs 的表结构一一对应），自 projectStore
+// 工程域实体类型（与后端 db/project/schema.rs 的表结构一一对应），自 projectStore
 // 拆出：类型只描述「数据长什么样」，与 store 动作分文件。projectStore 对
 // 这些名字做再出口，消费方继续从 projectStore 导入即可。
 // 集状态机是领域事实：权威定义在 domain/projectView（含展示键映射），

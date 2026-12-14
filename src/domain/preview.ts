@@ -239,7 +239,7 @@ function getStashImages(id: string): Promise<string[]> {
 }
 
 // ── 文件承载 .md 的图片/附件引用反解析（资源详情页图文混排展示）──
-// 写端格式由 render_resource_markdown（src-tauri/src/clipboard.rs）生成：
+// 写端格式由 render_resource_markdown（src-tauri/src/clipboard/clipboard/resource_write.rs）生成：
 // 图片 `![截图 N](rel)`、文件 `[附件 N](rel)`，路径原样内插无转义；
 // rel 相对 .md 所在目录（`../`×分组深度 + `.copy-creator/attachments/…`）。
 // 宽松匹配 ref 到首个 `)`：路径含空格可用，极端括号命名会截断路径退化为

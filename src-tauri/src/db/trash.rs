@@ -807,7 +807,7 @@ pub fn trash_items_count(app: AppHandle) -> Result<u64, String> {
 
 /// 恢复：优先从系统回收站按原始路径找回最新一版（应用内删除与资源
 /// 管理器删除都覆盖），记录行整行回插。恢复出的文件会触发 watcher 到达
-/// 事件，自动发现按路径去重（resource.rs discover 的 by_path 表）——
+/// 事件，自动发现按路径去重（resource/sync.rs discover 的 by_path 表）——
 /// 插行在前即不会重复建记录；仍按 resource_path 兜底清理极端时序下
 /// 可能已建的幽灵记录。单条恢复结果三态。
 /// - Restored：原位文件还在（视同恢复），或从系统回收站恢复回原位，

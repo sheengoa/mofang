@@ -351,13 +351,16 @@ describe("integration regressions", () => {
     expect(touchBlock).toContain("emit_usage_updated(app,");
     const groupTouchStart = dbSource.indexOf("pub(crate) fn touch_resource_group_usage_internal");
     expect(groupTouchStart, "锚点 touch_resource_group_usage_internal 应存在").toBeGreaterThan(-1);
-    // 结束锚点必须与起点同域文件（resource.rs 里紧随的函数）：此前拿
-    // clipboard.rs 的 touch_clipboard_usage 当终点，而拼接序里 clipboard.rs
-    // 在前，indexOf 恒为 -1，slice(start, -1) 把其后三个文件全圈了进来，
-    // 断言空转（本文件顶部「起止标记位于同一域文件内」的不变式）。
+    // 结束锚点必须与起点同域文件（拆分前 resource.rs 里紧随的函数；现起点
+    // touch_resource_group_usage_internal 是 resource/records.rs 的末项，
+    // 止于拼接序里下一文件 resource/tree.rs 的头注释，切片恰好等于触达
+    // 函数本体。历史教训：曾拿 clipboard.rs 的 touch_clipboard_usage 当
+    // 终点，拼接序里 clipboard.rs 在前，indexOf 恒为 -1，slice(start, -1)
+    // 把其后三个文件全圈了进来，断言空转——本文件顶部「起止标记位于
+    // 同一域文件内」的不变式）。
     const groupTouchBlock = dbSource.slice(
       groupTouchStart,
-      dbSource.indexOf("pub fn get_resource_library_path", groupTouchStart),
+      dbSource.indexOf("// 资源库域 · 分组树与顺序", groupTouchStart),
     );
     expect(groupTouchBlock).toContain("emit_usage_updated(app,");
 

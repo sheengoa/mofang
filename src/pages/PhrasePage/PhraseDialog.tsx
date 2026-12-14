@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // 「更多占位符」弹层的分组数据：token 以字面量写死（i18next 会把 {{x}}
 // 当插值变量），说明走 i18n key。展开在 Rust 侧粘贴/触发那一刻完成
-// （paste.rs expand_phrase_placeholders_with），偏移语法 ±N d/w/h/m。
+// （paste/phrase.rs expand_phrase_placeholders_with），偏移语法 ±N d/w/h/m。
 const MORE_PLACEHOLDER_GROUPS: {
   labelKey: string;
   items: { token: string; descKey: string }[];

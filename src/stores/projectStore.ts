@@ -3,7 +3,7 @@
 // 剧集 / 全局三库 / 场景与镜头 / 画布记忆 / 搜索定位），动作跨区调用一律
 // 经 get() 走组合后的完整 store，行为与单文件时期一致。实体类型在
 // project/projectTypes.ts，此处再出口：消费方继续从本文件导入，零改动。
-// 后端实体与命令见 src-tauri/src/db/project.rs；view 与选中项持久化到
+// 后端实体与命令见 src-tauri/src/db/project/（schema.rs 为建表 SQL）；view 与选中项持久化到
 // localStorage，重开窗口回到上次的视图与位置。
 import { create } from "zustand";
 import { createShowSlice, type ProjectShowSlice } from "./project/projectShowSlice";
