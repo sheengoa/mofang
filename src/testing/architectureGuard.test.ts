@@ -935,14 +935,13 @@ describe("架构守卫：领域规则必须全局共享", () => {
   });
 
   it("规则 31：Rust 源文件行数上限 2000（存量豁免冻结，只减不增）", () => {
-    // 2026-11-30 扩域：Rust 侧巨头（project.rs / paste.rs / clipboard.rs）
-    // 与 db 测试拆分存量（resource_command_tests.rs）冻结在豁免清单；
-    // 2000 行以下的新代码自由生长，越线即红。测试文件（*_tests.rs）与
-    // 生产文件同限。resource.rs 已按主题拆为 db/resource/ 目录（2026-12-14）
-    // 并按约删除豁免行。
+    // 2026-11-30 扩域：Rust 侧巨头（paste.rs / clipboard.rs）与 db 测试
+    // 拆分存量（resource_command_tests.rs）冻结在豁免清单；2000 行以下
+    // 的新代码自由生长，越线即红。测试文件（*_tests.rs）与生产文件同限。
+    // resource.rs 与 project.rs 已按主题拆为 db/resource/、db/project/
+    // 目录模块（2026-12-14）并按约删除豁免行。
     const limit = 2000;
     const exempted = new Set<string>([
-      "src-tauri/src/db/project.rs",
       "src-tauri/src/clipboard/paste.rs",
       "src-tauri/src/clipboard/clipboard.rs",
       "src-tauri/src/db/tests/resource_command_tests.rs",
