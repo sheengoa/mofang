@@ -64,7 +64,13 @@ const settleLater = (task: MockCollectTask) => {
 export function handleCollectCommands(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
     case "get_collect_server_info":
-      return { running: true, origin: `http://127.0.0.1:${mockPort}`, port: mockPort };
+      // extensionSeenAtMs: null = 插件从未连过——浏览器开发态没有真扩展，
+      // 设置卡的安装引导按「未检测到」默认展开，正好在浏览器里验引导。
+      return { running: true, origin: `http://127.0.0.1:${mockPort}`, port: mockPort, extensionSeenAtMs: null };
+    case "get_extension_dir":
+      return "C:\\Users\\you\\AppData\\Local\\MoFang\\extension";
+    case "open_extension_dir":
+      return null;
     case "collect_submit_manual": {
       const url = String(args.url ?? "");
       // 与真实后端同语义的拒绝（错误码前缀是解析器契约，不在 mock 里

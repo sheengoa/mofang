@@ -126,7 +126,7 @@ flowchart LR
 - 右键菜单「存入墨坊」覆盖划词摘录（.txt）、链接收藏（.url）、图片与视频
 - 格式边界：直链媒体与 HLS/DASH 清单（ffmpeg 无损转封装）都能采；网页 blob:/MSE 流靠扩展嗅探真实清单地址（有盲区）；DRM（Widevine 等）加密内容技术上不可采，也不应采——这是法律红线，应用不提供任何绕过
 - 采集走本机回环服务（127.0.0.1 + 独立口令），扩展安装即自动配对（免配对码），进度 toast 实时反馈，失败可重试
-- 侧载安装：Release 附 `MoFang-Extension.zip`，Chrome/Edge 打开「扩展程序」→ 开发者模式 → 加载已解压（或拖入 zip 解压目录）——桌面应用在运行即自动连接，无需任何配对步骤
+- 安装：插件目录随安装包落地，**设置 → 采集 → 浏览器扩展** 内有三步引导（复制扩展管理页地址 → 打开开发者模式 → 「加载已解压的扩展」里选插件目录，可一键打开该目录）——桌面应用在运行即自动连接，无需任何配对步骤，装好后状态自动变为「已连接」
 
 ### 截图与贴图
 
@@ -239,6 +239,7 @@ pnpm test:rust     # Rust lib 单测（Windows 下自动经 RUSTFLAGS 内嵌 man
 pnpm test:e2e      # 浏览器 e2e（Playwright/Chromium，首跑先 pnpm exec playwright install chromium）
 pnpm bundle:ctl    # Linux cargo 命令前置：构建并落位 mofang-ctl 控制器（tauri-build 校验 externalBin 路径，bundler 不编译它）
 pnpm fetch:ffmpeg  # 放置视频抽帧 / 语音转写用的 ffmpeg（固定版本 + SHA-256 校验；开发机已有 ffmpeg 在 PATH 里则可跳过）
+pnpm bundle:extension  # 编译浏览器扩展并镜像到随包目录 src-tauri/resources/extension/（tauri build 打包前自动执行；开发态调试网页采集时加载 extension/dist/，可跳过）
 pnpm smoke         # 真机冒烟：以隔离数据目录启动 release 二进制，验证起得来、建库、日志无 panic（需先 pnpm tauri build；CI 发版构建自动跑）
 ```
 

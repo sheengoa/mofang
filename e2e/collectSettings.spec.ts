@@ -22,9 +22,12 @@ test.describe("设置页采集分区", () => {
   }) => {
     await openCollect(page);
 
-    // ① 扩展状态卡：只显示连接状态；配对码已退役（全自动配对），不应再出现 chip。
+    // ① 扩展状态卡：三态连接状态 + 安装引导（2026-12-13）。浏览器 mock 无真
+    //    扩展连入（extensionSeenAtMs=null），状态显示「未检测到插件」且安装
+    //    引导默认展开（三步引导面板可见）；配对码已退役，不应再出现 chip。
     await expect(page.locator(".settings-card-subtitle").filter({ hasText: "浏览器扩展" })).toBeVisible();
-    await expect(page.locator(".settings-collect-ok")).toContainText("http://127.0.0.1:52780");
+    await expect(page.locator(".settings-collect-ok")).toContainText("未检测到插件");
+    await expect(page.locator(".settings-extension-guide")).toBeVisible();
     await expect(page.locator(".settings-collect-code")).toHaveCount(0);
 
     // ② 截图与贴图卡：行为参数三行（默认动作 / 默认分组 / 贴图不透明度）。

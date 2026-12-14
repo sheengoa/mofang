@@ -3,6 +3,7 @@
 //! 共同的落库通道在 db 域。
 
 pub(crate) mod collect;
+pub(crate) mod extension_install;
 pub(crate) mod lan_share;
 pub(crate) mod qr;
 #[cfg(target_os = "windows")]

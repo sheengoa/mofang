@@ -1,5 +1,5 @@
 // 浏览器扩展构建：tsc 编译（rewriteRelativeImportExtensions 把 .ts 导入
-// 重写为 .js）→ 拷贝静态件 →（--zip）打包。
+// 重写为 .js）→ 拷贝静态件 → 镜像到随包落位目录 →（--zip）打包。
 //
 // 产物 extension/dist/ 为 Chrome/Edge「加载解压缩的扩展」直接可用形态。
 // 之所以不上 esbuild：仓库工具链刻意零新增依赖（esbuild 不是任何包的传
@@ -7,9 +7,12 @@
 // 约束换掉打包器，background/popup/options 走 MV3 原生 ES modules。
 //
 // 用法：pnpm bundle:extension [--zip]
+// tauri.conf.json 的 beforeBundleCommand 会在每次打包前自动跑一遍——安装包
+// 自带插件目录，应用内引导「加载已解压的扩展」直接指向它（此前插件只以
+// zip 挂在 GitHub Release，装了安装包的用户在应用内与官网都找不到）。
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,6 +21,7 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const srcDir = join(repoRoot, "extension", "src");
 const outDir = join(repoRoot, "extension", "dist");
 const zipPath = join(repoRoot, "extension", "MoFang-Extension.zip");
+const stageDir = join(repoRoot, "src-tauri", "resources", "extension");
 
 // 1) 编译（tsconfig 排除 *.test.ts；类型检查随编译一并进行）。
 const tscJs = require.resolve("typescript/bin/tsc");
@@ -52,6 +56,34 @@ for (const name of ["manifest.json", "popup.html", "options.html"]) {
 }
 for (const name of ["icons", "_locales"]) {
   cpSync(join(srcDir, name), join(outDir, name), { recursive: true, force: true });
+}
+
+// 2.5) 镜像到随包落位目录 src-tauri/resources/extension/（tauri.conf.json
+//      bundle.resources 从这里取，与 ffmpeg 同一先例）。不直接打包
+//      extension/dist：它不入库（根 .gitignore 的 dist/），而 tauri-build
+//      在一切 cargo 命令下校验资源路径存在——干净检出时目录缺失会让
+//      cargo check / test 一起失败。落位目录靠一个入库的 .gitignore 常驻
+//      （占位），产物本身不入库。先清空再拷：上一版多出来的文件不得
+//      残留在安装包里（.gitignore 是占位常驻，保留）。
+mkdirSync(stageDir, { recursive: true });
+for (const entry of readdirSync(stageDir)) {
+  if (entry === ".gitignore") continue;
+  rmSync(join(stageDir, entry), { recursive: true, force: true });
+}
+mirror(outDir, stageDir);
+
+/** 递归拷贝目录内容（不依赖 cpSync 对「目标已存在」的并入语义）。 */
+function mirror(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) {
+      mirror(source, target);
+    } else if (entry.isFile()) {
+      copyFileSync(source, target);
+    }
+  }
 }
 
 // 3) 可选 zip（发布链用；本地调试直接加载 dist/）。

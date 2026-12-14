@@ -126,7 +126,7 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 - Right-click "Save to MoFang" covers text selections (.txt note), link bookmarks (.url), images and videos
 - Format boundaries: direct media links and HLS/DASH manifests (lossless remux via ffmpeg) are collectible; blob:/MSE streams rely on the extension sniffing the real manifest URL (with blind spots); DRM-protected (Widevine etc.) content is technically impossible to collect and legally off-limits — the app offers no bypass
 - Collection runs through a loopback service (127.0.0.1 + dedicated token); the extension pairs automatically on install (no pairing code) with live progress toasts and retry on failure
-- Sideload: grab `MoFang-Extension.zip` from a Release, enable Developer Mode in chrome://extensions, load the unzipped folder — it connects automatically while the desktop app is running, no pairing step needed
+- Install: the extension folder ships inside the app, and **Settings → Collection → Browser Extension** walks you through it in three steps (copy the extensions-page address → enable Developer Mode → pick the extension folder in "Load unpacked", with a button that opens it) — it connects automatically while the desktop app is running, no pairing step needed, and the status flips to "Connected" on its own
 
 ### Screenshot & pins
 
@@ -239,6 +239,7 @@ pnpm test:rust     # Rust lib tests (Windows embeds the manifest via RUSTFLAGS a
 pnpm test:e2e      # Browser e2e (Playwright/Chromium; run `pnpm exec playwright install chromium` before the first run)
 pnpm bundle:ctl    # Pre-step for any Linux cargo command: build & place the mofang-ctl controller (tauri-build validates the externalBin path; the bundler does not compile it)
 pnpm fetch:ffmpeg  # Place ffmpeg for video frame extraction / speech transcription (pinned version + SHA-256 check; skip if ffmpeg is already on PATH)
+pnpm bundle:extension  # Build the browser extension and mirror it into src-tauri/resources/extension/ (runs automatically before `tauri build` bundles; skip it unless debugging web collection — then load extension/dist/)
 pnpm smoke         # Real-app smoke test: launch the release binary with an isolated data dir and verify it starts, creates the database and logs no panic (run `pnpm tauri build` first; the CI release build runs it automatically)
 ```
 

@@ -25,10 +25,15 @@
 //! 里且 serde 跳过序列化（站点地址不上前端）。边界：直链与 HLS/DASH 可采；
 //! `blob:`/MSE 由扩展侧 webRequest 嗅探真实地址后再提交；DRM 加密流技术上
 //! 不可解且属规避行为，本服务不支持（README 同步写明）。
+//!
+//! 插件检测：扩展 Origin 的握手与验过口令的请求都记一笔「连上来了」
+//! （settings 键 `collect_extension_seen_at`，跨重启）。设置页据此区分
+//! 「插件没装」与「采集服务没起来」，前者给安装引导（extension_install.rs）。
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -43,6 +48,10 @@ use crate::media::media_server::{parse_query, percent_decode, write_simple_respo
 const TOKEN_KEY: &str = "collect_token";
 /// settings 键：回环端口。0 = 临时端口，仅供测试隔离。
 const PORT_KEY: &str = "collect_port";
+/// settings 键：浏览器扩展最近一次连上来的时刻（epoch ms）。「装过没有」
+/// 必须跨重启——扩展 service worker 长期休眠，重启应用后不能把「装过」
+/// 忘掉而让安装引导重现。
+const SEEN_KEY: &str = "collect_extension_seen_at";
 const DEFAULT_PORT: u16 = 52780;
 /// 提交 body 上限：URL + 文件名 + 分组的 JSON 用不了这么大。
 const MAX_BODY: usize = 64 * 1024;
@@ -54,6 +63,8 @@ pub struct CollectState {
     /// `http://127.0.0.1:{port}`；绑失败时为空串（running=false）。
     pub origin: String,
     pub port: u16,
+    /// 浏览器扩展最近一次连上来的时刻（epoch ms）；0 = 从未。
+    pub extension_seen_at_ms: AtomicU64,
 }
 
 /// 采集口令的运行时事实源：HTTP 校验、配对展示、重生成都走这里，重生
@@ -94,10 +105,14 @@ pub struct CollectTask {
 static TASKS: Mutex<Vec<CollectTask>> = Mutex::new(Vec::new());
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CollectServerInfo {
     pub running: bool,
     pub origin: String,
     pub port: u16,
+    /// 浏览器扩展最近一次连上来的时刻（epoch ms）；None = 从未连过——
+    /// 设置页据此区分「插件没装」与「采集服务没起来」。
+    pub extension_seen_at_ms: Option<u64>,
 }
 
 // ── 启动 ────────────────────────────────────────────────────────────────
@@ -110,12 +125,19 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) {
     let port: u16 = db::get_setting_sync(app, PORT_KEY)
         .and_then(|value| value.trim().parse().ok())
         .unwrap_or(DEFAULT_PORT);
+    let extension_seen_at_ms = db::get_setting_sync(app, SEEN_KEY)
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0);
     let (state, listener) = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => {
             let address = listener.local_addr().expect("local_addr of bound listener");
             log::info!("[collect] listening on http://{address}");
             (
-                CollectState { origin: format!("http://{}", address), port: address.port() },
+                CollectState {
+                    origin: format!("http://{}", address),
+                    port: address.port(),
+                    extension_seen_at_ms: AtomicU64::new(extension_seen_at_ms),
+                },
                 Some(listener),
             )
         }
@@ -123,7 +145,14 @@ pub fn spawn<R: Runtime>(app: &AppHandle<R>) {
             log::warn!(
                 "[collect] 端口 {port} 绑定失败，浏览器扩展采集不可用（可在设置里换端口）: {error}"
             );
-            (CollectState { origin: String::new(), port }, None)
+            (
+                CollectState {
+                    origin: String::new(),
+                    port,
+                    extension_seen_at_ms: AtomicU64::new(extension_seen_at_ms),
+                },
+                None,
+            )
         }
     };
     app.manage(state);
@@ -236,6 +265,9 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
         match (method, path) {
             ("GET", _) => {
                 log::info!("[collect] hello 握手成功（扩展自动配对）");
+                if origin.starts_with("chrome-extension://") {
+                    note_extension_seen(app);
+                }
                 return write_json(
                     &stream,
                     200,
@@ -292,6 +324,11 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
     if !authorized {
         log::info!("[collect] 403 拒绝 {method} {path}（口令不符或未配对）");
         return write_simple_response(&stream, 403, "Forbidden");
+    }
+    // 走到这里的请求都验过了口令，而口令只有扩展经握手拿得到——带不带
+    // Origin 都算「插件装好了」的证据（见 note_extension_seen）。
+    if origin_ok {
+        note_extension_seen(app);
     }
 
     match (method, path) {
@@ -361,6 +398,26 @@ fn handle_connection<R: Runtime>(stream: TcpStream, app: &AppHandle<R>) -> std::
             }
         }
         _ => write_simple_response(&stream, 404, "Not Found"),
+    }
+}
+
+/// 记一笔「插件连上来了」：扩展 Origin 的握手，与任何验过口令的请求。
+/// 无 Origin 的握手不算——放行它只为兼容本机进程，网页的 no-cors 探测
+/// 同样打得通，证明不了装了插件；而带口令的无 Origin 请求要算：部分
+/// 环境下 service worker 的 fetch 不带 Origin，只认握手会让「已装好」
+/// 永远判不出来，安装引导赖着不走。时间戳内存 + 落库：扩展 service
+/// worker 长期休眠，重启应用后不能把「装过」忘掉。首次检测到时 emit
+/// `collect-extension-seen`，设置页的安装引导当场翻成「已连接」。
+fn note_extension_seen<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<CollectState>() else { return };
+    let now = now_ms();
+    let first = state.extension_seen_at_ms.swap(now, Ordering::Relaxed) == 0;
+    if let Err(error) = db::set_setting_inner(app, SEEN_KEY, &now.to_string()) {
+        log::warn!("[collect] 插件检测时间落库失败（重启后安装引导会重现）: {error}");
+    }
+    if first {
+        log::info!("[collect] 首次检测到浏览器扩展");
+        let _ = app.emit("collect-extension-seen", ());
     }
 }
 
@@ -836,14 +893,17 @@ fn last_lines(stderr: &str) -> String {
 
 // ── 命令 ─────────────────────────────────────────────────────────────────
 
-/// 采集服务状态（设置卡「浏览器扩展」）：连接状态与端口展示。口令不
-/// 出命令层——配对已全自动（扩展经 /collect/hello 自取），无 UI 需要它。
+/// 采集服务状态（设置卡「浏览器扩展」）：连接状态、端口，以及插件连上
+/// 过没有。口令不出命令层——配对已全自动（扩展经 /collect/hello 自取），
+/// 无 UI 需要它。
 #[tauri::command]
 pub fn get_collect_server_info(state: tauri::State<'_, CollectState>) -> CollectServerInfo {
+    let seen = state.extension_seen_at_ms.load(Ordering::Relaxed);
     CollectServerInfo {
         running: !state.origin.is_empty(),
         origin: state.origin.clone(),
         port: state.port,
+        extension_seen_at_ms: (seen != 0).then_some(seen),
     }
 }
 
@@ -928,7 +988,7 @@ mod collect_unit_tests {
 
 #[cfg(test)]
 mod collect_http_tests {
-    use super::{current_token, recent_tasks, spawn, CollectState};
+    use super::{current_token, recent_tasks, spawn, CollectState, SEEN_KEY};
     use crate::db::{ensure_schema, DbState};
     use std::io::{Read, Write};
     use std::path::PathBuf;
@@ -975,6 +1035,14 @@ mod collect_http_tests {
     /// 每个测试独立 mock_app + 内存库 + 临时资源库 + 临时端口（collect_port=0）。
     /// App 必须留在测试函数作用域（与 media_server 测试同款姿势）。
     fn setup(library: &PathBuf) -> (tauri::AppHandle<tauri::test::MockRuntime>, String, String) {
+        setup_with(library, &[])
+    }
+
+    /// 同 setup，另可预置 settings 键值（模拟「上一个实例落下的状态」）。
+    fn setup_with(
+        library: &PathBuf,
+        settings: &[(&str, &str)],
+    ) -> (tauri::AppHandle<tauri::test::MockRuntime>, String, String) {
         let app = tauri::test::mock_app();
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
@@ -983,20 +1051,60 @@ mod collect_http_tests {
             let handle = app.handle().clone();
             let state = handle.state::<DbState>();
             let conn = state.conn.lock().unwrap();
-            conn.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('resource_library_path', ?1)",
-                rusqlite::params![library.to_string_lossy().as_ref()],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('collect_port', '0')",
-                [],
-            )
-            .unwrap();
+            let library = library.to_string_lossy().into_owned();
+            let preset = [
+                ("resource_library_path", library.as_str()),
+                ("collect_port", "0"),
+            ];
+            for (key, value) in preset.iter().chain(settings) {
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                    rusqlite::params![key, value],
+                )
+                .unwrap();
+            }
         }
         spawn(app.handle());
         let origin = app.state::<CollectState>().origin.clone();
         (app.handle().clone(), origin, current_token())
+    }
+
+    /// 带自定义 Origin 头的原始请求：http_request 不带 Origin，握手门禁
+    /// 用例要靠它区分「扩展 / 网页 / 本机进程」三种来源。
+    fn http_request_raw(
+        address: &str,
+        origin_header: Option<&str>,
+        method: &str,
+        target: &str,
+        body: Option<&str>,
+    ) -> (u16, String) {
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        let mut head = format!("{method} {target} HTTP/1.1\r\nHost: {address}\r\n");
+        if let Some(value) = origin_header {
+            head.push_str(&format!("Origin: {value}\r\n"));
+        }
+        if let Some(payload) = body {
+            head.push_str("Content-Type: application/json\r\n");
+            head.push_str(&format!("Content-Length: {}\r\n", payload.len()));
+        }
+        head.push_str("Connection: close\r\n\r\n");
+        stream.write_all(head.as_bytes()).unwrap();
+        if let Some(payload) = body {
+            stream.write_all(payload.as_bytes()).unwrap();
+        }
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let status: u16 = String::from_utf8_lossy(&raw[..split])
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        (status, String::from_utf8_lossy(&raw[split + 4..]).to_string())
     }
 
     /// hello 握手来源门禁 + /collect/local 本机导入：
@@ -1012,35 +1120,9 @@ mod collect_http_tests {
         let (_app, origin, token) = setup(&library);
         let address = origin.trim_start_matches("http://");
 
-        // 原始请求助手：http_request 不带 Origin 头，这里手写。
-        let send = |origin_header: Option<&str>, method: &str, target: &str, body: Option<&str>| -> (u16, String) {
-            let mut stream = std::net::TcpStream::connect(address).unwrap();
-            let mut head = format!("{method} {target} HTTP/1.1\r\nHost: {address}\r\n");
-            if let Some(value) = origin_header {
-                head.push_str(&format!("Origin: {value}\r\n"));
-            }
-            if let Some(payload) = body {
-                head.push_str("Content-Type: application/json\r\n");
-                head.push_str(&format!("Content-Length: {}\r\n", payload.len()));
-            }
-            head.push_str("Connection: close\r\n\r\n");
-            stream.write_all(head.as_bytes()).unwrap();
-            if let Some(payload) = body {
-                stream.write_all(payload.as_bytes()).unwrap();
-            }
-            let mut raw = Vec::new();
-            stream.read_to_end(&mut raw).unwrap();
-            let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-            let status: u16 = String::from_utf8_lossy(&raw[..split])
-                .lines()
-                .next()
-                .unwrap()
-                .split_whitespace()
-                .nth(1)
-                .unwrap()
-                .parse()
-                .unwrap();
-            (status, String::from_utf8_lossy(&raw[split + 4..]).to_string())
+        // 原始请求助手：http_request 不带 Origin 头，走带 Origin 的原始版。
+        let send = |origin_header: Option<&str>, method: &str, target: &str, body: Option<&str>| {
+            http_request_raw(address, origin_header, method, target, body)
         };
 
         // ① 无 Origin：hello 放行并回口令（本机进程 / 部分扩展 SW 不带 Origin）。
@@ -1074,6 +1156,60 @@ mod collect_http_tests {
         // ⑤ web 来源的 local 也拒绝（防 drive-by 写库）。
         let (status, _) = send(Some("https://evil.example"), "POST", "/collect/local", Some(&payload));
         assert_eq!(status, 403, "web 来源 local 应拒绝");
+        let _ = std::fs::remove_dir_all(&library);
+    }
+
+    /// 「插件连上来过」信号：
+    /// ① 初始为 None；
+    /// ② web 来源的握手被拒、无 Origin 的握手放行——都不算证据（无 Origin
+    ///    的握手可能是网页的 no-cors 探测）；
+    /// ③ 扩展 Origin 的握手即置位；
+    /// ④ 无 Origin 但带口令的请求同样置位——部分环境下 service worker 的
+    ///    fetch 不带 Origin，只认握手会让安装引导赖着不走；
+    /// ⑤ 时间戳落库，并在新实例启动时恢复（重启后插件没来握手，仍是「装过」）。
+    #[test]
+    fn extension_seen_marks_only_real_extension_contact() {
+        let _seq = COLLECT_TEST_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+        let library = std::env::temp_dir().join(format!("mofang-collect-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&library).unwrap();
+        let (app, origin, _token) = setup(&library);
+        let address = origin.trim_start_matches("http://").to_string();
+        let seen = |app: &tauri::AppHandle<tauri::test::MockRuntime>| {
+            super::get_collect_server_info(app.state()).extension_seen_at_ms
+        };
+        let hello = |origin_header: Option<&str>| http_request_raw(&address, origin_header, "GET", "/collect/hello", None).0;
+
+        // ① 初始：从未。
+        assert_eq!(seen(&app), None);
+        // ② 网页来源被拒；无 Origin 的握手放行但不置位。
+        assert_eq!(hello(Some("https://evil.example")), 403);
+        assert_eq!(hello(None), 200);
+        assert_eq!(seen(&app), None, "无 Origin 的握手证明不了装了插件");
+        // ③ 扩展 Origin 握手：置位。
+        assert_eq!(hello(Some("chrome-extension://akkmopankmolledfajbgpiiddjjjmjko")), 200);
+        let first = seen(&app).expect("扩展握手后应置位");
+        assert!(first > 0, "检测时刻应为 epoch ms");
+        // 再来一次只刷新时间，不改语义。
+        assert!(seen(&app).is_some());
+
+        // ④ 另起一个实例：带口令的无 Origin 请求同样置位。
+        let (app_fetched, origin_fetched, token_fetched) = setup(&library);
+        assert_eq!(seen(&app_fetched), None);
+        let (status, _) = http_request(
+            &origin_fetched,
+            "GET",
+            &format!("/collect/ping?token={token_fetched}"),
+            None,
+        );
+        assert_eq!(status, 200);
+        let fetched = seen(&app_fetched).expect("带口令的无 Origin 请求来自已配对的扩展");
+        assert!(fetched > 0);
+        // ⑤ 落库值与内存值一致；新实例启动即带旧时间戳。
+        let stored = crate::db::get_setting_sync(&app_fetched, SEEN_KEY)
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        assert_eq!(stored, Some(fetched));
+        let (app_restored, _, _) = setup_with(&library, &[(SEEN_KEY, "1700000000000")]);
+        assert_eq!(seen(&app_restored), Some(1_700_000_000_000));
         let _ = std::fs::remove_dir_all(&library);
     }
 

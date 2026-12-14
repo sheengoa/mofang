@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 function readSource(path: string) {
   // Windows 检出（autocrlf）下源码为 CRLF，统一归一为 LF 再断言。
@@ -528,6 +528,7 @@ describe("integration regressions", () => {
     const cardSource = readSource("../pages/ResourcePage/fileView/ResourceCard.tsx");
     const detailPageSource = readSource("../pages/ResourcePage/detail/ResourceDetailPage.tsx");
     const config = JSON.parse(readSource("../../src-tauri/tauri.conf.json")) as {
+      build: { beforeBundleCommand: string };
       app: { security: { csp: string; assetProtocol: { enable: boolean } } };
       bundle: { targets: string[]; resources: Record<string, string> };
     };
@@ -623,7 +624,25 @@ describe("integration regressions", () => {
     // Linux 专属打包配置拆到 tauri.linux.conf.json。ffmpeg 资源目录随包
     // 分发不变（视频首帧/尾帧节点 2026-11-01，二进制本体不入库、缺失时
     // 退回 PATH）。
-    expect(config.bundle.resources).toEqual({ "resources/ffmpeg": "ffmpeg" });
+    //
+    // 浏览器扩展目录同走随包资源（2026-12-13）：插件产物由
+    // scripts/build-extension.mjs 镜像到 src-tauri/resources/extension/，
+    // 设置页安装引导指向它——此前插件只以 zip 挂在 Release，装了安装包的
+    // 用户在应用内找不到。三处契约一并钉住：
+    // ① 资源映射在（否则材料齐全却不随包，ffmpeg 许可材料同款事故）；
+    // ② 打包前必须先编译插件——extension/dist 不入库，CI 的 build job
+    //    并不编译它，漏了这步安装包里就只有占位文件；
+    // ③ 落位目录靠入库的占位 .gitignore 常驻——tauri-build 在一切 cargo
+    //    命令下校验资源路径存在，删掉它，干净检出的 cargo check / test
+    //    即失败（Windows gate 不编译插件，首当其冲）。
+    expect(config.bundle.resources).toEqual({
+      "resources/ffmpeg": "ffmpeg",
+      "resources/extension": "extension",
+    });
+    expect(config.build.beforeBundleCommand).toBe("pnpm bundle:extension");
+    expect(
+      existsSync(new URL("../../src-tauri/resources/extension/.gitignore", import.meta.url)),
+    ).toBe(true);
     const linuxConfig = JSON.parse(
       readSource("../../src-tauri/tauri.linux.conf.json"),
     ) as {

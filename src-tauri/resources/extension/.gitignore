@@ -1,0 +1,8 @@
+# 浏览器扩展随包落位目录（占位）：内容是构建产物，由 scripts/build-extension.mjs
+# 从 extension/dist 镜像过来，不入库。
+#
+# 目录必须随仓库常驻：tauri.conf.json 的 bundle.resources 把它映射进安装包，
+# 而 tauri-build 在一切 cargo 命令（check / test / build）下校验资源路径存在——
+# 干净检出时目录缺失即构建失败。产物缺失时应用内安装引导会提示下载插件包。
+*
+!.gitignore

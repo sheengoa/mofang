@@ -974,6 +974,8 @@ pub fn run() {
             ingest::collect::get_collect_server_info,
             ingest::collect::collect_submit_manual,
             ingest::collect::collect_recent_tasks,
+            ingest::extension_install::get_extension_dir,
+            ingest::extension_install::open_extension_dir,
             ingest::lan_share::get_lan_share_info,
             ingest::lan_share::set_lan_share_enabled,
             ingest::lan_share::set_lan_share_port,

@@ -1402,3 +1402,99 @@
   font-size: var(--text-xs);
   line-height: 1.6;
 }
+
+/* ── 采集设置卡（浏览器扩展）：安装引导面板——三步侧载 + 复制地址 / 打开
+   插件目录两个动作。序号圆标由 JSX 渲染（不走 CSS 生成内容，守卫规则 24）。 */
+.settings-extension-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--separator);
+}
+
+.settings-extension-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.settings-extension-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-extension-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.settings-extension-num {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 0.5px;
+  border-radius: 8px;
+  background: var(--accent, #7c9cff);
+  color: #fff;
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  line-height: 16px;
+  text-align: center;
+}
+
+.settings-extension-step-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-extension-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 扩展管理页地址：复制按钮 + 明文地址各一行（地址可选中，复制失败也有出路）。 */
+.settings-extension-addresses {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-extension-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-extension-address .ui-btn {
+  flex-shrink: 0;
+}
+
+/* 随包目录缺失的原因行（出路是重新安装，无下载入口）。 */
+.settings-extension-guide .ui-error {
+  margin-top: 0;
+}
+
+.settings-extension-path {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
