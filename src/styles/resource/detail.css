@@ -22,49 +22,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  /* 上下内边距须容得下白卡按钮的阴影光晕（实测向下可见延伸 ~11px）：
-     光晕一旦越过头部底边线，会被其后不透明正文区盖压、终止于分隔线上，
-     视觉上按钮被「腰斩」（125% DPI 下尤为明显）。13px 全天候容纳光晕。 */
-  min-height: 58px;
-  padding: 13px 14px;
+  /* 上下/左右内边距均须容得下浮起白卡按钮的阴影光晕（常态 ~11px、悬停
+     ~16px）：光晕越过头部边界会被外层面板或正文区硬切；14px 16px 同时
+     与主窗口其他页面的 panel-window-body 内边距对齐。 */
+  min-height: 60px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--separator);
   background: var(--card-inner-bg);
-}
-
-/* 返回键：浮起白卡——与 resource-secondary-button（打开所在位置等）同族，
-   资源/剪藏/话术详情头部与回收站头部四处返回统一语言。 */
-.resource-back-button {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: var(--btn-card-shadow);
-  transition: box-shadow 0.15s ease;
-}
-
-.resource-back-button:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.resource-back-button:active {
-  transform: scale(0.97);
-}
-
-.resource-back-button svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
 }
 
 .resource-detail-actions {
@@ -72,58 +36,6 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-
-.resource-detail-delete {
-  /* 覆盖基类 27px 固定高：与同行 32px 次级按钮同高同轴（27px 居中会造成
-     底边错位 + 分数 DPI 下的半像素模糊）。 */
-  height: 32px;
-  width: auto;
-  gap: 5px;
-  padding: 0 8px;
-  border: 0;
-  background: var(--btn-card-bg);
-  color: var(--danger);
-  box-shadow: var(--btn-card-shadow);
-  transition: box-shadow 0.15s ease;
-}
-
-.resource-detail-delete:hover {
-  background: var(--btn-card-bg);
-  border-color: transparent;
-  color: var(--danger);
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-/* 正文编辑保存按钮：强调色主按钮，与次要按钮（放弃）形成主次区分。 */
-/* 正文编辑保存按钮：白卡 + accent 文字，与对话框主按钮同语言。 */
-.resource-primary-button {
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--btn-card-bg);
-  color: var(--accent);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: box-shadow 0.15s ease, opacity 0.15s ease;
-  box-shadow: var(--btn-card-shadow);
-}
-
-.resource-primary-button:hover:not(:disabled) {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.resource-primary-button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .resource-content-saved {
@@ -620,12 +532,6 @@
 
 .resource-detail-truncated-hint > span:first-of-type {
   flex: 1;
-}
-
-.resource-detail-truncated-hint .resource-text-external-open {
-  flex-shrink: 0;
-  padding: 4px 10px;
-  font-size: var(--text-xs);
 }
 
 .resource-text-external-failed {

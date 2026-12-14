@@ -565,7 +565,7 @@ export default function PhrasePage() {
   // PhraseDialog（文件短语在详情页只读，备注经编辑弹窗变更）。
   if (viewingPhrase && viewingRecord) {
     return (
-      <div className="phrase-page">
+      <>
         <ResourceDetailPage
           record={viewingRecord}
           typeLabel={getKindLabel}
@@ -607,7 +607,7 @@ export default function PhrasePage() {
             onCancel={() => setConfirmState(null)}
           />
         )}
-      </div>
+      </>
     );
   }
 

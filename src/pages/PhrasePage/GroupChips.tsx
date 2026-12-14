@@ -130,13 +130,13 @@ export function GroupChips({
             {Icons.edit}
           </button>
           {selectedGroupId && onAddPhrase && (
-            <button className="phrase-add-btn" onClick={onAddPhrase}>
+            <button className="ui-card-btn" onClick={onAddPhrase}>
               {Icons.add}
               <span>{addPhraseLabel || t("phrases.newPhrase")}</span>
             </button>
           )}
           {canSelect && (
-            <button className="phrase-add-btn selection-mode-btn" onClick={onStartSelection}>
+            <button className="ui-card-btn selection-mode-btn" onClick={onStartSelection}>
               {Icons.check}
               <span>{t("common.select")}</span>
             </button>

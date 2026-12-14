@@ -585,7 +585,7 @@ export default function ProjectLibraryPanel({
                   </button>
                   <button
                     type="button"
-                    className="project-dialog-btn primary"
+                    className="ui-card-btn"
                     disabled={!draft.name.trim()}
                     onClick={() => void handleSave()}
                   >

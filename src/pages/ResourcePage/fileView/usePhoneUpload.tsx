@@ -202,7 +202,7 @@ export function usePhoneUpload(options: {
     <button
       type="button"
       ref={buttonRef}
-      className={`resource-secondary-button resource-phone-button${open ? " active" : ""}`}
+      className={`ui-card-btn resource-phone-button${open ? " active" : ""}`}
       onClick={() => (open ? setOpen(false) : openPopover())}
       aria-expanded={open}
       aria-haspopup="dialog"

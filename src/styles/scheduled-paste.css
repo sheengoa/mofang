@@ -1,29 +1,20 @@
 /* 定时粘贴域样式：剪切板页时钟入口与任务管理对话框。浮层结构复用全局
    dialog-*（dialog.css），这里只补列表行与徽标。 */
 
-/* ── 剪切板页时钟入口 ─────────────────────────────────────── */
+/* ── 剪切板页时钟入口（视觉走 ui-card-btn 唯一基准，与同行新建/选择同高同阴影） ── */
 .scheduled-paste-entry {
   position: relative;
-  display: flex;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--card-border);
-  border-radius: 8px;
-  background: var(--bg-card);
+  width: 32px;
+  padding: 0;
   color: var(--text-secondary);
-  cursor: pointer;
 }
 
 .scheduled-paste-entry svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 .scheduled-paste-entry:hover {
-  background: var(--chip-hover-bg);
   color: var(--text-primary);
 }
 
@@ -151,31 +142,6 @@
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-}
-
-/* 行内动作键（取消任务/重新调度/删除/快捷重调）：浮起白卡——与回收站
-   行内按钮（恢复/彻底删除）同语言；删除以红字保留危险语义。 */
-.scheduled-paste-action {
-  min-height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: var(--btn-card-shadow);
-  transition: box-shadow 0.15s ease;
-}
-
-.scheduled-paste-action:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.scheduled-paste-action.is-danger {
-  color: var(--danger, #e5484d);
 }
 
 .scheduled-paste-reschedule {

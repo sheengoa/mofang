@@ -23,7 +23,7 @@ export function PhoneUploadPanel(props: {
       {!props.enabled && (
         <div className="resource-phone-off">
           <p>{t("resources.phoneUploadDisabledNote")}</p>
-          <button type="button" className="resource-secondary-button" onClick={props.onEnable} disabled={props.enabling}>
+          <button type="button" className="ui-card-btn" onClick={props.onEnable} disabled={props.enabling}>
             {Icons.scan}
             <span>{props.enabling ? t("resources.phoneUploadEnabling") : t("resources.phoneUploadEnable")}</span>
           </button>
@@ -45,10 +45,10 @@ export function PhoneUploadPanel(props: {
             <div className="resource-phone-side">
               <code className="resource-phone-url" title={props.url}>{props.url}</code>
               <div className="resource-phone-actions">
-                <button type="button" className="resource-secondary-button" onClick={props.onCopy}>
+                <button type="button" className="ui-card-btn" onClick={props.onCopy}>
                   {props.copied ? t("common.copied") : t("common.copy")}
                 </button>
-                <button type="button" className="resource-secondary-button" onClick={props.onRegenerate}>
+                <button type="button" className="ui-card-btn" onClick={props.onRegenerate}>
                   {t("resources.phoneUploadRegenerate")}
                 </button>
               </div>

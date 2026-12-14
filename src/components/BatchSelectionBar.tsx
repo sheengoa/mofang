@@ -69,7 +69,7 @@ export default function BatchSelectionBar({
       <div className="batch-selection-actions">
         {onMoveTop && (
           <button
-            className="batch-move-btn"
+            className="ui-card-btn ui-card-btn-sm"
             type="button"
             disabled={selectedCount === 0 || busy}
             onClick={onMoveTop}
@@ -80,7 +80,7 @@ export default function BatchSelectionBar({
         )}
         {onPin && (
           <button
-            className="batch-move-btn"
+            className="ui-card-btn ui-card-btn-sm"
             type="button"
             disabled={selectedCount === 0 || busy}
             onClick={onPin}
@@ -90,7 +90,7 @@ export default function BatchSelectionBar({
         )}
         {onUnpin && (
           <button
-            className="batch-move-btn"
+            className="ui-card-btn ui-card-btn-sm"
             type="button"
             disabled={selectedCount === 0 || busy}
             onClick={onUnpin}
@@ -100,7 +100,7 @@ export default function BatchSelectionBar({
         )}
         {onTag && (
           <button
-            className="batch-move-btn"
+            className="ui-card-btn ui-card-btn-sm"
             type="button"
             disabled={selectedCount === 0 || busy}
             onClick={onTag}
@@ -110,7 +110,7 @@ export default function BatchSelectionBar({
         )}
         {onMove && (
           <button
-            className="batch-move-btn"
+            className="ui-card-btn ui-card-btn-sm"
             type="button"
             disabled={selectedCount === 0 || busy}
             onClick={onMove}
@@ -121,7 +121,7 @@ export default function BatchSelectionBar({
         )}
         {onRestore && (
           <button
-            className="batch-move-btn"
+            className="ui-card-btn ui-card-btn-sm"
             type="button"
             disabled={selectedCount === 0 || busy}
             onClick={onRestore}
@@ -131,7 +131,7 @@ export default function BatchSelectionBar({
           </button>
         )}
         <button
-          className="batch-delete-btn"
+          className="ui-card-btn ui-card-btn-sm ui-card-btn-danger"
           type="button"
           disabled={selectedCount === 0 || busy}
           onClick={onDelete}
@@ -139,7 +139,7 @@ export default function BatchSelectionBar({
           {busy ? <span className="batch-selection-spinner" aria-hidden="true" /> : Icons.delete}
           <span>{busy ? resolvedBusyLabel : t("common.delete")}</span>
         </button>
-        <button className="batch-cancel-btn" type="button" onClick={onCancel} disabled={busy}>
+        <button className="ui-card-btn ui-card-btn-sm" type="button" onClick={onCancel} disabled={busy}>
           {t("common.cancel")}
         </button>
       </div>

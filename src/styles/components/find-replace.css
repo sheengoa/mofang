@@ -92,20 +92,13 @@
   font-weight: 600;
 }
 
-/* 执行替换：白卡主操作——与工具栏按钮同语言 */
-.find-replace-submit {
-  white-space: nowrap;
-  border: 0;
+/* 执行替换：白卡主操作——视觉走 ui-card-btn 唯一基准，嵌套选择器确保
+   特异性高于后加载的 ui.css .ui-card-btn-sm，仅微调行内 26px 紧凑尺寸 */
+.find-replace-bar .find-replace-submit {
+  min-height: 26px;
   padding: 0 8px;
-  height: 26px;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-}
-
-.find-replace-btn.find-replace-submit:hover:not(:disabled) {
-  background: var(--btn-card-bg);
-  box-shadow: var(--btn-card-shadow-hover);
+  border-radius: 6px;
+  gap: 3px;
 }
 
 /* 交换按钮：两行左侧交界悬浮圆钮，点击对调查找/替换输入框内容 */

@@ -58,9 +58,9 @@ export function SceneFormDialog({
           onChange={(locationId) => setSceneForm({ ...sceneForm, locationId })}
         />
       </label>
-      <div className="pc-dialog-foot">
-        <button type="button" onClick={() => setSceneForm(null)}>{t("common.cancel")}</button>
-        <button type="button" className="primary" onClick={submitSceneForm}>{t("common.save")}</button>
+      <div className="dialog-actions pc-dialog-foot">
+        <button type="button" className="dialog-btn secondary" onClick={() => setSceneForm(null)}>{t("common.cancel")}</button>
+        <button type="button" className="dialog-btn save" onClick={submitSceneForm}>{t("common.save")}</button>
       </div>
     </div>
   </PortalMask>
@@ -103,9 +103,9 @@ export function ShotFormDialog({
           onChange={(event) => setShotForm({ ...shotForm, dialogue: event.target.value })}
         />
       </label>
-      <div className="pc-dialog-foot">
-        <button type="button" onClick={() => setShotForm(null)}>{t("common.cancel")}</button>
-        <button type="button" className="primary" onClick={submitShotForm}>{t("common.save")}</button>
+      <div className="dialog-actions pc-dialog-foot">
+        <button type="button" className="dialog-btn secondary" onClick={() => setShotForm(null)}>{t("common.cancel")}</button>
+        <button type="button" className="dialog-btn save" onClick={submitShotForm}>{t("common.save")}</button>
       </div>
     </div>
   </PortalMask>

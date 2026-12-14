@@ -57,7 +57,7 @@ export const LibrarySettingsPopover = forwardRef<
       <div className="resource-settings-actions">
         <button
           type="button"
-          className="resource-secondary-button"
+          className="ui-card-btn"
           onClick={props.onChangeLibraryPath}
           disabled={props.libraryPathLoading || props.libraryPathChanging}
         >

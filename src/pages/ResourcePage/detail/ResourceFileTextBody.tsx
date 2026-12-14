@@ -196,7 +196,7 @@ export function ResourceFileTextBody({
           )}
           <button
             type="button"
-            className="resource-secondary-button resource-text-external-open"
+            className="ui-card-btn ui-card-btn-sm resource-text-external-open"
             onClick={onOpenExternal}
           >
             {t("resources.openInSystemApp")}

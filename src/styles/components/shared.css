@@ -272,38 +272,9 @@
   background: var(--seg-track-bg);
 }
 
-.resource-new-button,
-.resource-secondary-button {
-  min-height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, transform 0.15s ease;
-}
-
-.resource-settings-popover .resource-secondary-button:disabled {
+.resource-settings-popover .ui-card-btn:disabled {
   cursor: wait;
   opacity: 0.65;
-}
-
-.resource-new-button:active,
-.resource-secondary-button:active {
-  transform: scale(0.97);
-}
-
-.resource-new-button svg,
-.resource-secondary-button svg {
-  width: 14px;
-  height: 14px;
 }
 
 .resource-card-preview > .resource-thumb-blur,
@@ -354,29 +325,6 @@
 .resource-card-file-image.resource-media-fallback {
   min-height: 0;
   flex-direction: column;
-}
-
-/* 页面级次级按钮（回收站/资源库设置/详情页动作等）：与主按钮同为浮起白卡；
-   对话框内「取消」保留软灰以区分主次（.dialog-btn.secondary）。 */
-.resource-secondary-button {
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-}
-
-.resource-secondary-button:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-/* 主按钮（新建等）：浮起白卡——与分段槽选中态同语言的唯一强调 */
-.resource-new-button {
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-}
-
-.resource-new-button:hover {
-  box-shadow: var(--btn-card-shadow-hover);
 }
 
 .resource-segments {
@@ -448,15 +396,6 @@
 
 .resource-media-player-fallback {
   flex-direction: column;
-}
-
-.resource-media-open-button {
-  min-height: 29px;
-}
-
-.resource-media-open-button svg {
-  width: 14px;
-  height: 14px;
 }
 
 .resource-media-player {

@@ -532,17 +532,6 @@
 }
 .pc-dialog input:focus,
 .pc-dialog textarea:focus { border-color: var(--card-glow); }
-.pc-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
-.pc-dialog-foot button {
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 7px;
-  background: var(--chip-bg);
-  color: var(--text-primary);
-  font-size: 12px;
-}
-.pc-dialog-foot button:hover { background: var(--chip-hover-bg); }
-.pc-dialog-foot button.primary { background: var(--text-primary); color: var(--bg-primary); }
-.pc-dialog-foot button.primary:hover { opacity: 0.88; }
+.pc-dialog-foot { margin-top: 2px; }
 
 /* 画布内的视频封面：撑满节点盒 */

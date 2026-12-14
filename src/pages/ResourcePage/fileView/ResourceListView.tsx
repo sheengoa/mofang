@@ -109,7 +109,7 @@ export function ResourceListView(props: ResourceListViewProps) {
           {!isSelecting && filteredRecords.length > 0 && (
             <button
               type="button"
-              className="phrase-add-btn selection-mode-btn resource-selection-button"
+              className="ui-card-btn ui-card-btn-sm selection-mode-btn resource-selection-button"
               onClick={onStartSelection}
             >
               {Icons.check}
@@ -151,7 +151,7 @@ export function ResourceListView(props: ResourceListViewProps) {
           <span>{t("resources.modeResourceHint")}</span>
           {phoneUploadEmptyCardElement}
           {hasMore && (
-            <button type="button" className="resource-secondary-button" onClick={onLoadMore}>
+            <button type="button" className="ui-card-btn" onClick={onLoadMore}>
               {t("resources.loadMore")}
             </button>
           )}
@@ -206,7 +206,7 @@ export function ResourceListView(props: ResourceListViewProps) {
             ))}
           </div>
           {hasMore && (
-            <button type="button" className="clipboard-load-more" onClick={onLoadMore}>
+            <button type="button" className="ui-card-btn clipboard-load-more" onClick={onLoadMore}>
               {t("resources.loadMore")}
             </button>
           )}

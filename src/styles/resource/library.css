@@ -25,20 +25,6 @@
   min-width: 0;
 }
 
-
-
-.resource-new-button {
-  min-height: 32px;
-  flex-shrink: 0;
-}
-
-/* 工具栏次级按钮与新建按钮同为 32px，与搜索框、分段槽等高对齐 */
-.resource-settings-button,
-.resource-trash-button {
-  flex-shrink: 0;
-  min-height: 32px;
-}
-
 .resource-settings-popover {
   position: absolute;
   top: 46px;
@@ -232,7 +218,7 @@
   gap: 7px;
 }
 
-.resource-settings-actions .resource-secondary-button {
+.resource-settings-actions .ui-card-btn {
   flex: 1;
 }
 
@@ -747,11 +733,6 @@
   flex-shrink: 0;
 }
 
-.resource-selection-button {
-  min-height: 28px;
-  padding: 4px 10px;
-}
-
 .resource-list-heading h2 {
   overflow: hidden;
   color: var(--text-primary);
@@ -771,7 +752,9 @@
   min-height: 0;
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 0 2px 12px;
+  /* 与 clipboard-list / phrase-list 同口径：左右借位防卡片四边投影被滚动框切平。 */
+  margin: 0 -10px;
+  padding: 6px 10px 16px;
   scrollbar-width: thin;
   /* 浏览器原生 scroll anchoring 与自研滚动锚点机制打架：详情往返恢复
      期间（utils/scrollAnchor 收敛循环逐帧对位）原生机制会把程序性
@@ -836,8 +819,5 @@
 }
 
 .resource-tag-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
   margin-top: 14px;
 }

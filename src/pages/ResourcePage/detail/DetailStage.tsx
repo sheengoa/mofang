@@ -114,7 +114,7 @@ export function DetailStage(props: DetailStageProps) {
               <div className="resource-detail-error" role="alert">
                 <strong>{t("resources.detailError")}</strong>
                 {errorReason && <span>{errorReason}</span>}
-                <button type="button" className="resource-secondary-button" onClick={onBack}>
+                <button type="button" className="ui-card-btn" onClick={onBack}>
                   {t("resources.backToLibrary")}
                 </button>
               </div>
@@ -168,7 +168,7 @@ export function DetailStage(props: DetailStageProps) {
                   </span>
                   <button
                     type="button"
-                    className="resource-secondary-button resource-version-restore"
+                    className="ui-card-btn ui-card-btn-sm ui-card-btn-accent"
                     disabled={historyBusy}
                     onClick={() => void handleRestoreVersion()}
                   >
@@ -176,7 +176,7 @@ export function DetailStage(props: DetailStageProps) {
                   </button>
                   <button
                     type="button"
-                    className="resource-secondary-button"
+                    className="ui-card-btn ui-card-btn-sm"
                     disabled={historyBusy}
                     onClick={() => setPreviewEntry(null)}
                   >

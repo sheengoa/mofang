@@ -122,7 +122,7 @@ export default function ScheduledPasteManagerDialog({ onClose }: { onClose: () =
                   {task.status === "pending" && (
                     <button
                       type="button"
-                      className="scheduled-paste-action"
+                      className="ui-card-btn ui-card-btn-sm"
                       onClick={() => setConfirmTarget(task)}
                     >
                       {t("scheduledPaste.cancelTask")}
@@ -131,7 +131,7 @@ export default function ScheduledPasteManagerDialog({ onClose }: { onClose: () =
                   {(task.status === "missed" || task.status === "failed") && (
                     <button
                       type="button"
-                      className="scheduled-paste-action"
+                      className="ui-card-btn ui-card-btn-sm"
                       onClick={() =>
                         setRescheduleId((current) => (current === task.id ? null : task.id))
                       }
@@ -142,7 +142,7 @@ export default function ScheduledPasteManagerDialog({ onClose }: { onClose: () =
                   {task.status !== "pending" && (
                     <button
                       type="button"
-                      className="scheduled-paste-action is-danger"
+                      className="ui-card-btn ui-card-btn-sm ui-card-btn-danger"
                       onClick={() => void deleteTask(task.id).catch((e) => {
                         setError(e instanceof Error ? e.message : String(e));
                       })}
@@ -157,7 +157,7 @@ export default function ScheduledPasteManagerDialog({ onClose }: { onClose: () =
                       <button
                         key={preset.minutes}
                         type="button"
-                        className="scheduled-paste-action"
+                        className="ui-card-btn ui-card-btn-sm"
                         onClick={() => void handleReschedule(task, Date.now() + preset.minutes * 60_000)}
                       >
                         {t(preset.labelKey)}

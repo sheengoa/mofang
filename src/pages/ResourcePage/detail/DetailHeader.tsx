@@ -47,7 +47,7 @@ export function DetailHeader(props: DetailHeaderProps) {
   const { contentEditing, contentSaving, contentDirty, startContentEdit, cancelContentEdit, handleSaveContent } = edit;
   return (
       <header className="resource-detail-header">
-        <button type="button" className="resource-back-button" onClick={onBack}>
+        <button type="button" className="ui-card-btn resource-back-button" onClick={onBack}>
           {Icons.arrowLeft}
           <span>{backLabel ?? t("resources.backToLibrary")}</span>
         </button>
@@ -55,7 +55,7 @@ export function DetailHeader(props: DetailHeaderProps) {
           {kind === "text" && !contentEditing && !previewEntry && (
             <button
               type="button"
-              className="resource-secondary-button"
+              className="ui-card-btn"
               onClick={() => {
                 // 旧正文的划选区间对新内容可能失效，刷新即清。
                 setAnnSelection(null);
@@ -81,7 +81,7 @@ export function DetailHeader(props: DetailHeaderProps) {
             >
               <button
                 type="button"
-                className={`resource-secondary-button${historyOpen ? " active" : ""}`}
+                className={`ui-card-btn${historyOpen ? " active" : ""}`}
                 onClick={toggleHistory}
                 aria-haspopup="dialog"
                 aria-expanded={historyOpen}
@@ -160,7 +160,7 @@ export function DetailHeader(props: DetailHeaderProps) {
           {contentEditable && !contentEditing && (
             <button
               type="button"
-              className="resource-secondary-button"
+              className="ui-card-btn"
               onClick={startContentEdit}
             >
               {Icons.edit}
@@ -171,7 +171,7 @@ export function DetailHeader(props: DetailHeaderProps) {
             <>
               <button
                 type="button"
-                className="resource-secondary-button"
+                className="ui-card-btn"
                 onClick={cancelContentEdit}
                 disabled={contentSaving}
               >
@@ -179,7 +179,7 @@ export function DetailHeader(props: DetailHeaderProps) {
               </button>
               <button
                 type="button"
-                className="resource-primary-button"
+                className="ui-card-btn ui-card-btn-accent"
                 onClick={() => void handleSaveContent()}
                 disabled={contentSaving || !contentDirty}
               >
@@ -196,7 +196,7 @@ export function DetailHeader(props: DetailHeaderProps) {
           {record.resource_missing && onTrace && (
             <button
               type="button"
-              className="resource-primary-button"
+              className="ui-card-btn ui-card-btn-accent"
               onClick={() => onTrace(record)}
             >
               {Icons.search}
@@ -206,7 +206,7 @@ export function DetailHeader(props: DetailHeaderProps) {
           {revealPath && (
             <button
               type="button"
-              className="resource-secondary-button"
+              className="ui-card-btn"
               onClick={() => void revealResourceFile(revealPath).catch(() => {})}
               disabled={Boolean(record.resource_missing)}
               title={record.resource_missing ? t("resources.openLocationMissingDisabled") : undefined}
@@ -215,7 +215,7 @@ export function DetailHeader(props: DetailHeaderProps) {
               <span>{t("resources.openLocation")}</span>
             </button>
           )}
-          <button type="button" className="resource-delete-button resource-detail-delete" onClick={() => onDelete(record.id)}>
+          <button type="button" className="ui-card-btn ui-card-btn-danger resource-detail-delete" onClick={() => onDelete(record.id)}>
             {Icons.delete}
             <span>{t("common.delete")}</span>
           </button>

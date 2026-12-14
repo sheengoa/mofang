@@ -183,8 +183,8 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
   return (
     <div className="trash-panel">
       <div className="trash-head">
-        {/* 与详情页返回键同款（resource-back-button）：纯图标曾是折叠控件观感 */}
-        <button type="button" className="resource-back-button" onClick={onBack}>
+        {/* 与详情页返回键同款（ui-card-btn 唯一基准，resource-back-button 为语义钩子） */}
+        <button type="button" className="ui-card-btn resource-back-button" onClick={onBack}>
           {Icons.arrowLeft}
           <span>{t("resources.backToLibrary")}</span>
         </button>
@@ -194,7 +194,7 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
         {items !== null && items.length > 0 && !selectionMode && (
           <button
             type="button"
-            className="trash-select-btn"
+            className="ui-card-btn"
             onClick={() => {
               setSelectionMode(true);
               setSelectedIds([]);
@@ -206,7 +206,7 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
         )}
         <button
           type="button"
-          className="trash-danger-btn"
+          className="ui-card-btn ui-card-btn-danger"
           disabled={busy || !items || items.length === 0}
           onClick={() => setConfirmPurgeAll(true)}
         >
@@ -295,7 +295,7 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
                   <>
                     <button
                       type="button"
-                      className="trash-row-btn"
+                      className="ui-card-btn ui-card-btn-sm"
                       disabled={busy}
                       onClick={() => {
                         if (item.has_file) {
@@ -309,7 +309,7 @@ export function TrashPanel({ onBack }: { onBack: () => void }) {
                     </button>
                     <button
                       type="button"
-                      className="trash-row-btn trash-row-danger"
+                      className="ui-card-btn ui-card-btn-sm ui-card-btn-danger"
                       disabled={busy}
                       onClick={() => setConfirmPurgeItem(item)}
                     >

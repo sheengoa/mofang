@@ -19,7 +19,7 @@ export function MissingActionBar(props: MissingActionBarProps) {
       <span className="resource-missing-bar-grow" />
       <button
         type="button"
-        className="resource-missing-bar-btn"
+        className="ui-card-btn ui-card-btn-sm"
         disabled={props.recheckRunning}
         onClick={props.onRecheck}
       >
@@ -28,7 +28,7 @@ export function MissingActionBar(props: MissingActionBarProps) {
       </button>
       <button
         type="button"
-        className="resource-missing-bar-btn is-danger"
+        className="ui-card-btn ui-card-btn-sm ui-card-btn-danger"
         disabled={props.count === 0}
         onClick={props.onCleanup}
       >

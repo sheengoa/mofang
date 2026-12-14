@@ -113,7 +113,7 @@ export function useResourceDupes({
   const dupesSettingsButtonElement = (
     <button
       type="button"
-      className="resource-secondary-button"
+      className="ui-card-btn"
       onClick={() => void openDupes()}
     >
       {Icons.copy}

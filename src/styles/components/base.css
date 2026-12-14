@@ -292,63 +292,6 @@ input:focus-visible + .selection-checkbox {
   gap: 6px;
 }
 
-/* 批量选择条动作按钮：浮起白卡——与其他动作按钮同语言；
-   删除以红字保留危险语义，转圈按白卡底取色。 */
-.batch-delete-btn,
-.batch-move-btn,
-.batch-cancel-btn {
-  height: 27px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 0;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: box-shadow 0.15s ease;
-}
-
-.batch-delete-btn:hover,
-.batch-move-btn:hover,
-.batch-cancel-btn:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.batch-move-btn {
-  color: var(--text-primary);
-}
-
-.batch-move-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.batch-move-btn svg {
-  width: 13px;
-  height: 13px;
-}
-
-.batch-delete-btn {
-  color: var(--danger);
-}
-
-.batch-delete-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.batch-delete-btn svg {
-  width: 13px;
-  height: 13px;
-}
-
 .batch-selection-spinner {
   width: 13px;
   height: 13px;
@@ -357,11 +300,6 @@ input:focus-visible + .selection-checkbox {
   border-top-color: var(--danger);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
-}
-
-.batch-cancel-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 

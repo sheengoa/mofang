@@ -215,7 +215,7 @@ export default function ProjectPromptPanel({ onClose }: { onClose: () => void })
                 </button>
                 <button
                   type="button"
-                  className="project-dialog-btn primary"
+                  className="ui-card-btn"
                   disabled={!draft.title.trim()}
                   onClick={() => void handleSave()}
                 >

@@ -33,7 +33,7 @@ export const LibraryToolbar = forwardRef<HTMLButtonElement, LibraryToolbarProps>
         </div>
         <button
           type="button"
-          className="resource-secondary-button resource-trash-button"
+          className="ui-card-btn resource-trash-button"
           onClick={props.onToggleTrash}
           aria-pressed={false}
         >
@@ -45,7 +45,7 @@ export const LibraryToolbar = forwardRef<HTMLButtonElement, LibraryToolbarProps>
         <button
           type="button"
           ref={settingsButtonRef}
-          className="resource-secondary-button resource-settings-button"
+          className={`ui-card-btn resource-settings-button${props.settingsOpen ? " active" : ""}`}
           onClick={props.onToggleSettings}
           aria-expanded={props.settingsOpen}
           aria-haspopup="dialog"
@@ -53,7 +53,7 @@ export const LibraryToolbar = forwardRef<HTMLButtonElement, LibraryToolbarProps>
           {Icons.settings}
           <span>{t("resources.librarySettings")}</span>
         </button>
-        <button type="button" className="resource-new-button" onClick={props.onCreate}>
+        <button type="button" className="ui-card-btn resource-new-button" onClick={props.onCreate}>
           {Icons.add}
           <span>{t("resources.new")}</span>
         </button>

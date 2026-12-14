@@ -257,9 +257,11 @@ export default function CanvasPage() {
                 if (e.key === "Escape") setRenaming(null);
               }}
             />
-            <div className="canvas-dialog-actions">
-              <button onClick={() => setRenaming(null)}>{t("common.cancel")}</button>
-              <button className="primary" onClick={() => void submitRename()}>
+            <div className="dialog-actions canvas-dialog-actions">
+              <button type="button" className="dialog-btn secondary" onClick={() => setRenaming(null)}>
+                {t("common.cancel")}
+              </button>
+              <button type="button" className="dialog-btn save" onClick={() => void submitRename()}>
                 {t("common.confirm")}
               </button>
             </div>

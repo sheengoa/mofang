@@ -126,7 +126,7 @@ describe("standalone window chrome", () => {
     expect(pageSource).toContain('className="resource-list-heading-actions"');
     expect(pageSource).not.toContain('t("resources.reorderHint")');
     expect(pageSource).toContain(
-      'className="phrase-add-btn selection-mode-btn resource-selection-button"',
+      'className="ui-card-btn ui-card-btn-sm selection-mode-btn resource-selection-button"',
     );
     expect(pageSource.indexOf("resource-selection-button")).toBeGreaterThan(
       pageSource.indexOf("resource-list-heading-actions"),
@@ -134,10 +134,13 @@ describe("standalone window chrome", () => {
     expect(resourceCss).toContain(".resource-list-heading-main > span");
     expect(resourceCss).not.toContain(".resource-list-heading span");
     expect(resourceCss).not.toContain(".resource-reorder-hint");
-    // 工具栏次级按钮与新建按钮同为 32px，与搜索框（32px）和分段槽等高对齐；
-    // getRule 只能提取组内末位选择器，settings 键成员关系用选择器行断言。
-    expect(resourceCss).toMatch(/\.resource-settings-button,\s*\.resource-trash-button\s*\{/);
-    expect(getRule(resourceCss, ".resource-trash-button")).toContain("min-height: 32px");
+    // 工具栏按钮（回收站/库设置/新建）全部走全局唯一基准 .ui-card-btn（32px），
+    // 与搜索框（32px）和分段槽等高对齐，不再各写局部覆盖。
+    const toolbarSource = readSource("../pages/ResourcePage/fileView/LibraryToolbar.tsx");
+    expect(toolbarSource).toContain('className="ui-card-btn resource-trash-button"');
+    expect(toolbarSource).toContain("ui-card-btn resource-settings-button");
+    expect(toolbarSource).toContain('className="ui-card-btn resource-new-button"');
+    expect(getRule(readStyle("ui.css"), ".ui-card-btn")).toContain("min-height: 32px");
   });
 
   it("keeps the clipboard create action bar standalone", () => {

@@ -152,7 +152,7 @@ export function MediaPlayback({
       <div className="resource-media-fallback media-playback-fallback" role="status">
         {kind === "video" ? Icons.video : Icons.audio}
         <span>{t("resources.mediaUnavailable")}</span>
-        <button type="button" className="resource-secondary-button resource-media-open-button" onClick={() => void openInSystemPlayer()}>
+        <button type="button" className="ui-card-btn resource-media-open-button" onClick={() => void openInSystemPlayer()}>
           {Icons.play}
           <span>{t("resources.openInSystemPlayer")}</span>
         </button>

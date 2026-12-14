@@ -997,8 +997,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
     expect(stale, "IO 豁免清单存在陈旧条目（命令已不再同步做文件 IO）：修复完成后删除对应豁免行").toEqual([]);
   });
 
-  it("规则 33：随包的 FFmpeg 许可材料与固定版本一致，许可证全文保持上游原文", () => {
-    // 回归锚点（2026-12-09）：四个安装包都内置上游的 LGPL 静态 ffmpeg，仓库
+  it("规则 33：随包的 FFmpeg 许可材料与固定版本一致，许可证全文保持上游原文", () => {    // 回归锚点（2026-12-09）：四个安装包都内置上游的 LGPL 静态 ffmpeg，仓库
     // 里却没有任何许可声明——LGPL 要求许可证全文随二进制分发，并指明对应
     // 源码的获取位置。三处易漂移，逐一钉住：
     // ① 声明（THIRD_PARTY_NOTICES.txt）里的版本 / 标签 / 资产 / 哈希 / 上游
@@ -1082,5 +1081,92 @@ describe("架构守卫：领域规则必须全局共享", () => {
       tauriConf.bundle?.resources?.["resources/ffmpeg"],
       "tauri.conf.json 必须把 src-tauri/resources/ffmpeg 映射进安装资源：许可材料要与 ffmpeg 可执行文件一起分发",
     ).toBe("ffmpeg");
+  });
+
+  it("规则 38：浮起白卡动作按钮收口于 ui.css .ui-card-btn 唯一基准，且详情页不被父容器裁切阴影", () => {
+    // 事故锚点（2026-12-14）：①剪切板页根容器 .clipboard-page 写了 overflow: hidden
+    // 且详情分支外包了该容器，导致 ResourceDetailPage 的 margin: -14px -16px 被硬切——
+    // 顶栏「返回列表」左缘、「删除」右缘及整行按钮顶边圆角与阴影全被一刀削平；
+    // ②全应用浮起白卡按钮曾分散在 11 套各自手写的 CSS 类里（如删除键借壳 6px 圆角
+    // 图标按钮、保存键 30px/7px、回收站按钮 22px 矮于同行返回键），改一处不能同步全局。
+    const uiCss = readSource("styles/ui.css");
+    expect(uiCss).toMatch(/\.ui-card-btn\s*\{[^}]*min-height:\s*32px/);
+    expect(uiCss).toMatch(/\.ui-card-btn\s*\{[^}]*box-shadow:\s*var\(--btn-card-shadow\)/);
+    expect(uiCss).toContain(".ui-card-btn-accent");
+    expect(uiCss).toContain(".ui-card-btn-danger");
+    expect(uiCss).toContain(".ui-card-btn-sm");
+
+    // 退役的分散白卡按钮类禁止在任何源码与样式中回潮。
+    const retiredBtnClasses =
+      /\b(?:resource-secondary-button|resource-primary-button|phrase-add-btn|trash-select-btn|trash-danger-btn|trash-row-btn|trash-row-danger|batch-move-btn|batch-delete-btn|batch-cancel-btn|resource-missing-bar-btn|scheduled-paste-action|label-panel-chip-btn)\b/;
+    const retiredOffenders: string[] = [];
+    for (const file of allSources) {
+      if (toPosix(file).includes("/testing/")) continue;
+      const match = retiredBtnClasses.exec(sourceOf(file));
+      if (match) retiredOffenders.push(`${toPosix(file.replace(frontRoot, ""))}: ${match[0]}`);
+    }
+    const stylesDir = join(frontRoot, "styles");
+    const walkCssFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) out.push(...walkCssFiles(full));
+        else if (entry.endsWith(".css")) out.push(full);
+      }
+      return out;
+    };
+    for (const file of walkCssFiles(stylesDir)) {
+      const match = retiredBtnClasses.exec(readFileSync(file, "utf8"));
+      if (match) retiredOffenders.push(`${toPosix(file.replace(frontRoot, ""))}: ${match[0]}`);
+    }
+    expect(
+      retiredOffenders,
+      "浮起白卡动作按钮已统一收口至 ui.css 的 .ui-card-btn 家族，禁止旧分散类名回潮",
+    ).toEqual([]);
+
+    // 详情页顶栏按钮不得再借壳图标删按钮（.resource-delete-button）或各自造盒子。
+    const detailHeader = readSource("pages/ResourcePage/detail/DetailHeader.tsx");
+    expect(detailHeader).not.toContain("resource-delete-button");
+    expect(detailHeader).toContain('className="ui-card-btn resource-back-button"');
+    expect(detailHeader).toContain('className="ui-card-btn ui-card-btn-danger resource-detail-delete"');
+
+    // 主页面根容器与详情页挂载防裁切：.clipboard-page 不得 overflow: hidden，
+    // 且剪切板/快捷输入详情分支与资源页同构（不外包列表根容器）。
+    const clipboardCss = readSource("styles/clipboard.css");
+    const clipboardPageRule = clipboardCss.match(/(?:^|\n)\.clipboard-page\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(clipboardPageRule).not.toContain("overflow: hidden");
+    const clipboardPageTsx = readSource("pages/ClipboardPage/index.tsx");
+    const clipboardDetailBranch = clipboardPageTsx.slice(
+      clipboardPageTsx.indexOf("if (viewingRecord)"),
+      clipboardPageTsx.indexOf("<ResourceDetailPage"),
+    );
+    expect(clipboardDetailBranch).not.toContain('className="clipboard-page"');
+    const phrasePageTsx = readSource("pages/PhrasePage/index.tsx");
+    const phraseDetailBranch = phrasePageTsx.slice(
+      phrasePageTsx.indexOf("if (viewingPhrase && viewingRecord)"),
+      phrasePageTsx.indexOf("<ResourceDetailPage"),
+    );
+    expect(phraseDetailBranch).not.toContain('className="phrase-page"');
+
+    // 三页卡片滚动容器（clipboard/phrase/resource）必须保留左右/顶部阴影呼吸带，
+    // 防止首尾列与顶排卡片阴影被滚动裁切框切平。
+    for (const [styleRel, selector] of [
+      ["styles/clipboard.css", ".clipboard-list"],
+      ["styles/phrases.css", ".phrase-list"],
+      ["styles/resource/library.css", ".resource-list"],
+    ] as const) {
+      const css = readSource(styleRel);
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const block = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+      expect(block, `${styleRel} 的 ${selector} 须保留左右/顶部阴影缓冲带`).toMatch(
+        /padding:\s*6px\s+10px\s+16px/,
+      );
+    }
+
+    // 自由画布与工程画布弹窗按钮统一复用 dialog-btn，禁止回潮私有胶囊蓝底/黑底反色按钮；
+    // 标签弹窗不得再出现不存在的 ui-btn is-primary 失效组合。
+    expect(readSource("styles/canvas/shell.css")).not.toContain(".canvas-dialog-actions button");
+    expect(readSource("styles/project/canvas-extras.css")).not.toContain(".pc-dialog-foot button");
+    expect(readSource("pages/ResourcePage/fileView/ResourceTagDialog.tsx")).not.toContain("ui-btn is-primary");
   });
 });

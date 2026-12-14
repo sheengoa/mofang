@@ -190,13 +190,13 @@ export function ResourceTagDialog({
           </div>
         )}
         {error && <span className="resource-tags-error" role="alert">{error}</span>}
-        <div className="resource-tag-dialog-actions">
-          <button type="button" className="ui-btn" disabled={busy} onClick={onClose}>
+        <div className="dialog-actions resource-tag-dialog-actions">
+          <button type="button" className="dialog-btn secondary" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </button>
           <button
             type="button"
-            className="ui-btn is-primary"
+            className="dialog-btn save"
             disabled={busy}
             onClick={() => void apply()}
           >

@@ -380,8 +380,13 @@
     flex-wrap: wrap;
   }
 
-  .resource-detail-actions > button {
+  .resource-detail-actions > button,
+  .resource-detail-actions > .text-history-anchor {
     flex: 1;
+  }
+
+  .resource-detail-actions > .text-history-anchor > button {
+    width: 100%;
   }
 
   .resource-detail-body {

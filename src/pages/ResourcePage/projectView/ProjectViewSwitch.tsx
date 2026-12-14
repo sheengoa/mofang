@@ -124,7 +124,7 @@ export default function ProjectViewSwitch({ children }: { children?: ReactNode }
         <div className="project-show-pick-wrap" ref={menuRef}>
           <button
             type="button"
-            className="project-show-pick"
+            className="ui-card-btn project-show-pick"
             onClick={() => setMenuOpen((open) => !open)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -235,17 +235,17 @@ export default function ProjectViewSwitch({ children }: { children?: ReactNode }
                 }}
               />
             </div>
-            <div className="project-dialog-foot">
+            <div className="dialog-actions project-dialog-foot">
               <button
                 type="button"
-                className="project-dialog-btn"
+                className="dialog-btn secondary"
                 onClick={() => setNewShowOpen(false)}
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="button"
-                className="project-dialog-btn primary"
+                className="dialog-btn save"
                 disabled={!newShowName.trim()}
                 onClick={() => void handleCreateShow()}
               >
@@ -292,17 +292,17 @@ export default function ProjectViewSwitch({ children }: { children?: ReactNode }
                 }}
               />
             </div>
-            <div className="project-dialog-foot">
+            <div className="dialog-actions project-dialog-foot">
               <button
                 type="button"
-                className="project-dialog-btn"
+                className="dialog-btn secondary"
                 onClick={() => setRenameOpen(false)}
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="button"
-                className="project-dialog-btn primary"
+                className="dialog-btn save"
                 disabled={!renameName.trim()}
                 onClick={() => void handleRenameShow()}
               >

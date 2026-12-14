@@ -72,8 +72,19 @@
   transition: background 0.15s;
 }
 
-.ui-btn:hover {
+.ui-btn:hover:not(:disabled) {
   background: var(--tool-btn-hover-bg);
+}
+
+.ui-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ui-btn:focus-visible,
+.ui-btn-primary:focus-visible,
+.ui-btn-danger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--text-primary) 30%, transparent);
+  outline-offset: 2px;
 }
 
 .ui-btn:disabled {
@@ -87,6 +98,10 @@
 }
 
 .ui-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: 30px;
   padding: 0 16px;
   border: none;
@@ -96,6 +111,7 @@
   font-family: var(--font);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: var(--btn-card-shadow);
   transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
@@ -130,20 +146,114 @@
   align-items: center;
   gap: 5px;
   white-space: nowrap;
-  transition: background 0.15s;
+  transition: background 0.15s, transform 0.15s;
 }
 
-.ui-btn-danger:hover {
+.ui-btn-danger:hover:not(:disabled) {
   background: rgba(255, 59, 48, 0.12);
 }
 
-[data-theme="dark"] .ui-btn-danger:hover {
+[data-theme="dark"] .ui-btn-danger:hover:not(:disabled) {
   background: rgba(255, 59, 48, 0.16);
+}
+
+.ui-btn-danger:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ui-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ui-btn-danger svg {
   width: 13px;
   height: 13px;
+}
+
+/* --- 浮起白卡动作按钮：全应用顶栏/工具栏/列表动作的唯一基准，
+   改一处全应用同步；各业务场景只挂本族类名与修饰符，不再自写盒子/阴影。 --- */
+.ui-card-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--btn-card-bg);
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: var(--btn-card-shadow);
+  transition: background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+
+.ui-card-btn:hover:not(:disabled) {
+  box-shadow: var(--btn-card-shadow-hover);
+}
+
+.ui-card-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ui-card-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--text-primary) 30%, transparent);
+  outline-offset: 2px;
+}
+
+.ui-card-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-card-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.ui-card-btn-accent {
+  color: var(--accent);
+}
+
+.ui-card-btn-danger {
+  color: var(--danger);
+}
+
+/* 弹层展开/面板激活态（改动记录/手机上传/库设置/回收站等白卡触发键共用） */
+.ui-card-btn.active {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+[data-theme="dark"] .ui-card-btn.active {
+  background: var(--accent-bg-strong);
+}
+
+/* 紧凑档：与 .ui-btn（28px/8px）同高同圆角，供批量选择条、缺失条、
+   行内动作与 API Key 标注面板等空间受限处复用。 */
+.ui-card-btn-sm {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  gap: 4px;
+}
+
+.ui-card-btn-sm svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-card-btn {
+    transition: none;
+  }
 }
 
 /* --- 滑杆：轨道 r999 + thumb 18 + 按压缩放（原两处滑杆归一） --- */

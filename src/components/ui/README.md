@@ -15,6 +15,7 @@
 | 软灰按钮 | — | `.ui-btn` | h28，次要动作（测试、录制、更换文件夹、重置） |
 | 凸起主按钮 | — | `.ui-btn-primary` | h30，表单内主操作；SaveBar 通宽保存用 `settings-save-btn`（settings.css，专属形态） |
 | 危险按钮 | — | `.ui-btn-danger` | 红字幽灵，删除类动作 |
+| 浮起白卡按钮 | — | `.ui-card-btn` | h32（紧凑档 `.ui-card-btn-sm` h28，与 `.ui-btn` 等高同圆角），全应用主界面/详情页/回收站/工具栏/批量条/缺失条/定时粘贴等动作按钮的唯一基准；强调、危险、弹层激活态分别叠 `.ui-card-btn-accent` / `.ui-card-btn-danger` / `.active`，禁止各页再手写第二套 `--btn-card-shadow` 白卡按钮 |
 | 滑杆 | — | `.ui-slider` | 轨道 r999 + thumb 18 白 + 按压缩放 1.12；宽度默认 100%，由容器约束 |
 | 说明行 | — | `.ui-sub` | 10.5px secondary，控件/字段下的可见说明 |
 | 错误文字 | — | `.ui-error` | 10.5px danger，表单错误反馈 |

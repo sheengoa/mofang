@@ -92,26 +92,12 @@
   flex-shrink: 0;
 }
 
+/* 剧选择器：视觉走 ui-card-btn 唯一基准，仅保留 trigger 特有约束 */
 .project-show-pick {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   height: 32px;
   padding: 0 10px 0 11px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
   max-width: 220px;
-  box-shadow: var(--btn-card-shadow);
-}
-
-.project-show-pick:hover {
-  box-shadow: var(--btn-card-shadow-hover);
 }
 
 .project-show-pick-icon {
@@ -288,13 +274,13 @@
 }
 
 .project-dialog-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px 14px;
+  /* 上下左右均容得下 dialog-btn.save 的白卡投影与 hover 上浮，不被外层
+     .project-dialog { overflow: hidden } 与顶部分隔线裁切。 */
+  padding: 12px 16px 16px;
   border-top: 0.5px solid var(--separator);
 }
 
+/* 工程侧栏表单次要取消按钮（主确认按钮已收口至全局 ui-card-btn / dialog-btn） */
 .project-dialog-btn {
   height: 32px;
   padding: 0 14px;
@@ -306,21 +292,15 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.project-dialog-btn:hover {
+.project-dialog-btn:hover:not(:disabled) {
   background: var(--chip-hover-bg);
 }
 
-.project-dialog-btn.primary {
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-}
-
-.project-dialog-btn.primary:hover {
-  background: var(--btn-card-bg);
-  box-shadow: var(--btn-card-shadow-hover);
+.project-dialog-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .project-dialog-btn:disabled {

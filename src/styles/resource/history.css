@@ -8,11 +8,6 @@
   display: inline-flex;
 }
 
-.text-history-anchor > .resource-secondary-button.active {
-  background: var(--accent-bg);
-  color: var(--accent);
-}
-
 .text-history-pop {
   position: absolute;
   top: calc(100% + 6px);
@@ -176,19 +171,6 @@
   min-width: 0;
 }
 
-.resource-version-banner .resource-secondary-button {
-  min-height: 26px;
-  flex: none;
-}
-
-.resource-version-banner .resource-version-restore {
-  color: var(--accent);
-}
-
-.resource-version-banner .resource-version-restore:hover:not(:disabled) {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
 /* 改动记录操作反馈（还原/清空/失败），页面底部居中悬浮。 */
 .resource-history-toast {
   position: fixed;
@@ -215,10 +197,8 @@
     animation: none;
   }
 
-  .text-history-anchor > .resource-secondary-button,
   .text-history-clear,
-  .text-history-item,
-  .resource-version-banner .resource-secondary-button {
+  .text-history-item {
     transition: none;
   }
 }

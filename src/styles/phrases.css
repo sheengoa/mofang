@@ -4,6 +4,7 @@
   flex-direction: column;
   gap: 10px;
   height: 100%;
+  min-height: 0;
   position: relative;
 }
 
@@ -116,11 +117,14 @@
 
 .phrase-list {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
-  padding-bottom: 8px;
+  /* 与 clipboard-list / resource-list 同口径：左右借位防止卡片阴影被滚动框切割。 */
+  margin: 0 -10px;
+  padding: 6px 10px 16px;
 }
 
 .phrase-list::-webkit-scrollbar {
@@ -162,43 +166,6 @@
 .phrase-card .drag-handle {
   margin-left: auto;
   flex-shrink: 0;
-}
-
-/* 主按钮（新建/选择）：浮起白卡——与分段槽选中态同语言。
-   高度 32px 与分段槽对齐。 */
-.phrase-add-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 32px;
-  box-sizing: border-box;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 0;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  font-family: var(--font);
-  cursor: pointer;
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
-  box-shadow: var(--btn-card-shadow);
-  white-space: nowrap;
-}
-
-.phrase-add-btn svg {
-  width: 13px;
-  height: 13px;
-}
-
-.phrase-add-btn:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.phrase-add-btn:active {
-  transform: scale(0.97);
 }
 
 /* 统一快捷输入框：文件信息行与拖拽高亮 */

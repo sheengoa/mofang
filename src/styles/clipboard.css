@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: 10px;
   height: 100%;
-  overflow: hidden;
+  min-height: 0;
 }
 
 .clipboard-list {
@@ -14,7 +14,11 @@
   gap: 10px;
   overflow-y: auto;
   flex: 1;
-  padding-bottom: 8px;
+  min-height: 0;
+  /* 左右借位外层 panel-window-body 的 16px 边距、上留 6px 呼吸带，
+     保证首尾列与顶排卡片的静态/hover 阴影零裁切且内容线仍与顶栏对齐。 */
+  margin: 0 -10px;
+  padding: 6px 10px 16px;
 }
 
 .clipboard-list::-webkit-scrollbar {
@@ -34,30 +38,11 @@
   background: rgba(255, 255, 255, 0.15);
 }
 
-/* 列表底部「显示更多」次级按钮：与工具栏控件同一灰色源。 */
+/* 列表底部「显示更多」居中定位；视觉统一由 .ui-card-btn 基准供给。 */
 .clipboard-load-more {
+  display: flex;
   align-self: center;
-  min-height: 30px;
-  box-sizing: border-box;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  transition: box-shadow 0.15s, transform 0.15s;
-}
-
-.clipboard-load-more:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.clipboard-load-more:active {
-  transform: scale(0.96);
+  margin: 12px auto 0;
 }
 
 /* Clipboard Card（卡片骨架与预览来自 components.css 三页共用 resource-card 族，
@@ -242,58 +227,6 @@
   font-size: var(--text-sm);
   line-height: 1.35;
   word-break: break-all;
-}
-
-.label-panel-actions .dialog-btn {
-  padding: 5px 14px;
-  font-size: 12px;
-}
-
-/* 对话框 chip 形按钮：secondary=软灰无边框、primary=浮起白卡，
-   与工具栏次级/主按钮同语言。 */
-.label-panel-chip-btn {
-  display: inline-flex;
-  flex-shrink: 0;
-  min-height: 30px;
-  align-items: center;
-  box-sizing: border-box;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 0;
-  font-family: var(--font);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
-  white-space: nowrap;
-}
-
-.label-panel-chip-btn.secondary {
-  background: var(--chip-bg);
-  color: var(--text-primary);
-}
-
-.label-panel-chip-btn.secondary:hover {
-  background: var(--chip-hover-bg);
-}
-
-.label-panel-chip-btn.primary {
-  background: var(--btn-card-bg);
-  color: var(--text-primary);
-  box-shadow: var(--btn-card-shadow);
-}
-
-.label-panel-chip-btn.primary:hover {
-  box-shadow: var(--btn-card-shadow-hover);
-}
-
-.label-panel-chip-btn.primary:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.label-panel-chip-btn:active {
-  transform: scale(0.95);
 }
 
 /* === Context Menu === */

@@ -95,11 +95,11 @@ export default function ApiKeyLabelPanel({
       </div>
       {error && <div className="label-panel-error" role="alert">{error}</div>}
       <div className="label-panel-actions">
-        <button className="label-panel-chip-btn secondary" onClick={onCancel} type="button">
+        <button className="ui-btn" onClick={onCancel} type="button">
           {t("common.cancel")}
         </button>
         <button
-          className="label-panel-chip-btn primary"
+          className="ui-card-btn ui-card-btn-sm"
           onClick={handleSave}
           disabled={saving}
           type="button"

@@ -343,23 +343,5 @@
 }
 
 .canvas-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
   margin-top: 14px;
-}
-
-.canvas-dialog-actions button {
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: none;
-  font-size: 13px;
-  cursor: pointer;
-  background: var(--bg-card-hover);
-  color: var(--text-primary);
-}
-
-.canvas-dialog-actions button.primary {
-  background: var(--accent);
-  color: #fff;
 }

@@ -227,7 +227,7 @@ export default function FindReplaceBar({
         />
         <button
           type="button"
-          className="find-replace-btn find-replace-submit"
+          className="ui-card-btn ui-card-btn-sm find-replace-submit"
           disabled={!hasMatch}
           onClick={() => replaceWithRecord(onReplaceCurrent)}
         >
@@ -235,7 +235,7 @@ export default function FindReplaceBar({
         </button>
         <button
           type="button"
-          className="find-replace-btn find-replace-submit"
+          className="ui-card-btn ui-card-btn-sm find-replace-submit"
           disabled={!hasMatch}
           onClick={() => replaceWithRecord(onReplaceAll)}
         >

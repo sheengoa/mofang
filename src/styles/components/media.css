@@ -193,7 +193,7 @@
   pointer-events: none;
 }
 
-.resource-empty-state .resource-secondary-button {
+.resource-empty-state .ui-card-btn {
   margin-top: 4px;
 }
 

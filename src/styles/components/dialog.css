@@ -177,16 +177,21 @@
   transition: all 0.2s cubic-bezier(0.83, 0, 0.17, 1);
 }
 
+.dialog-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--text-primary) 30%, transparent);
+  outline-offset: 2px;
+}
+
 .dialog-btn.secondary {
   background: var(--chip-bg);
   color: var(--text-secondary);
 }
 
-.dialog-btn.secondary:hover {
+.dialog-btn.secondary:hover:not(:disabled) {
   background: var(--chip-hover-bg);
 }
 
-.dialog-btn.secondary:active {
+.dialog-btn.secondary:active:not(:disabled) {
   transform: scale(0.96);
 }
 
@@ -200,36 +205,34 @@
   box-shadow: var(--btn-card-shadow);
 }
 
-.dialog-btn.primary:hover {
+.dialog-btn.primary:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: var(--btn-card-shadow-hover);
 }
 
-.dialog-btn.primary:active {
+.dialog-btn.primary:active:not(:disabled) {
   transform: scale(0.96);
 }
 
 .dialog-btn.save {
-  padding: 8px 18px;
-  border-radius: 10px;
-  border: none;
-  font-family: var(--font);
-  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.83, 0, 0.17, 1);
   background: var(--btn-card-bg);
   color: var(--text-primary);
   box-shadow: var(--btn-card-shadow);
 }
 
-.dialog-btn.save:hover {
+.dialog-btn.save:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: var(--btn-card-shadow-hover);
 }
 
-.dialog-btn.save:active {
+.dialog-btn.save:active:not(:disabled) {
   transform: scale(0.96);
+}
+
+.dialog-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .dialog-textarea.error {
@@ -379,12 +382,12 @@
   font-weight: var(--weight-semibold);
 }
 
-.dialog-btn.destructive:hover {
+.dialog-btn.destructive:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(255, 59, 48, 0.3);
 }
 
-.dialog-btn.destructive:active {
+.dialog-btn.destructive:active:not(:disabled) {
   transform: scale(0.96);
 }
 

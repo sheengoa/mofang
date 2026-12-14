@@ -392,7 +392,7 @@ export default function ClipboardPage() {
   // 通道），文件类记录保持只读。
   if (viewingRecord) {
     return (
-      <div className="clipboard-page">
+      <>
         <ResourceDetailPage
           record={viewingRecord}
           typeLabel={getKindLabel}
@@ -423,7 +423,7 @@ export default function ClipboardPage() {
             onCancel={() => setConfirmState(null)}
           />
         )}
-      </div>
+      </>
     );
   }
 
@@ -454,7 +454,7 @@ export default function ClipboardPage() {
           {!isSelecting && (
             <>
               <button
-                className="scheduled-paste-entry"
+                className="ui-card-btn scheduled-paste-entry"
                 aria-label={t("scheduledPaste.managerTitle")}
                 title={t("scheduledPaste.managerTitle")}
                 onClick={() => setScheduledDialogOpen(true)}
@@ -465,14 +465,14 @@ export default function ClipboardPage() {
                 )}
               </button>
               <button
-                className="phrase-add-btn"
+                className="ui-card-btn"
                 onClick={() => void openClipboardCreate()}
               >
                 {Icons.add}
                 <span>{t("clipboard.create")}</span>
               </button>
               {filtered.length > 0 && (
-                <button className="phrase-add-btn selection-mode-btn" onClick={startClipboardSelection}>
+                <button className="ui-card-btn selection-mode-btn" onClick={startClipboardSelection}>
                   {Icons.check}
                   <span>{t("common.select")}</span>
                 </button>
@@ -593,7 +593,7 @@ export default function ClipboardPage() {
           </div>
           {hasMore && filtered.length > 0 && (
             <button
-              className="clipboard-load-more"
+              className="ui-card-btn clipboard-load-more"
               type="button"
               onClick={() => loadRecords(true)}
             >
