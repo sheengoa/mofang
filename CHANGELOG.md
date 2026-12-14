@@ -8,6 +8,73 @@
 
 <!-- 新版本插入位置 -->
 
+## [0.1.12] - 2026-12-14
+
+### 功能
+- 快捷输入占位符 2.0——新增星期/年月日/中文日期/带秒共 6 类，时间类支持 ±N d/w/h/m 相对偏移（如 {{date+1d}} 明天、{{date_cn+3d}} 三天后中文日期），非法写法原样保留不吞字；编辑框新增「更多」弹层按组展示全部占位符与说明；{{week}} 跟随界面语言（Rust 侧读 language 设置，缺失按中文兜底）；定时粘贴同口径到点展开；Rust 展开器重写为小型解析器并补 6 例单测（偏移矩阵/非法保留/溢出回退/双语星期），vitest 834 / Rust 456 / lint / tsc 全绿
+- 采集三件套——浏览器扩展 / 截图贴图 / 手机局域网上传
+- 浏览器扩展安装引导落地（回放另一会话的 WIP 并归位新结构）——插件产物经 build-extension.mjs 镜像到 src-tauri/resources/extension/ 随安装包分发（tauri.conf bundle.resources + beforeBundleCommand，占位 .gitignore 常驻保干净检出可构建），新增 ingest/extension_install.rs（目录解析/AppImage 同步/开发态回退，async 壳守规则 32）与 get_extension_dir/open_extension_dir 两命令（generate_handler、dev mock、前端 invoke 三方对齐），设置页扩展状态卡改三态语义并默认展开三步安装引导（+ExtensionInstallPanel 与 8 例组件测试，采集分区 e2e 断言同步新语义），collect 侧记「插件连上来过」跨重启支持安装引导判断；ResourcePage 的 bundle 直传部分此前已先行落地（505cd9b）无需重复；验证：cargo check 0 警告、Rust lib 单测 487 全过（360 拦截已解除）、lint/typecheck/单测 880 例全绿、e2e 串行 23/23
+
+### 修复
+- 占位符弹层两处——Portal 到 body（对话框入场 transform 祖先会把 fixed 变相对定位且被滚动容器裁切）+ z-index 高于遮罩(1000)与不透明底色（暗色 --bg-card 是 6% 玻璃会叠印 textarea）；浏览器实测定位/层级/点行追加/外点关闭全过
+- 截图默认分组下拉空白选项 + 双勾（list_resource_groups 首节点是库根 name/path 空串，截图卡拍平整棵树导致库根渲染成空白行、与「未分组（库根）」选项 value 撞车同时打勾）——拍平前过滤库根，与移动对话框既有口径一致；测试夹具补库根节点锁定契约，真机验证下拉仅「未分组（库根）/手机上传」两项单选单勾，vitest 853 / lint / tsc 全绿
+- 手机上传二维码微信/扫码器全部扫不出——手写 QR 编码器规范级缺陷（格式位与码字尾段与标准不一致，自解码 round-trip 测试与真实解码器不同源发现不了），换 qrcodegen 标准实现 + 金矩阵测试锁定
+- e2e 采集分区用例跟上已落地的行为变更——配对码退役（dda2c04）与手机上传二维码迁出设置页（361a677）时没同步用例，HEAD 上 collectSettings 三个用例稳定失败，基线带星号
+- ProjectAssetPicker「首页 500 条」用例显式放宽超时到 20s——jsdom 渲染 500+ 条单独跑约 2s，全量并行且机器内存吃紧时会超过 5s 缺省上限随机超时
+- dev mock 补齐 trash_items_count 与 get_storage_path 两个缺口——资源页回收站计数与媒体地址解析在浏览器 mock 严格模式下的未模拟命令报错（Mock 命令面与后端命令面对齐）；验证：单测 872 例全绿、e2e 串行 23/23，mock 截图轮的控制台错误清单中两命令报错归零
+- 控制台存量告警清零——①快捷输入页 DndContext 的传感器组随视图在 0/2 长度间摆动，DndContext 内部 useEffect deps 长度跟着变触发 React 变长告警，改为 dragDisabled 逐项禁用（useSortable disabled 官方通道，传感器组恒形）；②画布设置渠道行恢复按钮嵌在摘要按钮内（button 嵌套 button，HTML 不合法），挪为兄弟节点、视觉顺序不变；验证：lint/typecheck/单测 872 例全绿，e2e 串行 23/23，23 窗口控制台错误清单归零，截图比对仅开关旋钮 1px 级抗锯齿位移
+- 资源详情往返滚动锚点 e2e 的 258px 间歇失败（存量 ~15% 抖动，多轮带仪表复现定位）——根因不是产品漂移：深滚指令完成后 content-visibility 仍有 1-2 个结算批次落地，视口上方内容增高时 Chrome 原生滚动锚定同步补偿 scrollTop（3000→2742，用户视觉全程稳定），此时测试才捕获锚点，拿到的是一个即将失效的几何（offset=-339@3000），打开详情按当时所见捕获/返回后按同一几何精确对位（trace 证实循环 frame=8 收敛 err≈0），但测试拿过期锚点测量即报 258px；修法：捕获前等几何结算稳定（sh 连续 3 个 150ms 采样不变），产品代码零改动；验证：该 spec 连续 6 轮 3/3 全过（修前约 15% 概率挂），全量 e2e 23/23
+- 五巨头拆分后的全仓复审收尾——①八处指向旧单文件路径的注释同步新位置（PhraseDialog 占位符展开→paste/phrase、scheduler 定时入口→paste/scheduled、radial_window defocus→paste/defocus、clock 占位符本地时→paste/phrase、trash 按名复活去重→resource/sync、projectStore/projectTypes 建表 SQL→db/project/schema、preview 写端 markdown→clipboard/clipboard/resource_write）；②integrationRegression 的分组触达切片终点锚从 library.rs 的 get_resource_library_path（拆分后与起点跨文件、切片变宽断言变虚）改为拼接序里 records.rs 的紧邻边界（resource/tree.rs 头注释），恢复拆分前的精确切片，注释如实记录新旧机制与历史教训；③内容守恒机审：45 项校验（F1-F4 每个子文件正文+测试尾 vs git 原件对应区间逐行比对，登记过的可见性/路径/格式修正反向还原后必须逐字节一致）全部通过，F3 内嵌测试 29 例守恒、F4 16 例守恒、F5 夹具=原头部+仅登记变形（87+8 例测试守恒）——未发现任何未登记的内容漂移。验证：cargo 0 警告、pnpm test:rust 487 全过、前端 lint/typecheck/单测 880 全绿
+- 复审打磨二轮——①归位一处历史错位的文档注释：poll 主循环的说明自单文件时代就悬在 should_check_clipboard_image 上方，拆分后跨文件更显突兀，移回 poll.rs 的 poll_clipboard_forever 头部并明确「重建逻辑见 start_monitor 的采集线程注释」；②两个装配头的「含各自的行为测试」表述改准确（行为测试随代码落在被测文件——paste 9 文件中 4 个、clipboard 8 文件中 5 个带测试）；③解除全仓 clippy 硬错误：db/annotation.rs 的 start.saturating_add(len) > i64::MAX 在 saturating 语义下恒为假（clippy 1.100 absurd_extreme_comparisons deny 级判定，1 处 error 使 clippy 整体跑不起来），该死防御从未生效过、位置非法由 start < 0 单独拦截，删除后行为不变（487 测试含标注校验用例全过）——clippy 现可全仓跑通（exit 0）。④clippy 前后对照机审：拆分前 e2bdefd 与当前 HEAD 各跑一次 clippy，五组新旧警告的数量与种类逐组完全一致（resource 3/3、project 5/5、paste 1/1、clipboard 3/3、resource_command_tests 19/19）——拆分零新增 lint；全仓约百条 warn 级存量 lint 属历史存量、非本项目门禁，如实登记不扩大战线。验证：cargo check 0 警告、pnpm test:rust 487 全过、前端 lint/typecheck/单测 880 全绿
+- CI Linux 构建自采集功能线起的 4 处编译错误（main 红灯 13+ 提交的根因，全部是 Windows 开发机上看不见的 Linux-only 路径）——①ingest/screenshot/capture.rs：zbus 5 的阻塞版 SignalIterator 无 next_timeout（只有无限阻塞的 next），改为守护线程 + recv_timeout 兑现 10 分钟放弃线（超时放弃后守护线程随会话回收，注释言明）；OwnedValue→str 走 TryFrom（zvariant 5 无 to_str）；Message.body() 直接返回 Body，反序列化走 .deserialize()（原 .map_err 误把它当 Result）；②platform/autostart.rs：dirs 依赖摘除后的 Linux 残留，home 目录改读 $HOME（XDG 惯例来源，缺失退化行为与原 unwrap_or_default 一致）；③windows/radial_window.rs：Linux 分支缺 win_w_total 定义，补「面板 + 满额条带」期望宽——与创建尺寸（lib.rs 逻辑宽 420+440+边距）及定位的 full_strip 偏移同口径，条带钳制只发生在 hit-area 分配。验证方式：zbus/zvariant 调用链用独立小 crate 对 5.19/5.15 registry 源码做纯类型检查全过（不连 DBus 即验证 API 形状，连抓到原代码第 5 处 body() 误用）；Windows 侧 cargo check 0 警告 + 487 测试全过（Linux 块 cfg 排除，最终由 CI Linux job 实测验证）
+
+### 重构
+- 资源页分组管理改为 bundle 直传——useResourceGroupAdmin 的返回值原样交给 ResourceGroupDialogs，页面只解构自己用到的三项
+- 资源页入口归位为目录入口 pages/ResourcePage/index.tsx——页面目录以 index.tsx 为入口（结构规则 3），为下一步把 60 个平铺文件分进子目录腾出干净的入口
+- 媒体渲染件 ResourceMedia / ResourceMediaPlayer 归位到 components/——它们被 5 个通用组件和画布节点共用，属于共用件而不是资源页私件
+- 资源页模块按主题分进三个子目录——fileView（资源库本体）、detail（详情页）、projectView（工程视图，内含 canvas/），77 个平铺文件各归其位
+- 四个独立窗口归位到 src/windows/——RadialMenu、ClipboardCreateDialog、ScreenshotOverlay、PinWindow 从 components/ 搬出，components/ 只剩跨处共用的界面件
+- 设置页归位为 pages/SettingsPage/——入口 index.tsx（原 components/SettingsContent.tsx）+ sections/（原 components/settings/ 整目录：13 个分区组件、录制 hook、转出入口与 3 份随行单测）
+- src/testing/ 里 13 份行为测试搬到被测文件旁边——testing/ 只留守卫，「测试随代码走」落到现状
+- CardActionMenuAnchor 类型下沉到基础层——utils/cardShell 此前为了一个类型反向引用 components，是基础层唯一一处向上依赖
+- 后端 39 个顶层模块归位进 8 个领域目录——platform（系统集成）/ windows（窗口后端）/ clipboard（剪贴板）/ media（媒体）/ ingest（外部采集）/ infra（基础设施）+ 既有 ai、db（收编备份、自动备份、OCR、感知哈希、目录监听）
+- 资源页入口按主题瘦身——列表区、工具栏、缺失操作条拆成组件，卡片大小、库设置弹层开合、Delete 键、工程视图联动、列表视图模型拆成 hook 并各配单测
+- 工程详情窗按既有分段拆为 7 个主题文件——DetailWindow.tsx 只留装配与对外出口，1,571 行降到 23 行
+- 资源详情页拆出顶栏与正文舞台——ResourceDetailPage 884 行降到 575 行，hooks 层与骨架不动
+- 资源库文件选择器与工程数据源各拆出独立单元——行渲染件与节点派生落各自文件，两个 680 行文件降到 540 行
+- 工程 store 按主题拆为五个 zustand slice——类型块落 projectTypes.ts 且从入口再出口（32 处消费方零改动），1,389 行降到 50 行组合入口；动作体逐字平移，跨区调用仍走 get()；验证：lint/typecheck/单测 872 例全绿，e2e 串行 23/23，拆分前后 23 张界面截图逐像素比对全部等价
+- 画布设置页拆出生成服务渠道编辑件——ChannelRow 与新建表单落 CanvasChannelEditor.tsx，冷却心跳与剩余时间格式化落 useCooldownNow.ts（渠道行与生效预览共用），主文件 1,210 行降到 556 行只留装配与四个设置分区；验证：lint/typecheck/单测 872 例全绿，e2e 串行 23/23，拆分前后 23 张截图逐像素比对除 mock 时间戳外全部等价
+- 新建内容编辑器拆出纯机制与预览灯箱——标记构建/序列化/光标锚点/选区快照/查找替换落 StashEditorModel.ts，三类标记灯箱落 StashPreviewLightbox.tsx（自带聚焦与文件正文加载副作用），StashEditor 1,552 行降到 900 行只留组件装配；回归锁只改机制字面量的读取路径，断言内容不动；index.tsx 与分组/已有内容下拉状态与窗口级事件链交织、无平移级缝，如实保留不硬切；验证：lint/typecheck/单测 872 例全绿，e2e 串行 23/23，23 张截图逐像素比对除 mock 时间戳外全部等价
+- db/resource.rs 3,696 行按主题拆为 db/resource/ 目录模块——单文件读透后切在既有段落边界上，11 个文件各一主题（mod 装配 33 / sync 对账发现 637 / settle 监听结算 327 / records 列表搜索 544 / tree 分组树顺序 375 / groups 分组增删改移 447 / files 改名批量移动 504 / missing 缺失追溯 366 / note 备注 71 / library 库位置系统入口 238 / text 文本正文 227）；条目经 pub(crate) use 平铺保持在 db:: 与 db::resource:: 路径下，lib.rs 命令注册、Rust 测试、dev mock 与前端契约零改动。实现性改动仅五类：5 处 super:: 引用改 crate::db:: 绝对路径（text_version/trash/is_windows_reserved_stem，子模块里 super 语义下沉一层）；3 个跨子模块引用的私有助手提升 pub(crate)（swap_resource_file_id、collect_resource_files_under、relocate_resource_records）；删除文末孤立的「API Key Label Commands」残留注释与 sync 前失效的「Tauri Commands」分隔注释；open_resource_file 一处「{ 与首语句同行」历史格式归位。守卫随代码走：规则 31 豁免删行（resource.rs，2026-11-30 冻结清单首次销账）、integrationRegression 的 DB_SOURCE_FILES 拼接清单换成 11 个新文件（断言内容与拼接语序零改动）、ARCHITECTURE.md 巨型文件清单与进度表（新增步骤 6）同步。验证：cargo check --all-targets 0 警告、pnpm test:rust 487 全过、前端 lint/typecheck/单测 880 全绿
+- db/project.rs 3,118 行按主题拆为 db/project/ 目录模块——原本就按实体分节的文件，切在节注释边界上：mod 装配 45 / schema 建表 SQL 228 / common 共享底层 274（行映射、查询助手、关联表整组替换、事件广播）/ show 剧 94 / episode 集 341 / refs 全局三库 439 / scene 场景与镜头 254 / assets 素材档案 427（含资源文件改名移动的档案跟随）/ canvas 工程画布 237 / segments 片段工作流 350 / prompt 提示词 98 / overview 集工作台聚合 327 / search 搜索 104；条目经 pub(crate) use 平铺保持在 db::project:: 与 db:: 路径下，lib.rs 注册、project_tests 的 crate::db::project:: 引用与前端契约零改动。实现性改动仅两类：common 的 23 个跨子模块私有项（10 行映射 + 10 列清单 + replace_links/query_row_with_param/emit_project_changed）提升 pub(crate)（全仓撞名检查通过）；schema 子文件无导入引用、去掉 use super::*（唯一额外的内容改动）。守卫随代码走：规则 31 豁免再删一行（project.rs，冻结清单只剩 paste/clipboard/resource_command_tests）。验证：cargo check --all-targets 0 警告、pnpm test:rust 487 全过、前端 lint/typecheck/单测 880 全绿
+- clipboard/paste.rs 2,755 行按主题拆为 clipboard/paste/ 目录模块——mod 装配 67（承载跨子模块共享的 PASTING/RADIAL_ORIGIN_OWN_WINDOW 互斥状态与 PasteGuard）/ bitmap 位图缓存与写入 241 / inject 击键注入后端与环境探测 429 / filelist 文件列表剪切板 195 / defocus 失焦与注入协调 175 / stash 暂存与资源正文出段 689 / phrase 快捷输入占位符 304 / commands 命令面 317 / scheduled 定时粘贴 426；条目经 pub(crate) use 平铺保持在 clipboard::paste:: 路径下，lib.rs 注册的 11 命令、scheduler/collect/clipboard/db 的外部引用与 ipc 契约测试零改动。行为测试随代码走：原文件尾 543 行测试拆回各主题文件（md/占位符 token 测试→stash、短语偏移矩阵→phrase、HDROP 线格式→filelist、定时 payload→scheduled），断言内容零改动。实现性改动仅三类：16 个跨子模块私有项提升 pub(crate)（注入探测 4、失焦协调 6、出段解析 5、PasteGuard）；子模块 bitmap 避开与外部 image crate 的同名遮蔽（原文件内 image::load_from_memory 语义不变）；修正三处顺手清理（paste_text_file 文档注释重复句、stash 测试 use 行按拆分后归属重写、filelist/stash 无共享导入故不挂 use super::*）。守卫随代码走：规则 31 豁免再删一行（paste.rs，冻结清单只剩 clipboard.rs 与 resource_command_tests）。验证：cargo check --all-targets 0 警告、pnpm test:rust 487 全过、前端 lint/typecheck/单测 880 全绿
+- clipboard/clipboard.rs 2,136 行按主题拆为 clipboard/clipboard/ 目录模块——mod 装配 43 / classify 分类与来源解析 126 / stash 暂存记录 552 / resource_write 资源化写出 519 / ingest 入库与广播 345 / capture 判重缓存与监听启动 162 / foreground 前台来源判定 253 / poll 轮询主循环 227；条目经 pub(crate) use 平铺保持在 clipboard::clipboard:: 路径下，lib.rs 注册的 4 命令与 start_monitor、paste 域的 sync_monitor_*/stash_content_for_display、db 域的判重显示引用零改动。行为测试随代码走：原文件尾 16 例测试按被测对象拆回（URI 解析→classify、暂存校验→stash、markdown 渲染与文件主干→resource_write、文件列表清洗与 PNG 编码→ingest、X11 前台来源→foreground），断言内容零改动。实现性改动仅两类：21 个跨子模块私有项提升 pub(crate)（分类探测 5、资源写出 3+结构体字段 2、图片来源 1、入库采集 4、判重缓存 3、来源判定 3+轮询入口 1）；修复两处拆分操作失误（切点差一行丢失 #[test] 属性，编译期 never-used 警告暴露后补回，测试总数 16 例守恒核对）。守卫随代码走：规则 31 豁免销账最后一条生产侧条目（clipboard.rs，生产侧冻结清单清零，仅剩 resource_command_tests.rs）；integrationRegression 三处对 clipboard.rs 的读取换成 8 文件拼接 helper（拼接序=原文件布局，indexOf/slice 标记与断言内容零改动）；ARCHITECTURE.md 巨型文件清单与进度表（6d）同步。验证：cargo check --all-targets 0 警告、pnpm test:rust 487 全过、前端 lint/typecheck/单测 880 全绿
+- db/tests/resource_command_tests.rs 4,288 行按被测主题拆为 10 个测试文件 + 共享夹具——resource_query_search 543 / resource_group 439 / resource_file_rename_move 674 / resource_sync_settle 786 / resource_settle_redirect 337 / resource_text 266 / resource_stash_save 308 / resource_usage 224 / resource_missing_path 326 / resource_journey 255，resource_command_support 夹具 164（test_app/insert_* /cleanup 与 crate::db 测试面导入经 pub(super) 再导出供各主题文件 glob 引入，project_tests 借用的 test_app 引用路径同步）；87 例测试按锚点名机械提取（脚本自动回溯前置 /// 注释块），测试体与断言零改动、测试总数守恒核对通过。守卫随代码走：规则 31 存量豁免清单全部销账（生产侧四巨头 + 测试存量，冻结清单 2026-11-30 设立、2026-12-14 清零）；ARCHITECTURE.md 巨型文件登记改为完成态、迁移进度表补 6e。验证：cargo check --all-targets 0 警告、pnpm test:rust 487 全过（含拆分后的全部资源命令测试）、前端 lint/typecheck/单测 880 全绿
+
+### 工程
+- wingetcreate v1.28.1.0 的 update 提交选项为 --submit（--submit-to-winget-pkgs 已在该版移除，渠道首跑实翻车）
+- 立架构标准——ARCHITECTURE.md 作为全项目目录地图与「新代码放哪」的唯一事实源，AGENTS.md 作为开发会话入口并纳入版本控制
+- 结构守卫上线（规则 34–37）——管「文件放哪、谁引用谁」，让归位后的前端结构靠机制保持而不是靠记性
+- 类型检查覆盖补齐到 e2e 与扩展——新增 tsconfig.e2e.json（e2e/ 与 playwright.config.ts 进 pnpm typecheck），扩展用自家 tsconfig 以 --noEmit 挂入检查链不触发 emit；顺带修出两处 expect.poll 的选项名笔误（interval→intervals，此前被 Playwright 静默忽略、按默认节奏轮询，现按作者本意 100ms）；架构文档迁移进度终更：第 4 步 4a–4g 完成，无平移级拆分缝的文件（新建窗口外壳、画布壳、三库面板、径向入口）如实登记不硬切；验证：typecheck 三段全绿、lint/单测 872 例全绿、e2e 串行 23/23、截图比对除 mock 时间戳外全部等价
+- 摘除未使用的 dirs 直接依赖——代码里只有内部 infra::app_dirs 在用（外部 dirs:: 零引用，系历史遗留），tauri 传递引入不受影响；编译期 unused-dependency 警告消失，cargo check --all-targets 全绿
+- CSS 巨头冻结入册——规则 30 只管 .ts/.tsx，clipboard(1688)/settings(1404)/radial-menu(1390) 三个 CSS 此前在所有行数硬线之外无界生长，按「豁免显式登记、只减不增」方针补进守卫规则 27 清单（上限 2000 冻结）；全量复审逮出的守卫覆盖缺口
+- Cargo.lock 跟随 dirs 摘除——锁文件清掉 dirs v5 及其专属传递链（tauri 自身用的是 v6，不受影响）
+- Rust 编译警告清零（36 条 → 0）——顺带逮出一个真 bug：错误上报 envelope 头漏写 dsn 字段（Sentry 规范必填，此前上报可能被严格端点静默拒收，现在补上）；死代码三分处置：跨平台假死的加 cfg 门（age 密钥文件簇 any(not(windows),test)、OCR 探测三件套与 crop_frame 纯测试自用 cfg(test)）、彻底孤儿直接删（latency_map、两个 count 助手、PHASH/TRANSCRIPT 的 PENDING 常量、ImageTaskResult 只写不读的 channel 字段、AiChannelRow 不读取的 enabled/status 列）；验证：cargo check --all-targets 0 警告，lib 单测 468 过 15 失败——失败全为网络 mock 用例，经干净 HEAD A/B 与独立 Node/Rust 环回探针证实系本机 360/管家对新测试二进制哈希的静默网络拦截（同代码昨夜 483 全过），非代码回归
+
+### 文档
+- README_EN 快捷输入章节同步占位符 2.0（10 类 + 相对偏移 + 更多弹层）——中文版已更新而英文版漏改，二轮审查补齐
+- 迁移进度更新——第 2、3 步完成，第 4 步完成 4a–4d，4e–4g 拆分缝勘定入册
+- 修正二进制目录路径——README 双语把随安装包分发的 mofang-ctl/mofang-doctor 写成 src/bin/，实际在 src-tauri/src/bin/（第 1 步文档对齐的漏网点，本次全量路径核对逮出）
+- 架构终态登记——扩展安装线落地后清掉对应挂起项（随包分发已实现、dist 覆盖式拷贝系运行中浏览器持有句柄的刻意取舍、pairing.js 已不在产物中）
+
+### 其他
+- 修复+功能：采集三件套全面打磨（扩展 0.2.0 / 自动配对 / 资源管理器右键整理）——真机电池扩展 9/9、LAN 8/8、截图 8/8、服务器 8/8，Rust 484 / vitest 856 / lint / tsc 全绿
+- 修复+打磨：截图延迟砍掉 PNG 编解码（原始 RGBA 直传，真机 100ms 内出画）、快捷键归位「快捷键」独立页、配对码全面退役（全自动配对兜底自愈）
+- 功能+体验：手机上传入口迁出设置页——按用户习惯落在动作发生的地方（资源库页）
+- 修复+加固：手机上传失败处理三缺口（用户实测截图暴露）——失败项无重试入口、无超时导致等待悬挂、重试会重复入库
+- 打磨：全景复审本轮全部优化——修复复审发现的三处缺陷 + 两处体验提速
+
+
 ## [0.1.11] - 2026-12-09
 
 ### 功能
