@@ -17,7 +17,19 @@ const DB_SOURCE_FILES = [
   "media.rs",
   "migrate.rs",
   "phrase.rs",
-  "resource.rs",
+  // resource.rs 已按主题拆为 db/resource/ 目录模块（装配头 + 10 个主题
+  // 文件）；拼接序 = 拆分后的主题序，断言内容不变。
+  "resource/mod.rs",
+  "resource/sync.rs",
+  "resource/settle.rs",
+  "resource/records.rs",
+  "resource/tree.rs",
+  "resource/groups.rs",
+  "resource/files.rs",
+  "resource/missing.rs",
+  "resource/note.rs",
+  "resource/library.rs",
+  "resource/text.rs",
   "schema.rs",
   "settings.rs",
 ] as const;
@@ -1126,7 +1138,7 @@ describe("integration regressions", () => {
 
   it("dev mock 搜索过滤与真实后端同语义：标签名参与关键词命中", () => {
     // 回归锚点：mock 的 list_clipboard_records 搜索只查正文/路径/文件
-    // 正文，而真实后端 resource_row_matches_query（db/resource.rs）从
+    // 正文，而真实后端 resource_row_matches_query（db/resource/records.rs）从
     // 0.1.10 起连标签名一起匹配——mock 落后会让「按标签命中」的 e2e
     // 假阴性、浏览器演示与真机行为分叉。三处一起钉：关键词过滤分支含
     // 标签匹配、匹配经 record.tags、大小写归一与既有口径一致。

@@ -151,8 +151,8 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 - 剪切板页与快捷输入页复用资源页的详情页：`pages/ClipboardPage`、`pages/PhrasePage` → `pages/ResourcePage/detail`。
 - 工程画布建在自由画布基座上：壳与引擎在 `pages/ResourcePage/projectView/canvas`，节点定义在 `pages/CanvasPage/nodes/project`，类型与图纸在 `pages/ResourcePage/projectView`——`pages/CanvasPage` → `pages/ResourcePage/projectView` 与 `pages/ResourcePage/projectView/canvas` → `pages/CanvasPage` 两条。
 
-**Rust 巨型文件**（另立项，逐个拆）：
-- `db/resource.rs` 约 3,700 行、`db/project.rs` 约 3,100 行。
+**Rust 巨型文件**（另立项，逐个拆；`db/resource.rs` 已拆为 `db/resource/` 目录模块，2026-12-14）：
+- `db/project.rs` 约 3,100 行。
 - `clipboard/paste.rs` 约 2,750 行、`clipboard/clipboard.rs` 约 2,100 行。
 - `db/tests/resource_command_tests.rs` 约 4,200 行。
 
@@ -171,3 +171,4 @@ Rust 侧的依赖方向由模块可见性和编译器约束，本文不做硬性
 | 3 | 后端归位：39 个模块分进 8 个领域目录 | 已完成 |
 | 4 | 前端瘦身与巨型文件 | 已完成（4a 资源页入口 918→696；4b 详情窗 1,571→7 文件；4c 详情页 884→575+2；4d 选择器/数据源 680→540+150；4e 工程 store 1,389→50 入口+project/ 8 文件；4f 画布设置 1,210→556+2；4g 新建编辑器 1,552→900+2） |
 | 5 | 收尾：类型检查覆盖 e2e/ 与 extension/；扩展构建清理与「扩展安装」线落地（2026-12-14 自 WIP 回放归位，插件随包分发 + 应用内安装引导） | 已完成 |
+| 6 | Rust 巨型文件拆分（守卫规则 31 存量豁免只减不增）：6a `db/resource.rs` 3,696 行 → `db/resource/` 目录 10 个主题文件 + 装配头 | 6a 已完成；project/paste/clipboard 及 resource_command_tests 待拆 |
