@@ -1,10 +1,10 @@
 // 剪贴板采集域：系统剪贴板的监听、判重入库与暂存保存。
 // 自单文件 clipboard.rs（2,136 行）按主题拆为目录模块（2026-12-14，守卫
 // 规则 31）：分类与来源解析、暂存记录、资源化写出、入库与广播、判重
-// 缓存与监听启动、前台来源判定、轮询主循环；各子文件一个主题（含各自
-// 的行为测试），内容自原文件机械平移。条目经 pub(crate) use 平铺保持在
-// clipboard::clipboard:: 路径下，lib.rs 命令注册、paste/db/ingest 等外部
-// 引用与前端契约不变。
+// 缓存与监听启动、前台来源判定、轮询主循环；各子文件一个主题，行为
+// 测试随代码落在被测文件；内容自原文件机械平移。条目经 pub(crate)
+// use 平铺保持在 clipboard::clipboard:: 路径下，lib.rs 命令注册、
+// paste/db/ingest 等外部引用与前端契约不变。
 use crate::infra::clock::{now_ms, now_rfc3339};
 use crate::infra::error_code::{codes, user_error, user_error_with};
 use crate::infra::offload::blocking_io;

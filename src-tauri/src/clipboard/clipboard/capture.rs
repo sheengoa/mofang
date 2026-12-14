@@ -138,8 +138,6 @@ pub fn start_monitor(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
-/// 剪切板采集主循环：每 800ms 轮询剪贴板并判重入库。由 `start_monitor`
-/// 的兜底循环调用，单次 panic 时整体重建（见其内注释）。
 /// 本轮是否需要重新读取剪贴板图片。Windows 用剪贴板序列号精确判断：
 /// 任何进程修改剪贴板内容都会使其自增，一次无锁调用即可确认「没变过」；
 /// 其他平台退化为每轮都读（行为不变）。

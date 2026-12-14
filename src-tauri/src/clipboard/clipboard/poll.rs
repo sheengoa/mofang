@@ -5,6 +5,8 @@
 // 行为不变，共享助手经 use super::* 继承 clipboard::clipboard 模块头。
 use super::*;
 
+/// 剪切板采集主循环：每 800ms 轮询剪贴板并判重入库。由 `start_monitor`
+/// 的兜底循环调用，单次 panic 时整体重建（重建逻辑见 start_monitor 的采集线程注释）。
 pub(crate) fn poll_clipboard_forever(handle: AppHandle) {
     let mut last_image_seq: u32 = 0;
     // 启动静默窗按真实时间计（1.6 秒）：事件唤醒会让迭代瞬间走完，

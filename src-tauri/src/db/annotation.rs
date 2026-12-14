@@ -35,7 +35,10 @@ fn validate_annotation_input(start: i64, len: i64, kind: &str) -> Result<(), Str
     if len <= 0 {
         return Err("标注长度必须大于 0".to_string());
     }
-    if start < 0 || start.saturating_add(len) > i64::MAX {
+    // start 非 i64::MAX 上界判断不可达：saturating_add 封顶即 i64::MAX，
+    // 「> MAX」恒假（clippy::absurd_extreme_comparisons deny 级同款判定），
+    // 位置非法由 start < 0 单独拦截。
+    if start < 0 {
         return Err("标注位置无效".to_string());
     }
     if !ANNOTATION_KINDS.contains(&kind) {
