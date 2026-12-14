@@ -839,6 +839,10 @@ pub fn show_radial_menu(app: &AppHandle) {
             // 反推窗口左缘，保证面板锚点 (px, py) 落位准确；窗口越出
             // 工作区的条带部分透明且点击穿透。
             let px_total = if strip_left { px - full_strip } else { px };
+            // 期望全尺寸 = 面板 + 满额条带，与创建尺寸（lib.rs「面板 +
+            // 满额扩展条带」逻辑宽）及下方定位的 full_strip 偏移同口径；
+            // 条带按可用空间钳制只发生在 hit-area 分配，窗口物理宽恒满额。
+            let win_w_total = win_w + full_strip;
             let actual_size = radial
                 .inner_size()
                 .ok()

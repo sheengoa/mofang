@@ -32,7 +32,10 @@ mod platform {
     use std::path::PathBuf;
 
     fn autostart_dir() -> PathBuf {
-        dirs::home_dir()
+        // home 目录取 $HOME（XDG 惯例来源）；缺失时退化为空路径，与
+        // 原 dirs::home_dir().unwrap_or_default() 行为一致。
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
             .unwrap_or_default()
             .join(".config")
             .join("autostart")

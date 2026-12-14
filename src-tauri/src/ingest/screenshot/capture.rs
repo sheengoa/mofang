@@ -337,19 +337,29 @@ fn portal_screenshot() -> Result<Frame, String> {
     let mut signals = request
         .receive_signal("Response")
         .map_err(|e| format!("等待截图回执失败: {e}"))?;
-    let message = signals
-        .next_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-        .map_err(|e| format!("等待截图回执中断: {e}"))?
+    // zbus 5 的阻塞版 SignalIterator 只有无限阻塞的 next()（无
+    // next_timeout）：把 next() 放到守护线程上，用 recv_timeout 兑现
+    // 10 分钟放弃线。超时放弃后守护线程仍停在 next() 上，随会话结束
+    // /进程退出回收（每放弃一次截图驻留一个阻塞线程，可接受）。
+    let (signal_tx, signal_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = signal_tx.send(signals.next());
+    });
+    let message = signal_rx
+        .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        .map_err(|_| "等待截图回执超时（10 分钟），已放弃".to_string())?
         .ok_or_else(|| "系统截图会话已结束".to_string())?;
     let (code, results): (u32, HashMap<String, OwnedValue>) = message
         .body()
+        .deserialize()
         .map_err(|e| format!("解析截图回执失败: {e}"))?;
     if code != 0 {
         return Err("已取消系统截图".to_string());
     }
+    // OwnedValue → &str 走 TryFrom（zvariant 5 无 to_str 快捷方法）。
     let uri = results
         .get("uri")
-        .and_then(|value| value.to_str())
+        .and_then(|value| <&str>::try_from(value).ok())
         .map(str::to_string)
         .ok_or_else(|| "系统截图未返回结果文件".to_string())?;
     read_portal_image_uri(&uri)
