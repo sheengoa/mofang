@@ -12,7 +12,8 @@
 //!
 //! 会话生命周期：trigger 再按一次 = 取消（toggle 语义）；任一落盘动作
 //! 成功后自动收场（hide_session）。OCR 例外——结果面板还挂在遮罩上，
-//! 保持会话给用户继续框选。
+//! 保持会话给用户继续框选。收场时发 SESSION_END_EVENT 让遮罩窗在隐藏
+//! 期复位，下次唤起不从上一会话残留起步。
 
 mod capture;
 mod pins;
@@ -28,6 +29,10 @@ use crate::infra::offload::blocking_io;
 
 /// 会话帧推送事件：遮罩窗监听并加载帧显示。
 const SESSION_EVENT: &str = "screenshot-session";
+/// 会话收场事件：遮罩窗在隐藏期据此把上一会话的选区/动作条/帧清掉。
+/// 必须在隐藏期复位——若等下次 start 推流才复位，show 与事件到达之间
+/// 的间隙里窗口会把上一会话的残留闪现出来（用户可感知的闪烁）。
+const SESSION_END_EVENT: &str = "screenshot-session-end";
 /// 抓帧工作文件目录名（{存储目录}/screenshot）。存储目录在媒体服务
 /// 应用管理目录白名单内，帧文件无需额外授权即可被遮罩窗加载。
 const FRAME_DIR_NAME: &str = "screenshot";
@@ -296,6 +301,10 @@ fn hide_session(app: &AppHandle) {
     *SESSION_FRAME
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    // 复位事件先于 hide 发出：遮罩窗在隐藏期清掉上一会话的画面残留，
+    // 下次唤起的首帧绘制就是干净黑幕（全部隐藏出口——toggle 取消 /
+    // screenshot_cancel / 动作成功收场——都收口在本函数）。
+    let _ = app.emit(SESSION_END_EVENT, ());
     if let Some(overlay) = app.get_webview_window("screenshot-overlay") {
         let _ = overlay.hide();
     }

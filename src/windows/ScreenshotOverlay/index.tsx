@@ -4,7 +4,9 @@
 // fetch 字节后 putImageData 上 canvas（免 PNG 编解码，快捷键到出画面
 // 的延迟大头在 Rust 侧已消除，这里再免掉 webview 解码一步）；选区以
 // 图像像素坐标回传动作命令（换算见 domain/screenshotGeometry）。
-// 会话收场（隐藏窗口）在 Rust 侧完成，前端只需重置状态等下一次触发。
+// 会话收场（隐藏窗口）在 Rust 侧完成并推 "screenshot-session-end"，前端
+// 趁隐藏期复位整个会话状态——复位若拖到下次推流，唤起瞬间会闪现上一
+// 会话的选区残留。
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -88,10 +90,12 @@ export default function ScreenshotOverlay() {
   }, []);
 
   useEffect(() => {
-    const unlisten: Promise<UnlistenFn> = listen<SessionPayload>("screenshot-session", (event) => {
-      const payload = event.payload;
-      const seq = ++sessionSeqRef.current;
-      setSession(payload);
+    // 会话复位（新会话起步与收场共用）：回纯黑幕待命态（无 canvas、无
+    // 选区、无动作条）。序号先递增，已结束/被取代会话的迟到帧回包按
+    // 序号不符丢弃。
+    const resetToIdle = () => {
+      sessionSeqRef.current += 1;
+      setSession(null);
       setFrameLoaded(false);
       setFrameData(null);
       setDragRect(null);
@@ -102,6 +106,12 @@ export default function ScreenshotOverlay() {
       setOcrText(null);
       setCursor(null);
       dragRef.current = null;
+    };
+    const unlistenSession: Promise<UnlistenFn> = listen<SessionPayload>("screenshot-session", (event) => {
+      const payload = event.payload;
+      resetToIdle();
+      const seq = ++sessionSeqRef.current;
+      setSession(payload);
       // 原始 RGBA 帧直取：fetch 字节数组后整体 putImageData，浏览器端
       // 零解码（媒体服务对清单外扩展名按 octet-stream 提供，带 ACAO:*）。
       resolveResourceMediaUrl(payload.path)
@@ -128,8 +138,15 @@ export default function ScreenshotOverlay() {
           setError(String(e));
         });
     });
+    const unlistenEnd: Promise<UnlistenFn> = listen("screenshot-session-end", () => {
+      // Rust 侧 hide_session 在窗口隐藏时发出：复位发生在隐藏期，下次
+      // 唤起首帧绘制就是干净黑幕——若等新会话推流才复位，show 与事件
+      // 到达之间的间隙会把上一会话的选区/动作条闪现出来。
+      resetToIdle();
+    });
     return () => {
-      void unlisten.then((fn) => fn());
+      void unlistenSession.then((fn) => fn());
+      void unlistenEnd.then((fn) => fn());
     };
   }, []);
 

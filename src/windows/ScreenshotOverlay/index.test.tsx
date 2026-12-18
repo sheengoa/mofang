@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // 截图遮罩交互回归：框选 → 双击选区内直接复制（busy 闸拦下连击）；已
 // 确认选区内的单击不再抹掉框选；双击选区外不复制、按重新框选处理；
-// portal 会话（selectable=false）整帧即选区，双击任意处复制整帧。
+// portal 会话（selectable=false）整帧即选区，双击任意处复制整帧；会话
+// 收场（screenshot-session-end）复位发生在隐藏期，残留不进待命态。
 // 遮罩窗不经 dev mock 命令面，直接 mock Tauri API 与媒体 URL 解析。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -29,8 +30,12 @@ const { default: ScreenshotOverlay } = await import("./index");
 const FRAME_W = 1024;
 const FRAME_H = 768;
 
-/** 截图会话监听器把手（listenMock 捕获，模拟 Rust 侧推流）。 */
-let emitSession: ((payload: unknown) => void) | null = null;
+/** 事件监听器把手（listenMock 按事件名捕获，模拟 Rust 侧推流/收场）。 */
+const handlers = new Map<string, (e: { payload: unknown }) => void>();
+
+function emit(name: string, payload?: unknown) {
+  handlers.get(name)?.({ payload });
+}
 
 function stubViewport(root: HTMLElement) {
   // jsdom 无布局，clientWidth/Height 恒 0；遮罩按「帧铺满视口」换算图像
@@ -44,7 +49,7 @@ async function startSession(selectable = true) {
   const root = container.firstElementChild as HTMLElement;
   stubViewport(root);
   await act(async () => {
-    emitSession?.({ path: "C:/frames/x.raw", width: FRAME_W, height: FRAME_H, selectable });
+    emit("screenshot-session", { path: "C:/frames/x.raw", width: FRAME_W, height: FRAME_H, selectable });
     // 帧字节 fetch 链（URL 解析 → fetch → arrayBuffer）全在微任务里。
     await Promise.resolve();
     await Promise.resolve();
@@ -68,13 +73,13 @@ function copyCalls() {
 beforeEach(() => {
   invokeMock.mockReset();
   listenMock.mockReset();
-  emitSession = null;
+  handlers.clear();
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "get_setting") return Promise.resolve("");
     return Promise.resolve({});
   });
-  listenMock.mockImplementation((_event: string, handler: (e: { payload: unknown }) => void) => {
-    emitSession = (payload) => handler({ payload });
+  listenMock.mockImplementation((event: string, handler: (e: { payload: unknown }) => void) => {
+    handlers.set(event, handler);
     return Promise.resolve(() => {});
   });
   // jsdom 没有 2d 上下文（Not implemented 告警），遮罩只拿它 putImageData，
@@ -142,5 +147,37 @@ describe("ScreenshotOverlay 双击复制", () => {
     expect(copyCalls()).toEqual([
       ["screenshot_copy_clipboard", { x: 0, y: 0, width: 1024, height: 768 }],
     ]);
+  });
+
+  it("会话收场复位发生在隐藏期：上一会话残留不进待命态、新会话干净起步", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    expect(root.querySelector("canvas")).not.toBeNull();
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    expect(root.querySelector(".screenshot-spotlight")).not.toBeNull();
+    await act(async () => {
+      emit("screenshot-session-end");
+      await Promise.resolve();
+    });
+    // 回纯黑幕待命态：canvas 卸载，选区/聚光灯/动作条全部消失。
+    expect(root.querySelector("canvas")).toBeNull();
+    expect(root.querySelector(".screenshot-action-bar")).toBeNull();
+    expect(root.querySelector(".screenshot-spotlight")).toBeNull();
+    // 下一次会话从干净态起步：旧选区不复活、帧重新加载。
+    await act(async () => {
+      emit("screenshot-session", {
+        path: "C:/frames/y.raw",
+        width: FRAME_W,
+        height: FRAME_H,
+        selectable: true,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(root.querySelector("canvas")).not.toBeNull();
+    expect(root.querySelector(".screenshot-action-bar")).toBeNull();
+    expect(copyCalls()).toHaveLength(0);
   });
 });
