@@ -5,13 +5,18 @@ import { expect, test, type Page } from "@playwright/test";
 // jsdom 合成事件测不出的方向类交互。帧文件在浏览器 mock 里不存在（帧
 // 画布不上屏），不影响标注画布（markup canvas）的像素断言。
 //
-// 断言坐标口径：会话帧尺寸 = 视口尺寸 → CSS↔图像系数 1:1，像素直读。
+// 断言坐标口径：会话帧尺寸 = 视口尺寸 → CSS↔图像系数 1:1，像素直读；
+// 非 1:1 帧（dpr≠1 模拟）单独一组，像素断言一律 ×ratio 换算。
+//
+// 「用户旅程」一组走完整操作流，并在页面 boot 后包一层 invoke 记录器，
+// 直接断言动作命令的参数（比看界面回显更接近真相）。
 
 const OVERLAY_URL = "/?screenshot=1";
 
 type MockWindow = Window & {
   __TAURI_MOCK_EMIT__?: (event: string, payload: unknown) => void;
   __FRAME__?: { w: number; h: number };
+  __INVOKE_LOG__?: Array<{ cmd: string; args: Record<string, unknown> }>;
 };
 
 /** 起一个可选的会话：帧尺寸 = 视口尺寸 × ratio（ratio=1.25 模拟 dpr≠1
@@ -50,6 +55,58 @@ async function startSession(page: Page, ratio = 1): Promise<void> {
   }).toPass({ timeout: 10_000 });
 }
 
+/** 帧桩 + invoke 记录器 + 会话起播一条龙（用户旅程组用）。 */
+async function bootSessionWithLog(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const mockWindow = window as unknown as MockWindow;
+    window.fetch = (async () => {
+      const frame = mockWindow.__FRAME__ ?? { w: window.innerWidth, h: window.innerHeight };
+      return {
+        ok: true,
+        arrayBuffer: async () => new ArrayBuffer(frame.w * frame.h * 4),
+      } as unknown as Response;
+    }) as typeof window.fetch;
+  });
+  await page.goto(OVERLAY_URL);
+  // mock 动态 import 装好之后再包 invoke 记录器。
+  await page.waitForFunction(() => "__TAURI_INTERNALS__" in window, undefined, { timeout: 10_000 });
+  await page.evaluate(() => {
+    const internals = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__;
+    const orig = internals.invoke.bind(internals);
+    const mockWindow = window as unknown as MockWindow;
+    mockWindow.__INVOKE_LOG__ = [];
+    internals.invoke = (cmd: string, args?: Record<string, unknown>) => {
+      mockWindow.__INVOKE_LOG__!.push({ cmd, args: args ?? {} });
+      return orig(cmd, args);
+    };
+  });
+  await expect(async () => {
+    await page.evaluate(() => {
+      const mockWindow = window as unknown as MockWindow;
+      mockWindow.__FRAME__ = { w: window.innerWidth, h: window.innerHeight };
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session", {
+        path: "C:/mock/frame.rgba",
+        width: window.innerWidth,
+        height: window.innerHeight,
+        selectable: true,
+      });
+    });
+    await expect(page.locator(".screenshot-overlay canvas").first()).toBeVisible();
+  }).toPass({ timeout: 10_000 });
+}
+
+/** 读某命令的全部调用参数。 */
+async function invocations(page: Page, cmd: string): Promise<Array<Record<string, unknown>>> {
+  return page.evaluate((cmd) => {
+    const mockWindow = window as unknown as MockWindow;
+    return (mockWindow.__INVOKE_LOG__ ?? []).filter((entry) => entry.cmd === cmd).map((entry) => entry.args);
+  }, cmd);
+}
+
 /** 真鼠标拖拽（步进移动，贴近真实事件序列）。 */
 async function drag(page: Page, x0: number, y0: number, x1: number, y1: number): Promise<void> {
   await page.mouse.move(x0, y0);
@@ -65,6 +122,18 @@ async function pixelAlpha(page: Page, x: number, y: number): Promise<number> {
     const ctx = canvas.getContext("2d")!;
     return ctx.getImageData(px, py, 1, 1).data[3];
   }, [x, y]);
+}
+
+/** 标注画布全部非透明像素数。 */
+async function markupPixelCount(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector(".screenshot-markup") as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
+    const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) count++;
+    return count;
+  });
 }
 
 /** 框选选区（默认工具即「框选」，直接拖），选区确认后动作条出现。 */
@@ -228,5 +297,231 @@ test.describe("截图遮罩交互", () => {
       return best;
     });
     expect(best, "反向框的顶边中点（图像像素口径）须有色").toBeGreaterThan(0);
+  });
+});
+
+test.describe("截图遮罩用户旅程", () => {
+  test("全链路：框选→四种标注→回框选双击→复制命令携带合成图与正确选区", async ({ page }) => {
+    await bootSessionWithLog(page);
+    // 框选 (200,150)-(500,350)，四种标注各一笔，回框选双击确认。
+    await drag(page, 200, 150, 500, 350);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 660, 190);
+    await page.getByRole("button", { name: "椭圆" }).click();
+    await drag(page, 560, 240, 660, 300);
+    await page.getByRole("button", { name: "箭头" }).click();
+    await drag(page, 240, 420, 330, 470);
+    await page.getByRole("button", { name: "画笔" }).click();
+    await drag(page, 380, 400, 470, 460);
+    await page.getByRole("button", { name: "框选" }).click();
+    await page.mouse.dblclick(430, 130);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    const [args] = await invocations(page, "screenshot_copy_clipboard");
+    expect(args.x).toBe(200);
+    expect(args.y).toBe(150);
+    expect(args.width).toBe(300);
+    expect(args.height).toBe(200);
+    expect(String(args.annotated)).toMatch(/^data:image\/png;base64,/);
+    // mock 无会话命令面：复制会以 error 呈现——顺带证明命令确实被调起。
+    await expect(page.locator(".screenshot-error")).toBeVisible();
+  });
+
+  test("8 向手柄矩阵：角拖两轴、边拖单轴，方向与幅度正确", async ({ page }) => {
+    await startSession(page);
+    await drag(page, 200, 150, 500, 350);
+    await expect(page.locator(".screenshot-action-bar")).toBeVisible();
+    const spotlight = page.locator(".screenshot-spotlight");
+    // RESIZE_HANDLES 顺序 [nw,n,ne,e,se,s,sw,w]，各拖 (dx,dy)。
+    const cases = [
+      { i: 0, dx: -30, dy: -30, dw: 30, dh: 30 }, // nw 外拖两轴
+      { i: 1, dx: 0, dy: -25, dw: 0, dh: 25 }, // n 上拖单轴
+      { i: 2, dx: 30, dy: -20, dw: 30, dh: 20 }, // ne
+      { i: 3, dx: 35, dy: 0, dw: 35, dh: 0 }, // e 右拖单轴
+      { i: 4, dx: 40, dy: 30, dw: 40, dh: 30 }, // se
+      { i: 5, dx: 0, dy: 30, dw: 0, dh: 30 }, // s 下拖单轴
+      { i: 6, dx: -25, dy: 25, dw: 25, dh: 25 }, // sw
+      { i: 7, dx: -30, dy: 0, dw: 30, dh: 0 }, // w 左拖单轴
+    ];
+    for (const item of cases) {
+      const before = await spotlight.boundingBox();
+      const handle = page.locator(".screenshot-handle").nth(item.i);
+      const hb = await handle.boundingBox();
+      await page.mouse.move(hb!.x + 5, hb!.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(hb!.x + 5 + item.dx, hb!.y + 5 + item.dy, { steps: 6 });
+      await page.mouse.up();
+      const after = await spotlight.boundingBox();
+      expect(after!.width - before!.width, `手柄 ${item.i} 宽度变化`).toBeCloseTo(item.dw, 0);
+      expect(after!.height - before!.height, `手柄 ${item.i} 高度变化`).toBeCloseTo(item.dh, 0);
+    }
+  });
+
+  test("nw 手柄往内拖过头：最小尺寸 6px 且锚边（右下）固定", async ({ page }) => {
+    await startSession(page);
+    await drag(page, 200, 150, 500, 350);
+    const spotlight = page.locator(".screenshot-spotlight");
+    const handle = page.locator(".screenshot-handle").nth(0);
+    await handle.waitFor();
+    const hb = await handle.boundingBox();
+    await page.mouse.move(hb!.x + 5, hb!.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(498, 348, { steps: 8 }); // 拖过锚边内侧
+    await page.mouse.up();
+    const box = await spotlight.boundingBox();
+    expect(box!.width).toBeCloseTo(6, 0);
+    expect(box!.height).toBeCloseTo(6, 0);
+    expect(box!.x).toBeCloseTo(494, 0); // 右下锚边 (500,350) 固定
+    expect(box!.y).toBeCloseTo(344, 0);
+  });
+
+  test("整框移动到视口右下角外：钳在视口内", async ({ page }) => {
+    await startSession(page);
+    await drag(page, 200, 150, 400, 300);
+    const spotlight = page.locator(".screenshot-spotlight");
+    await drag(page, 300, 220, 1200, 700); // 指针到视口内右下角
+    const box = await spotlight.boundingBox();
+    const viewport = page.viewportSize()!;
+    expect(box!.x + box!.width).toBeCloseTo(viewport.width, 0);
+    expect(box!.y + box!.height).toBeCloseTo(viewport.height, 0);
+  });
+
+  test("双击语义矩阵：标注工具/手柄上不确认，按钮双击恰一次", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    // 标注工具双击：不确认。
+    await page.getByRole("button", { name: "矩形" }).click();
+    await page.mouse.dblclick(350, 250);
+    expect(await invocations(page, "screenshot_copy_clipboard")).toHaveLength(0);
+    // 手柄上快速两击：不确认。
+    const hb = await page.locator(".screenshot-handle").nth(4).boundingBox();
+    await page.mouse.dblclick(hb!.x + 5, hb!.y + 5);
+    expect(await invocations(page, "screenshot_copy_clipboard")).toHaveLength(0);
+    // 回框选：双击确认恰一次。
+    await page.getByRole("button", { name: "框选" }).click();
+    await page.mouse.dblclick(400, 300);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    // 动作条复制按钮双击：两次 click 各触发一次（mock 即时拒绝立刻重开
+    // busy 闸；真实后端成功即隐藏窗口，第二次 click 落在空场），dblclick
+    // 本身被动作条守卫拦下、不引入第三次。
+    await page.getByRole("button", { name: "复制" }).dblclick();
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(3);
+  });
+
+  test("键盘全键位：Enter 默认动作、数字键直达、Esc 取消、Ctrl+Z 撤销", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    // Enter = 默认动作（入库）。
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_save_to_library")).length, { timeout: 5000 })
+      .toBe(1);
+    expect((await invocations(page, "screenshot_save_to_library"))[0].width).toBe(300);
+    // 数字 2 = 复制。
+    await page.keyboard.press("2");
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    // 数字 4 = 识图。
+    await page.keyboard.press("4");
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_ocr")).length, { timeout: 5000 })
+      .toBe(1);
+    // Esc = 取消命令。
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_cancel")).length, { timeout: 5000 })
+      .toBe(1);
+    // Ctrl+Z / Ctrl+Shift+Z：画两笔 → 撤销 → 重做 → 复制带合成图。
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 660, 190);
+    await drag(page, 560, 240, 660, 300);
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Shift+Control+z");
+    await page.getByRole("button", { name: "框选" }).click();
+    await page.mouse.dblclick(350, 250);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(2);
+    const [last] = (await invocations(page, "screenshot_copy_clipboard")).slice(-1);
+    expect(String(last.annotated)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  test("误触矩阵：框内/框外/手柄单击、2px 微拖——选区与命令面全静默", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    const spotlight = page.locator(".screenshot-spotlight");
+    const before = await spotlight.boundingBox();
+    // 框内单击。
+    await page.mouse.move(350, 250);
+    await page.mouse.down();
+    await page.mouse.up();
+    // 框外单击。
+    await page.mouse.move(700, 500);
+    await page.mouse.down();
+    await page.mouse.up();
+    // 手柄单击（SE）。
+    const hb = await page.locator(".screenshot-handle").nth(4).boundingBox();
+    await page.mouse.move(hb!.x + 5, hb!.y + 5);
+    await page.mouse.down();
+    await page.mouse.up();
+    // 框内 2px 微拖：移动语义按 1px 阈值生效（位移 2px），框不被替换、
+    // 尺寸不变、无任何命令触发。
+    await drag(page, 350, 250, 352, 252);
+    const after = await spotlight.boundingBox();
+    expect(after!.x).toBeCloseTo(before!.x! + 2, 0);
+    expect(after!.y).toBeCloseTo(before!.y! + 2, 0);
+    expect(after!.width).toBeCloseTo(before!.width, 0);
+    expect(after!.height).toBeCloseTo(before!.height, 0);
+    expect(await invocations(page, "screenshot_copy_clipboard")).toHaveLength(0);
+    expect(await invocations(page, "screenshot_cancel")).toHaveLength(0);
+  });
+
+  test("移动选区后画标注：合成图与复制坐标随新选区", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    await drag(page, 350, 250, 450, 300); // 移动 +100,+50 → (300,200,300,200)
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 320, 220, 420, 280); // 在新框内画一笔
+    await page.getByRole("button", { name: "框选" }).click();
+    await page.mouse.dblclick(400, 300);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    const [args] = await invocations(page, "screenshot_copy_clipboard");
+    expect(args.x).toBe(300);
+    expect(args.y).toBe(200);
+    expect(String(args.annotated)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  test("会话收场复位：重新唤起后标注不复活，新会话可正常工作", async ({ page }) => {
+    await startSession(page);
+    await drag(page, 200, 150, 500, 350);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 660, 190);
+    expect(await markupPixelCount(page)).toBeGreaterThan(0);
+    // 模拟 Rust 收场（end）→ 再次唤起（新 session）。
+    await page.evaluate(() => {
+      const mockWindow = window as unknown as MockWindow;
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session-end", null);
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session", {
+        path: "C:/mock/frame2.rgba",
+        width: window.innerWidth,
+        height: window.innerHeight,
+        selectable: true,
+      });
+    });
+    await page.waitForTimeout(400);
+    // 待命干净：无动作条、无笔画（旧标注不复活）。
+    expect(await page.locator(".screenshot-action-bar").count()).toBe(0);
+    expect(await markupPixelCount(page)).toBe(0);
+    // 新会话可正常框选工作。
+    await drag(page, 200, 150, 500, 350);
+    await expect(page.locator(".screenshot-action-bar")).toBeVisible();
   });
 });
