@@ -167,6 +167,20 @@
   color: var(--accent);
 }
 
+/* 选区调整手柄（微信式 8 向小方块）：锚在选区边缘点上（left/top 由
+   JSX 给中心点，负半宽高对中），拖拽进行中整组隐藏。 */
+.screenshot-handle {
+  position: absolute;
+  z-index: 4;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  background: var(--accent);
+  border: 1.5px solid #fff;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
 /* 右上角提示 chip：Esc 取消 · Enter 默认动作。 */
 .screenshot-hint {
   position: absolute;

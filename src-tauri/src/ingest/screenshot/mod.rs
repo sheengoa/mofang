@@ -434,17 +434,40 @@ fn screenshot_copy_clipboard_blocking(
     annotated: Option<String>,
 ) -> Result<(), String> {
     let crop = action_source(x, y, width, height, annotated)?;
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("初始化图片剪切板失败: {e:?}"))?;
-    clipboard
-        .set_image(arboard::ImageData {
-            width: crop.width as usize,
-            height: crop.height as usize,
-            bytes: std::borrow::Cow::Borrowed(&crop.rgba),
-        })
-        .map_err(|e| format!("写入图片剪切板失败: {e:?}"))?;
-    crate::clipboard::clipboard::sync_monitor_image(&crop.rgba);
-    finish_session(app);
-    Ok(())
+    // Windows 剪贴板是全局互斥资源：输入法 / 剪贴板管理器 / 社交客户端
+    // （微信等）会周期性打开剪贴板轮询，撞上即 OpenClipboard/SetClipboardData
+    // 失败（os error 1418「线程没有打开的剪贴板」，占用通常毫秒级释放）。
+    // 短退避重试吸收竞态，别让用户为「再截一次」买单；重试耗尽才报错。
+    let try_write = || -> Result<(), String> {
+        let mut clipboard =
+            arboard::Clipboard::new().map_err(|e| format!("初始化图片剪切板失败: {e:?}"))?;
+        clipboard
+            .set_image(arboard::ImageData {
+                width: crop.width as usize,
+                height: crop.height as usize,
+                bytes: std::borrow::Cow::Borrowed(&crop.rgba),
+            })
+            .map_err(|e| format!("{e:?}"))
+    };
+    let mut last_error = String::new();
+    for attempt in 0..5u32 {
+        match try_write() {
+            Ok(()) => {
+                crate::clipboard::clipboard::sync_monitor_image(&crop.rgba);
+                finish_session(app);
+                return Ok(());
+            }
+            Err(e) => {
+                last_error = e;
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(40 * u64::from(attempt + 1)));
+                }
+            }
+        }
+    }
+    Err(format!(
+        "写入图片剪贴板失败（剪贴板被其他程序短暂占用，请重试）: {last_error}"
+    ))
 }
 
 #[tauri::command]

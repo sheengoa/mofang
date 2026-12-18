@@ -19,9 +19,17 @@ import {
   clampRect,
   cssToImagePoint,
   cssToImageRect,
+  handleCursor,
+  handlePoint,
+  hitResizeHandle,
+  moveRectClamped,
   normalizeRect,
   placeActionBar,
+  rectContainsPoint,
+  resizeRectByHandle,
+  RESIZE_HANDLES,
   type Rect,
+  type ResizeHandle,
 } from "../../domain/screenshotGeometry";
 import { Icons } from "../../components/Icons";
 import {
@@ -64,6 +72,11 @@ const DEFAULT_ACTION_SETTING: Record<string, ActionKey> = {
 
 /** 少于这个像素数的拖拽按误触处理（丢弃选区）。 */
 const MIN_DRAG_CSS_PX = 6;
+/** 调整手柄的命中半径（大于视觉尺寸，边角好抓）。 */
+const HANDLE_HIT_CSS_PX = 10;
+
+/** 拖拽语义：重新框选 / 整框移动 / 手柄缩放 / 画标注。 */
+type DragMode = "select" | "move" | "resize" | "draw";
 
 export default function ScreenshotOverlay() {
   const { t } = useTranslation();
@@ -93,7 +106,21 @@ export default function ScreenshotOverlay() {
   const [defaultAction, setDefaultAction] = useState<ActionKey>("save");
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; drawing: boolean } | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    drawing: boolean;
+    mode: DragMode;
+    /** resize 用：被拖手柄与拖拽前的框（锚边由此固定）。 */
+    handle?: ResizeHandle;
+    orig?: Rect;
+  } | null>(null);
+  // 悬停光标（手柄/框内移动/十字线），根容器 inline style。
+  const [cursorStyle, setCursorStyle] = useState("crosshair");
+  // 拖拽中的预览笔。ref 是唯一事实源（mouseup 提交读它），state 仅驱动
+  // 重绘——React 状态闭包会落后最后一次 mousemove 一拍，浏览器事件合并
+  // 下提交出「缺一角」的截断笔画（用户实测踩中）。
+  const liveStrokeRef = useRef<Stroke | null>(null);
   // 动作进行中的同步闸（配合 busy state，见 runAction 注释）。
   const busyRef = useRef(false);
   // 会话序号：取消（toggle）后再触发时，上一会话的在途帧 fetch 可能晚于
@@ -131,6 +158,8 @@ export default function ScreenshotOverlay() {
       setOcrText(null);
       setCursor(null);
       dragRef.current = null;
+      liveStrokeRef.current = null;
+      setCursorStyle("crosshair");
       // 标注状态一并清空（含工具/颜色/粗细回默认）。
       setStrokes([]);
       setRedoStack([]);
@@ -336,87 +365,163 @@ export default function ScreenshotOverlay() {
     // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
     // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
-    // 标注工具激活：按下即起笔（图像像素坐标），拖拽画而不重选。portal
-    // 会话（整帧即选区）同样可画；「框选」工具走下方框选分支。
+    // 标注工具激活：按下即起笔（图像像素坐标），拖拽画而不重选、不调
+    // 框（连笔/跨框画是画标注的常态，调整框先点回「框选」工具）。portal
+    // 会话（整帧即选区）同样可画。
     if (activeTool !== "select") {
       const point = toImagePoint(e.clientX, e.clientY);
       if (!point) return;
-      dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: true };
-      setLiveStroke(
+      dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: true, mode: "draw" };
+      const stroke =
         activeTool === "pen"
           ? beginPenStroke(color, MARKUP_WIDTHS[strokeWidth], point.x, point.y)
-          : commitShapeStroke(activeTool, color, MARKUP_WIDTHS[strokeWidth], point.x, point.y, point.x, point.y),
-      );
+          : commitShapeStroke(activeTool, color, MARKUP_WIDTHS[strokeWidth], point.x, point.y, point.x, point.y);
+      liveStrokeRef.current = stroke;
+      setLiveStroke(stroke);
       return;
     }
     if (!session.selectable) return;
-    // 任何位置的按下都开新拖拽，但旧选区不在按下时清除：松开时新框
-    // 达到 MIN_DRAG 才替换，误触（拖距不足）原选区原样保留。这样双击
-    // 的两次按下/抬起期间选区始终健在，任意位置双击都能确定复制；
-    // 误触一下整段框选消失的老毛病也一并根治。
-    dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false };
+    // 已确认选区的调整优先于重开框选：手柄缩放 > 框内拖拽移动 > 选区外
+    // 重新框选。调整期间 dragRect 承载预览（聚光灯/尺寸徽标/动作条暂隐
+    // 全部复用既有管道），松开才提交到 selection。
+    if (selection) {
+      const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
+      if (handle) {
+        dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "resize", handle, orig: selection };
+        setDragRect(selection);
+        return;
+      }
+      if (rectContainsPoint(selection, e.clientX, e.clientY)) {
+        dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "move", orig: selection };
+        setDragRect(selection);
+        return;
+      }
+    }
+    // 选区外的按下 = 重新框选。旧选区不在按下时清除：松开时新框达到
+    // MIN_DRAG 才替换，误触（拖距不足）原选区原样保留——单击不抹框、
+    // 双击期间框不丢都靠这条。
+    dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "select" };
     setDragRect({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
   };
 
-  // 双击任意处 = 直接复制（有选区即确定）：框选完成后手不离鼠标完成
-  // 最常用的复制动作，不必再去够键盘（Enter 走的是可配置的默认动作，
-  // 缺省为入库）。portal 会话整帧即选区，双击任意处（动作条/OCR 面板
-  // 除外）同效。无选区（还没框）时双击不动作。
+  // 双击 = 直接复制确认，但仅在「框选」工具语义下成立：标注工具激活时
+  // 快速连续画两笔恰恰就是双击节奏，绝不能把连笔误吞成确认收场（用户
+  // 实测踩中：第二笔起手即被双击复制吞掉，看起来像「反方向画不行」）。
+  // 手柄上的快速两击（没拖动的重复抓取）同样不确认。portal 会话整帧即
+  // 选区，双击任意处（动作条/OCR 面板除外）同效；无选区不动作。
   const onDoubleClick = (e: ReactMouseEvent) => {
     if (busyRef.current || !session) return;
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
-    if (!effectiveSelection()) return;
+    if (activeTool !== "select") return;
+    const rect = effectiveSelection();
+    if (!rect) return;
+    if (session.selectable && hitResizeHandle(rect, e.clientX, e.clientY, HANDLE_HIT_CSS_PX)) return;
     runAction("copy");
   };
 
   const onMouseMove = (e: ReactMouseEvent) => {
     setCursor({ x: e.clientX, y: e.clientY });
     const drag = dragRef.current;
+    // 悬停光标反馈（无拖拽时）：手柄→缩放双向、框内→移动、其余→十字。
+    if (!drag && session?.selectable && selection && activeTool === "select") {
+      const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
+      setCursorStyle(handle ? handleCursor(handle) : rectContainsPoint(selection, e.clientX, e.clientY) ? "move" : "crosshair");
+    }
     if (!drag) return;
     // 画标注中：形状更新终点（箭头保持起点方向语义），画笔追加采样点
-    // （就地生长后浅拷贝触发重绘）。
+    // （就地生长后浅拷贝触发重绘）。ref 同步为最新事实源。
     if (drag.drawing) {
       const point = toImagePoint(e.clientX, e.clientY);
       if (!point) return;
-      setLiveStroke((current) => {
-        if (!current) return current;
-        if (current.tool === "pen") {
-          extendPenStroke(current, point.x, point.y);
-          return { ...current, points: [...current.points] };
-        }
-        return commitShapeStroke(current.tool, current.color, current.width, current.x0, current.y0, point.x, point.y);
-      });
+      const current = liveStrokeRef.current;
+      if (!current) return;
+      if (current.tool === "pen") {
+        extendPenStroke(current, point.x, point.y);
+        setLiveStroke({ ...current, points: [...current.points] });
+      } else {
+        const next = commitShapeStroke(current.tool, current.color, current.width, current.x0, current.y0, point.x, point.y);
+        liveStrokeRef.current = next;
+        setLiveStroke(next);
+      }
       return;
     }
     const viewport = viewportRef.current;
+    const vw = viewport?.clientWidth ?? window.innerWidth;
+    const vh = viewport?.clientHeight ?? window.innerHeight;
+    // 整框移动 / 手柄缩放：dragRect 承载实时预览，松开提交。
+    if (drag.mode === "move" && drag.orig) {
+      setDragRect(moveRectClamped(drag.orig, e.clientX - drag.startX, e.clientY - drag.startY, vw, vh));
+      return;
+    }
+    if (drag.mode === "resize" && drag.handle && drag.orig) {
+      setDragRect(resizeRectByHandle(drag.orig, drag.handle, e.clientX, e.clientY, vw, vh, MIN_DRAG_CSS_PX));
+      return;
+    }
     const rect = clampRect(
       normalizeRect(drag.startX, drag.startY, e.clientX, e.clientY),
-      viewport?.clientWidth ?? window.innerWidth,
-      viewport?.clientHeight ?? window.innerHeight,
+      vw,
+      vh,
     );
     setDragRect(rect);
   };
 
-  const onMouseUp = () => {
+  const onMouseUp = (e: ReactMouseEvent) => {
     const drag = dragRef.current;
     dragRef.current = null;
-    // 画标注收笔：成形（形状拖距 ≥2 图像像素 / 画笔多于一点）提交入栈
-    // 并清空重做；误触不成形直接丢弃。
+    // 画标注收笔：一律以 mouseup 事件坐标重算终点（move 事件合并会让
+    // 闭包预览落后一拍，提交出缺一角的截断框），画笔补记最后落点；成
+    // 形提交入栈并清空重做，误触不成形直接丢弃。
     if (drag?.drawing) {
-      if (liveStroke && shapeStrokeIsSubstantial(liveStroke)) {
-        setStrokes([...strokes, liveStroke]);
-        setRedoStack([]);
-      }
+      const current = liveStrokeRef.current;
+      liveStrokeRef.current = null;
       setLiveStroke(null);
+      if (current) {
+        let final: Stroke | null = null;
+        const point = toImagePoint(e.clientX, e.clientY);
+        const anchor = toImagePoint(drag.startX, drag.startY);
+        if (current.tool === "pen") {
+          if (point) {
+            extendPenStroke(current, point.x, point.y);
+            final = { ...current, points: [...current.points] };
+          }
+        } else if (point && anchor) {
+          // 形状锚点取按下位置（dragRef 起点）：当前笔画的 x0/y0 是归一化
+          // 后的左上角，反向拖拽时不等于锚点——用它重算会把整段框压成零
+          // 尺寸丢弃（用户实测「正方向行反方向不行」的根因）。
+          final = commitShapeStroke(current.tool, current.color, current.width, anchor.x, anchor.y, point.x, point.y);
+        }
+        if (final && shapeStrokeIsSubstantial(final)) {
+          setStrokes([...strokes, final]);
+          setRedoStack([]);
+        }
+      }
       return;
     }
     setDragRect(null);
     if (!drag) return;
     const viewport = viewportRef.current;
+    const vw = viewport?.clientWidth ?? window.innerWidth;
+    const vh = viewport?.clientHeight ?? window.innerHeight;
+    // 移动 / 缩放提交：位移超过阈值才算真调整（误抓手柄/单击框内不动
+    // 框）；提交同样以 mouseup 坐标重算，不读滞后的 dragRect 预览；旧
+    // 选区的 OCR 结果随新框作废。
+    if ((drag.mode === "move" || drag.mode === "resize") && drag.orig) {
+      const moved = Math.abs(e.clientX - drag.startX) > 1 || Math.abs(e.clientY - drag.startY) > 1;
+      if (moved) {
+        const final =
+          drag.mode === "move"
+            ? moveRectClamped(drag.orig, e.clientX - drag.startX, e.clientY - drag.startY, vw, vh)
+            : resizeRectByHandle(drag.orig, drag.handle!, e.clientX, e.clientY, vw, vh, MIN_DRAG_CSS_PX);
+        setSelection(final);
+        setOcrText(null);
+        setError(null);
+      }
+      return;
+    }
     const rect = clampRect(
-      normalizeRect(drag.startX, drag.startY, cursor?.x ?? drag.startX, cursor?.y ?? drag.startY),
-      viewport?.clientWidth ?? window.innerWidth,
-      viewport?.clientHeight ?? window.innerHeight,
+      normalizeRect(drag.startX, drag.startY, e.clientX, e.clientY),
+      vw,
+      vh,
     );
     // 拖距足够才算新框：替换旧选区，旧选区的 OCR 结果随作废。误触不
     // 动现有选区（可能为空）——单击不抹框、双击期间框不丢都靠这条。
@@ -484,6 +589,7 @@ export default function ScreenshotOverlay() {
     <div
       ref={viewportRef}
       className="screenshot-overlay"
+      style={{ cursor: cursorStyle }}
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
       onMouseUp={onMouseUp}
@@ -524,6 +630,20 @@ export default function ScreenshotOverlay() {
           {Math.round(dragRect.width * (session ? session.width / window.innerWidth : 1))} ×{" "}
           {Math.round(dragRect.height * (session ? session.height / window.innerHeight : 1))}
         </div>
+      )}
+
+      {/* 选区调整手柄（微信式 8 向）：拖拽进行中隐藏，避免与预览框抢视线。 */}
+      {selection && !dragRect && session?.selectable && (
+        RESIZE_HANDLES.map((handle) => {
+          const point = handlePoint(selection, handle);
+          return (
+            <div
+              key={handle}
+              className="screenshot-handle"
+              style={{ left: point.x, top: point.y, cursor: handleCursor(handle) }}
+            />
+          );
+        })
       )}
 
       {barRect && selection && (

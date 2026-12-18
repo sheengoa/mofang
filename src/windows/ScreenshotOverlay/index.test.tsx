@@ -76,7 +76,7 @@ async function startSession(selectable = true) {
 function dragSelect(root: HTMLElement) {
   fireEvent.mouseDown(root, { button: 0, clientX: 100, clientY: 100 });
   fireEvent.mouseMove(root, { clientX: 200, clientY: 200 });
-  fireEvent.mouseUp(root);
+  fireEvent.mouseUp(root, { clientX: 200, clientY: 200 });
 }
 
 function copyCalls() {
@@ -139,13 +139,63 @@ describe("ScreenshotOverlay 双击复制", () => {
   it("选区内单击误触（拖距不足）保持选区（动作条还在），不触发动作", async () => {
     const root = await startSession();
     dragSelect(root);
-    // 真实单击总带着微小移动：按下 → 微动 → 抬起，拖距不足 6px 按误触
-    // 处理——旧选区与动作条原样保留。
+    // 真实单击总带着微小移动：按下（进移动模式）→ 微动 1px → 抬起，
+    // 位移不超过阈值不提交，动作条在抬起后恢复。
     fireEvent.mouseDown(root, { button: 0, clientX: 150, clientY: 150 });
     fireEvent.mouseMove(root, { clientX: 151, clientY: 151 });
-    fireEvent.mouseUp(root);
+    expect(root.querySelector(".screenshot-action-bar")).toBeNull(); // 拖拽中暂隐
+    fireEvent.mouseUp(root, { clientX: 151, clientY: 151 });
     expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
     expect(copyCalls()).toHaveLength(0);
+  });
+
+  it("框内拖拽移动选区：复制坐标随新位置", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.mouseDown(root, { button: 0, clientX: 150, clientY: 150 }); // 框内=移动
+    fireEvent.mouseMove(root, { clientX: 250, clientY: 250 });
+    fireEvent.mouseUp(root, { clientX: 250, clientY: 250 });
+    await act(async () => {
+      fireEvent.doubleClick(root, { clientX: 250, clientY: 250 });
+    });
+    await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    expect(copyCalls()[0]).toEqual([
+      "screenshot_copy_clipboard",
+      { x: 200, y: 200, width: 100, height: 100 },
+    ]);
+  });
+
+  it("角手柄拖拽缩放选区：复制选区随新尺寸", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.mouseDown(root, { button: 0, clientX: 200, clientY: 200 }); // SE 手柄
+    fireEvent.mouseMove(root, { clientX: 300, clientY: 300 });
+    fireEvent.mouseUp(root, { clientX: 300, clientY: 300 });
+    await act(async () => {
+      fireEvent.doubleClick(root, { clientX: 250, clientY: 250 });
+    });
+    await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    expect(copyCalls()[0]).toEqual([
+      "screenshot_copy_clipboard",
+      { x: 100, y: 100, width: 200, height: 200 },
+    ]);
+  });
+
+  it("标注工具下快速连笔（双击节奏）不误触发复制收场", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    // 第一笔画完，紧接着（500ms 双击窗口内）第二笔起落手，浏览器合成
+    // dblclick——标注语义下必须吞掉，不收场、不复制。
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
+    fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
+    fireEvent.mouseUp(root, { clientX: 400, clientY: 400 });
+    fireEvent.mouseDown(root, { button: 0, clientX: 400, clientY: 400 });
+    fireEvent.mouseMove(root, { clientX: 300, clientY: 300 });
+    fireEvent.mouseUp(root, { clientX: 300, clientY: 300 });
+    fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
+    expect(copyCalls()).toHaveLength(0);
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
   });
 
   it("双击选区外同样确定复制（任意位置双击即确定）", async () => {
@@ -165,13 +215,13 @@ describe("ScreenshotOverlay 双击复制", () => {
     // 误触（1px 拖距）：旧选区保留、动作条仍在原位。
     fireEvent.mouseDown(root, { button: 0, clientX: 400, clientY: 400 });
     fireEvent.mouseMove(root, { clientX: 401, clientY: 401 });
-    fireEvent.mouseUp(root);
+    fireEvent.mouseUp(root, { clientX: 401, clientY: 401 });
     expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
     expect(copyCalls()).toHaveLength(0);
     // 拖距足够：新框 (300,300)-(500,500) 替换旧选区，动作条随新框重挂。
     fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
     fireEvent.mouseMove(root, { clientX: 500, clientY: 500 });
-    fireEvent.mouseUp(root);
+    fireEvent.mouseUp(root, { clientX: 500, clientY: 500 });
     fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
     expect(copyCalls()).toHaveLength(1);
     expect(copyCalls()[0]).toEqual([
@@ -180,15 +230,20 @@ describe("ScreenshotOverlay 双击复制", () => {
     ]);
   });
 
-  it("标注：选矩形工具拖拽画框不清选区，双击复制携带合成图", async () => {
+  it("标注：选矩形工具拖拽画框不清选区，回框选双击确认携带合成图", async () => {
     const root = await startSession();
     dragSelect(root);
     fireEvent.click(screen.getByRole("button", { name: "矩形" }));
-    // 工具激活后拖拽 = 画标注：不清选区、不触发复制。
+    // 工具激活后拖拽 = 画标注：不清选区、不触发复制；标注语义下双击
+    // 也被抑制（连笔节奏免疫）。
     fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
     fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
-    fireEvent.mouseUp(root);
+    fireEvent.mouseUp(root, { clientX: 400, clientY: 400 });
     expect(copyCalls()).toHaveLength(0);
+    fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
+    expect(copyCalls()).toHaveLength(0);
+    // 点回「框选」工具：恢复双击确认语义，带合成图复制。
+    fireEvent.click(screen.getByRole("button", { name: "框选" }));
     await act(async () => {
       fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
     });
@@ -204,13 +259,16 @@ describe("ScreenshotOverlay 双击复制", () => {
     fireEvent.click(screen.getByRole("button", { name: "矩形" }));
     fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
     fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
-    fireEvent.mouseUp(root);
+    fireEvent.mouseUp(root, { clientX: 400, clientY: 400 });
     vi.mocked(compositeSelectionPng).mockResolvedValueOnce(null);
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    fireEvent.click(screen.getByRole("button", { name: "框选" }));
     await act(async () => {
       fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
     });
     await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    // 笔画栈已空：合成出口不应被调（更不消费上方的退化桩）。
+    expect(compositeSelectionPng).not.toHaveBeenCalled();
     const [, args] = copyCalls()[0] as [string, Record<string, unknown>];
     expect(args.annotated).toBeUndefined();
   });
@@ -221,12 +279,14 @@ describe("ScreenshotOverlay 双击复制", () => {
     fireEvent.click(screen.getByRole("button", { name: "矩形" }));
     fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
     fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
-    fireEvent.mouseUp(root);
+    fireEvent.mouseUp(root, { clientX: 400, clientY: 400 });
     fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "框选" }));
     await act(async () => {
       fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
     });
     await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    expect(compositeSelectionPng).not.toHaveBeenCalled();
     const [, args] = copyCalls()[0] as [string, Record<string, unknown>];
     expect(args.annotated).toBeUndefined();
   });

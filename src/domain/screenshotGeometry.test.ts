@@ -3,11 +3,67 @@ import {
   clampRect,
   cssToImagePoint,
   cssToImageRect,
+  handleCursor,
+  handlePoint,
+  hitResizeHandle,
+  moveRectClamped,
   normalizeRect,
   placeActionBar,
   pinDisplaySize,
   rectContainsPoint,
+  resizeRectByHandle,
 } from "./screenshotGeometry";
+
+describe("selection adjust geometry", () => {
+  const rect = { x: 100, y: 100, width: 60, height: 40 };
+
+  it("handlePoint lands on corners and edge midpoints", () => {
+    expect(handlePoint(rect, "nw")).toEqual({ x: 100, y: 100 });
+    expect(handlePoint(rect, "se")).toEqual({ x: 160, y: 140 });
+    expect(handlePoint(rect, "n")).toEqual({ x: 130, y: 100 });
+    expect(handlePoint(rect, "w")).toEqual({ x: 100, y: 120 });
+  });
+
+  it("hitResizeHandle matches near handles only", () => {
+    expect(hitResizeHandle(rect, 104, 102, 10)).toBe("nw");
+    expect(hitResizeHandle(rect, 130, 100, 10)).toBe("n");
+    expect(hitResizeHandle(rect, 130, 120, 10)).toBeNull(); // 框中心不命中
+    expect(hitResizeHandle(rect, 130, 105, 4)).toBeNull(); // 半径不够不命中
+  });
+
+  it("handleCursor pairs diagonal and axis cursors", () => {
+    expect(handleCursor("nw")).toBe("nwse-resize");
+    expect(handleCursor("se")).toBe("nwse-resize");
+    expect(handleCursor("ne")).toBe("nesw-resize");
+    expect(handleCursor("e")).toBe("ew-resize");
+    expect(handleCursor("s")).toBe("ns-resize");
+  });
+
+  it("resizeRectByHandle drags the moving edge and clamps to min and viewport", () => {
+    // se 往右下拖：左上锚边不动。
+    expect(resizeRectByHandle(rect, "se", 200, 180, 800, 600, 6)).toEqual({
+      x: 100, y: 100, width: 100, height: 80,
+    });
+    // nw 往右下拖过头：被拖边贴死 min。
+    expect(resizeRectByHandle(rect, "nw", 160, 160, 800, 600, 6)).toEqual({
+      x: 154, y: 134, width: 6, height: 6,
+    });
+    // 指针出视口：钳回视口内（se 只动右下边，锚边 y0 不动）。
+    expect(resizeRectByHandle(rect, "se", 2000, -50, 800, 600, 6)).toEqual({
+      x: 100, y: 100, width: 700, height: 6,
+    });
+    // e 单边：另一条轴不动。
+    expect(resizeRectByHandle(rect, "e", 200, 120, 800, 600, 6)).toEqual({
+      x: 100, y: 100, width: 100, height: 40,
+    });
+  });
+
+  it("moveRectClamped translates and keeps the rect inside the viewport", () => {
+    expect(moveRectClamped(rect, 30, 20, 800, 600)).toEqual({ x: 130, y: 120, width: 60, height: 40 });
+    // 拖出右缘/上缘：钳回。
+    expect(moveRectClamped(rect, 2000, -500, 800, 600)).toEqual({ x: 740, y: 0, width: 60, height: 40 });
+  });
+});
 
 describe("cssToImagePoint", () => {
   it("scales by the same frame/viewport ratio as cssToImageRect", () => {
