@@ -116,6 +116,56 @@
   background: var(--border-color, rgba(0, 0, 0, 0.1));
 }
 
+/* ── 标注层与工具条：标注画布与帧同分辨率铺满视口（z-index 5，压住
+   聚光灯 2、让位动作条 6）；工具按钮仿 bar-btn，激活态描边；色点白球
+   在浅色条上要靠内描边显形。 ── */
+.screenshot-markup {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.screenshot-tool-btn.active {
+  background: var(--bg-card-hover);
+  color: var(--accent);
+}
+
+.screenshot-color-dot {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+}
+.screenshot-color-dot.active {
+  outline-color: var(--accent);
+}
+.screenshot-color-dot:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.screenshot-width-btn {
+  padding: 5px 8px;
+}
+.screenshot-width-btn .screenshot-width-line {
+  display: block;
+  width: 16px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.screenshot-width-btn.active {
+  background: var(--bg-card-hover);
+  color: var(--accent);
+}
+
 /* 右上角提示 chip：Esc 取消 · Enter 默认动作。 */
 .screenshot-hint {
   position: absolute;

@@ -320,6 +320,41 @@ fn take_selection(x: i64, y: i64, width: i64, height: i64) -> Result<Frame, Stri
         .ok_or_else(|| "选区与截图无交集".to_string())
 }
 
+/// 动作帧源二选一：无标注裁会话帧（历史路径，行为零变化）；有标注解码
+/// 前端按选区合成的 PNG dataUrl——标注画布与帧同分辨率，合成图即最终
+/// 图，四个动作（入库/复制/贴图/识图）所见即所得共用此入口。
+fn action_source(
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    annotated: Option<String>,
+) -> Result<Frame, String> {
+    match annotated {
+        Some(data_url) => decode_png_frame(&data_url),
+        None => take_selection(x, y, width, height),
+    }
+}
+
+/// 标注合成图 dataUrl → Frame：剥 data:image/png;base64, 前缀 → base64
+/// 解码 → PNG 解码 → rgba8。与 save_resource_video_poster（db/media.rs）
+/// 同一套 dataUrl 处理口径。
+fn decode_png_frame(data_url: &str) -> Result<Frame, String> {
+    const PREFIX: &str = "data:image/png;base64,";
+    let payload = data_url.strip_prefix(PREFIX).ok_or("标注图 dataUrl 格式不符")?;
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .map_err(|e| format!("标注图 base64 解码失败: {e}"))?;
+    let img = image::load_from_memory(&bytes).map_err(|e| format!("标注图 PNG 解码失败: {e}"))?;
+    let (width, height) = (img.width(), img.height());
+    Ok(Frame {
+        rgba: img.to_rgba8().into_raw(),
+        width,
+        height,
+    })
+}
+
 /// 动作成功后的统一收场（帧文件保留至过期清理）。
 fn finish_session(app: &AppHandle) {
     hide_session(app);
@@ -340,8 +375,9 @@ pub async fn screenshot_save_to_library(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    blocking_io(move || screenshot_save_to_library_blocking(&app, x, y, width, height)).await
+    blocking_io(move || screenshot_save_to_library_blocking(&app, x, y, width, height, annotated)).await
 }
 
 fn screenshot_save_to_library_blocking(
@@ -350,8 +386,9 @@ fn screenshot_save_to_library_blocking(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let crop = take_selection(x, y, width, height)?;
+    let crop = action_source(x, y, width, height, annotated)?;
     let png = capture::encode_png(&crop)?;
     let dir = frame_dir(app);
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
@@ -383,8 +420,9 @@ pub async fn screenshot_copy_clipboard(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<(), String> {
-    blocking_io(move || screenshot_copy_clipboard_blocking(&app, x, y, width, height)).await
+    blocking_io(move || screenshot_copy_clipboard_blocking(&app, x, y, width, height, annotated)).await
 }
 
 fn screenshot_copy_clipboard_blocking(
@@ -393,8 +431,9 @@ fn screenshot_copy_clipboard_blocking(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<(), String> {
-    let crop = take_selection(x, y, width, height)?;
+    let crop = action_source(x, y, width, height, annotated)?;
     let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("初始化图片剪切板失败: {e:?}"))?;
     clipboard
         .set_image(arboard::ImageData {
@@ -415,8 +454,9 @@ pub async fn screenshot_pin(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    blocking_io(move || screenshot_pin_blocking(&app, x, y, width, height)).await
+    blocking_io(move || screenshot_pin_blocking(&app, x, y, width, height, annotated)).await
 }
 
 fn screenshot_pin_blocking(
@@ -425,8 +465,9 @@ fn screenshot_pin_blocking(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let crop = take_selection(x, y, width, height)?;
+    let crop = action_source(x, y, width, height, annotated)?;
     let png = capture::encode_png(&crop)?;
     let dir = frame_dir(app);
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
@@ -456,8 +497,9 @@ pub async fn screenshot_ocr(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    blocking_io(move || screenshot_ocr_blocking(&app, x, y, width, height)).await
+    blocking_io(move || screenshot_ocr_blocking(&app, x, y, width, height, annotated)).await
 }
 
 /// OCR 例外：不收场会话（结果面板挂在遮罩上，用户可继续框选）。
@@ -467,8 +509,9 @@ fn screenshot_ocr_blocking(
     y: i64,
     width: i64,
     height: i64,
+    annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let crop = take_selection(x, y, width, height)?;
+    let crop = action_source(x, y, width, height, annotated)?;
     let png = capture::encode_png(&crop)?;
     let dir = frame_dir(app);
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
@@ -535,5 +578,34 @@ mod screenshot_tests {
         assert_eq!(fit_display_size(4000, 100, 1000.0, 800.0), (1000.0, 25.0));
         // 零尺寸兜底。
         assert_eq!(fit_display_size(0, 0, 100.0, 100.0), (1.0, 1.0));
+    }
+
+    #[test]
+    fn decode_png_frame_roundtrips_encode_png() {
+        let frame = Frame {
+            rgba: vec![10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 5, 5, 5, 255],
+            width: 2,
+            height: 2,
+        };
+        let png = capture::encode_png(&frame).unwrap();
+        use base64::Engine;
+        let data_url = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&png)
+        );
+        let decoded = decode_png_frame(&data_url).unwrap();
+        assert_eq!((decoded.width, decoded.height), (2, 2));
+        assert_eq!(decoded.rgba, frame.rgba);
+    }
+
+    #[test]
+    fn decode_png_frame_rejects_bad_prefix_and_corrupt_payload() {
+        // 前缀不符（含 jpeg 口径）一律拒绝。
+        assert!(decode_png_frame("not-a-data-url").is_err());
+        assert!(decode_png_frame("data:image/jpeg;base64,QUFB").is_err());
+        // 合法 base64 但不是 PNG。
+        assert!(decode_png_frame("data:image/png;base64,QUFB").is_err());
+        // 非 base64 字符。
+        assert!(decode_png_frame("data:image/png;base64,!!!").is_err());
     }
 }

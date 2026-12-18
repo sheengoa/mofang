@@ -47,6 +47,23 @@ export function clampRect(rect: Rect, viewportW: number, viewportH: number): Rec
   };
 }
 
+/** CSS 点 → 图像像素点（取整）。换算系数口径与 cssToImageRect 一致
+ *  （帧尺寸/视口尺寸），标注笔画的落点换算共用；视口退化时返回 null。 */
+export function cssToImagePoint(
+  x: number,
+  y: number,
+  frameW: number,
+  frameH: number,
+  viewportW: number,
+  viewportH: number,
+): { x: number; y: number } | null {
+  if (frameW <= 0 || frameH <= 0 || viewportW <= 0 || viewportH <= 0) return null;
+  return {
+    x: Math.max(0, Math.min(frameW - 1, Math.round((x * frameW) / viewportW))),
+    y: Math.max(0, Math.min(frameH - 1, Math.round((y * frameH) / viewportH))),
+  };
+}
+
 /** CSS 选区 → 图像像素选区（取整，至少 1px）。帧与视口的换算系数由
  *  帧尺寸/视口尺寸给出，选区先按系数缩放再钳回帧内。 */
 export function cssToImageRect(

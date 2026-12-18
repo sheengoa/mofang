@@ -131,6 +131,7 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 ### Screenshot & pins
 
 - A hotkey (default `Ctrl+Shift+A`) freezes the current screen with crosshair + region selection and four actions: save to library (default group configurable), copy to clipboard, pin as a floating always-on-top image, or extract text via local OCR
+- Annotate after selecting: rectangle / ellipse / arrow / pen with a five-color palette, two stroke widths, and undo/redo (Ctrl+Z) — markup applies to all four actions (WYSIWYG)
 - Pins can be dragged, zoomed with the wheel, and faded; hover reveals the pin toggle and close button
 - Platform forms: Windows / Linux X11 select in-app; **Linux Wayland goes through the system screenshot portal** (xdg-desktop-portal — the selection is made in the system screenshot UI and the cropped image comes back), which is the correct posture under the compositor security model and slightly differs from X11
 - Esc cancels; Enter runs the default action (configurable: save / copy / pin); double-click anywhere to copy right away — hands stay on the mouse

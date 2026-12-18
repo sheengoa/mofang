@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 // 截图遮罩交互回归：框选 → 双击任意处直接复制（busy 闸拦下连击）；
 // 拖距不足的误触不清旧选区（单击不抹框、双击期间框不丢），拖距足够
-// 才替换；portal 会话（selectable=false）整帧即选区，双击任意处复制
+// 才替换；标注工具激活后拖拽画笔画、双击复制携带合成图（撤销后退回
+// 无标注）；portal 会话（selectable=false）整帧即选区，双击任意处复制
 // 整帧；会话收场（screenshot-session-end）复位发生在隐藏期，残留不进
-// 待命态。遮罩窗不经 dev mock 命令面，直接 mock Tauri API 与媒体 URL。
+// 待命态。遮罩窗不经 dev mock 命令面，直接 mock Tauri API 与媒体 URL；
+// 合成出口 compositeSelectionPng 由 mock 提供（jsdom 无光栅化）。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "../../i18n";
 
 const { invokeMock, listenMock } = vi.hoisted(() => ({
@@ -25,7 +27,18 @@ vi.mock("../../domain/mediaUrl", () => ({
   resolveResourceMediaUrl: vi.fn(() => Promise.resolve("blob:mock-frame")),
 }));
 
+// 合成出口按测试需要固定为一个合法 dataUrl；单测里用 mockResolvedValueOnce
+// 覆盖「合成不可用」的退化路径。
+vi.mock("./markupRender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./markupRender")>();
+  return {
+    ...actual,
+    compositeSelectionPng: vi.fn(() => Promise.resolve("data:image/png;base64,QUFB")),
+  };
+});
+
 const { default: ScreenshotOverlay } = await import("./index");
+const { compositeSelectionPng } = await import("./markupRender");
 
 const FRAME_W = 1024;
 const FRAME_H = 768;
@@ -74,6 +87,7 @@ beforeEach(() => {
   invokeMock.mockReset();
   listenMock.mockReset();
   handlers.clear();
+  vi.mocked(compositeSelectionPng).mockClear();
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "get_setting") return Promise.resolve("");
     return Promise.resolve({});
@@ -164,6 +178,57 @@ describe("ScreenshotOverlay 双击复制", () => {
       "screenshot_copy_clipboard",
       { x: 300, y: 300, width: 200, height: 200 },
     ]);
+  });
+
+  it("标注：选矩形工具拖拽画框不清选区，双击复制携带合成图", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    // 工具激活后拖拽 = 画标注：不清选区、不触发复制。
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
+    fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
+    fireEvent.mouseUp(root);
+    expect(copyCalls()).toHaveLength(0);
+    await act(async () => {
+      fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
+    });
+    await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    const [, args] = copyCalls()[0] as [string, Record<string, unknown>];
+    expect(args.x).toBe(100);
+    expect(args.annotated).toBe("data:image/png;base64,QUFB");
+  });
+
+  it("标注：撤销后复制退回无标注路径", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
+    fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
+    fireEvent.mouseUp(root);
+    vi.mocked(compositeSelectionPng).mockResolvedValueOnce(null);
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await act(async () => {
+      fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
+    });
+    await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    const [, args] = copyCalls()[0] as [string, Record<string, unknown>];
+    expect(args.annotated).toBeUndefined();
+  });
+
+  it("标注：Ctrl+Z 键盘撤销同效", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
+    fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
+    fireEvent.mouseUp(root);
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    await act(async () => {
+      fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
+    });
+    await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    const [, args] = copyCalls()[0] as [string, Record<string, unknown>];
+    expect(args.annotated).toBeUndefined();
   });
 
   it("portal 会话（整帧即选区）双击任意处复制整帧", async () => {

@@ -1,12 +1,14 @@
 // 截图遮罩窗（index.html?screenshot=1）：冻结帧全屏铺底 + 框选 +
-// 动作条（入库/复制/贴图/识图取字）。会话由 Rust 侧 screenshot::trigger
-// 发起，原始 RGBA 帧文件路径经 "screenshot-session" 事件推送；前端
-// fetch 字节后 putImageData 上 canvas（免 PNG 编解码，快捷键到出画面
-// 的延迟大头在 Rust 侧已消除，这里再免掉 webview 解码一步）；选区以
-// 图像像素坐标回传动作命令（换算见 domain/screenshotGeometry）。
-// 会话收场（隐藏窗口）在 Rust 侧完成并推 "screenshot-session-end"，前端
-// 趁隐藏期复位整个会话状态——复位若拖到下次推流，唤起瞬间会闪现上一
-// 会话的选区残留。
+// 动作条（入库/复制/贴图/识图取字）+ 标注工具（矩形/椭圆/箭头/画笔，
+// 见 markupModel/markupRender/MarkupToolbar；标注画布与帧同分辨率，
+// 动作前按选区合成 PNG dataUrl 随命令上送）。会话由 Rust 侧
+// screenshot::trigger 发起，原始 RGBA 帧文件路径经 "screenshot-session"
+// 事件推送；前端 fetch 字节后 putImageData 上 canvas（免 PNG 编解码，
+// 快捷键到出画面的延迟大头在 Rust 侧已消除，这里再免掉 webview 解码
+// 一步）；选区以图像像素坐标回传动作命令（换算见
+// domain/screenshotGeometry）。会话收场（隐藏窗口）在 Rust 侧完成并推
+// "screenshot-session-end"，前端趁隐藏期复位整个会话状态——复位若拖到
+// 下次推流，唤起瞬间会闪现上一会话的选区残留。
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -15,12 +17,26 @@ import i18n from "../../i18n";
 import { resolveResourceMediaUrl } from "../../domain/mediaUrl";
 import {
   clampRect,
+  cssToImagePoint,
   cssToImageRect,
   normalizeRect,
   placeActionBar,
   type Rect,
 } from "../../domain/screenshotGeometry";
 import { Icons } from "../../components/Icons";
+import {
+  MARKUP_COLORS,
+  MARKUP_WIDTHS,
+  beginPenStroke,
+  commitShapeStroke,
+  extendPenStroke,
+  shapeStrokeIsSubstantial,
+  type MarkupTool,
+  type MarkupWidth,
+  type Stroke,
+} from "./markupModel";
+import { compositeSelectionPng, redrawMarkup } from "./markupRender";
+import { MarkupToolbar } from "./MarkupToolbar";
 import "../../styles/screenshot.css";
 
 interface SessionPayload {
@@ -62,12 +78,22 @@ export default function ScreenshotOverlay() {
   const [error, setError] = useState<string | null>(null);
   const [ocrText, setOcrText] = useState<string | null>(null);
   const [ocrCopied, setOcrCopied] = useState(false);
+  // 标注状态：笔画栈（图像像素坐标）+ 重做栈 + 拖拽中的预览笔；工具/
+  // 颜色/粗细为工具条受控值。「框选」=默认工具（拖拽走重新框选分支），
+  // 其余工具激活时拖拽画标注、不重选。
+  const [activeTool, setActiveTool] = useState<MarkupTool>("select");
+  const [color, setColor] = useState<string>(MARKUP_COLORS[0]);
+  const [strokeWidth, setStrokeWidth] = useState<MarkupWidth>("fine");
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [redoStack, setRedoStack] = useState<Stroke[]>([]);
+  const [liveStroke, setLiveStroke] = useState<Stroke | null>(null);
+  const markupCanvasRef = useRef<HTMLCanvasElement | null>(null);
   // 默认动作（Enter 触发）：设置 screenshot_default_action，缺省 save。
   // state 而非 ref：提示 chip 的文案随它渲染。
   const [defaultAction, setDefaultAction] = useState<ActionKey>("save");
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; drawing: boolean } | null>(null);
   // 动作进行中的同步闸（配合 busy state，见 runAction 注释）。
   const busyRef = useRef(false);
   // 会话序号：取消（toggle）后再触发时，上一会话的在途帧 fetch 可能晚于
@@ -105,6 +131,13 @@ export default function ScreenshotOverlay() {
       setOcrText(null);
       setCursor(null);
       dragRef.current = null;
+      // 标注状态一并清空（含工具/颜色/粗细回默认）。
+      setStrokes([]);
+      setRedoStack([]);
+      setLiveStroke(null);
+      setActiveTool("select");
+      setColor(MARKUP_COLORS[0]);
+      setStrokeWidth("fine");
     };
     const unlistenSession: Promise<UnlistenFn> = listen<SessionPayload>("screenshot-session", (event) => {
       const payload = event.payload;
@@ -185,42 +218,100 @@ export default function ScreenshotOverlay() {
       // 进入时闭包里还是 false），同步 ref 才是真实闸门。
       if (!rect || busyRef.current) return;
       busyRef.current = true;
-      const args = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
       setBusy(true);
       setError(null);
-      const command = {
-        save: () => invoke("screenshot_save_to_library", args),
-        copy: () => invoke("screenshot_copy_clipboard", args),
-        pin: () => invoke("screenshot_pin", args),
-        ocr: () => invoke("screenshot_ocr", args),
-      }[key];
-      command()
-        .then((result) => {
-          // save/copy/pin 成功后 Rust 侧已隐藏窗口（会话收场），组件随
-          // 下一次会话重置；OCR 保持会话，展示文本面板并放行下一次动作。
-          if (key === "ocr") {
+      const proceed = (annotated?: string) => {
+        // 有标注时附合成图（PNG dataUrl），后端解码走标注而非裁屏；
+        // 无标注（或合成不可用）不带参，路径与历史完全一致。
+        const args = {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          ...(annotated ? { annotated } : {}),
+        };
+        const command = {
+          save: () => invoke("screenshot_save_to_library", args),
+          copy: () => invoke("screenshot_copy_clipboard", args),
+          pin: () => invoke("screenshot_pin", args),
+          ocr: () => invoke("screenshot_ocr", args),
+        }[key];
+        command()
+          .then((result) => {
+            // save/copy/pin 成功后 Rust 侧已隐藏窗口（会话收场），组件随
+            // 下一次会话重置；OCR 保持会话，展示文本面板并放行下一次动作。
+            if (key === "ocr") {
+              busyRef.current = false;
+              setOcrText((result as { text?: string })?.text ?? "");
+              setOcrCopied(false);
+              setBusy(false);
+            }
+          })
+          .catch((e) => {
             busyRef.current = false;
-            setOcrText((result as { text?: string })?.text ?? "");
-            setOcrCopied(false);
             setBusy(false);
-          }
-        })
-        .catch((e) => {
-          busyRef.current = false;
-          setBusy(false);
-          setError(String(e));
-        });
+            setError(String(e));
+          });
+      };
+      // 有笔画先合成：帧画布 + 标注画布按选区裁剪 → PNG dataUrl（所见
+      // 即所得，四动作同源）。合成不可用（画布缺失/编码失败）返回 null，
+      // 退化为无标注裁屏。
+      if (strokes.length === 0) {
+        proceed();
+        return;
+      }
+      void compositeSelectionPng(canvasRef.current, markupCanvasRef.current, rect).then((dataUrl) =>
+        proceed(dataUrl ?? undefined),
+      );
     },
-    [imageRect],
+    [imageRect, strokes],
   );
 
   const cancel = useCallback(() => {
     invoke("screenshot_cancel").catch(() => {});
   }, []);
 
-  // 键盘：Esc 取消 / Enter 默认动作 / 数字 1-4 直达动作。
+  /** CSS 点 → 图像像素点（标注落点换算，帧/视口系数口径见 domain）。 */
+  const toImagePoint = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!session) return null;
+      const viewport = viewportRef.current;
+      return cssToImagePoint(clientX, clientY, session.width, session.height, viewport?.clientWidth ?? 0, viewport?.clientHeight ?? 0);
+    },
+    [session],
+  );
+
+  // 撤销/重做：栈顶搬移，重做栈在提交新笔时清空。
+  const undoStroke = useCallback(() => {
+    if (!strokes.length) return;
+    setStrokes(strokes.slice(0, -1));
+    setRedoStack([...redoStack, strokes[strokes.length - 1]]);
+  }, [strokes, redoStack]);
+
+  const redoStroke = useCallback(() => {
+    if (!redoStack.length) return;
+    setStrokes([...strokes, redoStack[redoStack.length - 1]]);
+    setRedoStack(redoStack.slice(0, -1));
+  }, [strokes, redoStack]);
+
+  // 标注画布重绘：尺寸对齐帧分辨率（CSS 铺满视口即与帧逐像素对位），
+  // 清屏后重放全部笔画 + 拖拽中的预览笔。
+  useEffect(() => {
+    const canvas = markupCanvasRef.current;
+    if (!canvas || !session) return;
+    redrawMarkup(canvas, session.width, session.height, strokes, liveStroke);
+  }, [session, strokes, liveStroke]);
+
+  // 键盘：Esc 取消 / Enter 默认动作 / 数字 1-4 直达动作 / Ctrl+Z 撤销、
+  // Ctrl+Shift+Z 重做。
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redoStroke();
+        else undoStroke();
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         cancel();
@@ -237,19 +328,33 @@ export default function ScreenshotOverlay() {
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [cancel, runAction, effectiveSelection, session, defaultAction]);
+  }, [cancel, runAction, effectiveSelection, session, defaultAction, undoStroke, redoStroke]);
 
   const onMouseDown = (e: ReactMouseEvent) => {
-    if (!session?.selectable || e.button !== 0) return;
+    if (!session || e.button !== 0) return;
     // 动作条 / OCR 面板上的按下不是「重新框选」：mousedown 冒泡到这里会
     // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
     // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    // 标注工具激活：按下即起笔（图像像素坐标），拖拽画而不重选。portal
+    // 会话（整帧即选区）同样可画；「框选」工具走下方框选分支。
+    if (activeTool !== "select") {
+      const point = toImagePoint(e.clientX, e.clientY);
+      if (!point) return;
+      dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: true };
+      setLiveStroke(
+        activeTool === "pen"
+          ? beginPenStroke(color, MARKUP_WIDTHS[strokeWidth], point.x, point.y)
+          : commitShapeStroke(activeTool, color, MARKUP_WIDTHS[strokeWidth], point.x, point.y, point.x, point.y),
+      );
+      return;
+    }
+    if (!session.selectable) return;
     // 任何位置的按下都开新拖拽，但旧选区不在按下时清除：松开时新框
     // 达到 MIN_DRAG 才替换，误触（拖距不足）原选区原样保留。这样双击
     // 的两次按下/抬起期间选区始终健在，任意位置双击都能确定复制；
     // 误触一下整段框选消失的老毛病也一并根治。
-    dragRef.current = { startX: e.clientX, startY: e.clientY };
+    dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false };
     setDragRect({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
   };
 
@@ -268,6 +373,21 @@ export default function ScreenshotOverlay() {
     setCursor({ x: e.clientX, y: e.clientY });
     const drag = dragRef.current;
     if (!drag) return;
+    // 画标注中：形状更新终点（箭头保持起点方向语义），画笔追加采样点
+    // （就地生长后浅拷贝触发重绘）。
+    if (drag.drawing) {
+      const point = toImagePoint(e.clientX, e.clientY);
+      if (!point) return;
+      setLiveStroke((current) => {
+        if (!current) return current;
+        if (current.tool === "pen") {
+          extendPenStroke(current, point.x, point.y);
+          return { ...current, points: [...current.points] };
+        }
+        return commitShapeStroke(current.tool, current.color, current.width, current.x0, current.y0, point.x, point.y);
+      });
+      return;
+    }
     const viewport = viewportRef.current;
     const rect = clampRect(
       normalizeRect(drag.startX, drag.startY, e.clientX, e.clientY),
@@ -280,6 +400,16 @@ export default function ScreenshotOverlay() {
   const onMouseUp = () => {
     const drag = dragRef.current;
     dragRef.current = null;
+    // 画标注收笔：成形（形状拖距 ≥2 图像像素 / 画笔多于一点）提交入栈
+    // 并清空重做；误触不成形直接丢弃。
+    if (drag?.drawing) {
+      if (liveStroke && shapeStrokeIsSubstantial(liveStroke)) {
+        setStrokes([...strokes, liveStroke]);
+        setRedoStack([]);
+      }
+      setLiveStroke(null);
+      return;
+    }
     setDragRect(null);
     if (!drag) return;
     const viewport = viewportRef.current;
@@ -298,10 +428,10 @@ export default function ScreenshotOverlay() {
   };
 
   // 动作条在确认选区后出现；拖拽进行中暂隐（新框未定时旧动作条不挡视线）。
-  // 尺寸先按估算值定位（渲染后自然宽度略差无碍）。
+  // 尺寸先按估算值定位（渲染后自然宽度略差无碍）；宽度含标注工具段。
   const barRect =
     selection && !dragRect
-      ? placeActionBar(selection, 236, 44, window.innerWidth, window.innerHeight)
+      ? placeActionBar(selection, 640, 44, window.innerWidth, window.innerHeight)
       : null;
 
   const actionButtons: { key: ActionKey; icon: ReactNode; label: string }[] = [
@@ -310,6 +440,44 @@ export default function ScreenshotOverlay() {
     { key: "pin", icon: Icons.pin, label: t("screenshot.pin") },
     { key: "ocr", icon: Icons.scan, label: t("screenshot.ocr") },
   ];
+
+  /** 动作条内容：标注工具段 + 四动作 + 关闭（框选条与 portal 居中条共用）。 */
+  const barContent = (
+    <>
+      <MarkupToolbar
+        activeTool={activeTool}
+        onSelectTool={setActiveTool}
+        color={color}
+        onSelectColor={setColor}
+        width={strokeWidth}
+        onSelectWidth={setStrokeWidth}
+        canUndo={strokes.length > 0}
+        canRedo={redoStack.length > 0}
+        onUndo={undoStroke}
+        onRedo={redoStroke}
+        disabled={busy}
+      />
+      {actionButtons.map((item, index) => (
+        <FragmentRow
+          key={item.key}
+          item={item}
+          disabled={busy}
+          first={index === 0}
+          onClick={() => runAction(item.key)}
+        />
+      ))}
+      <span className="screenshot-bar-separator" />
+      <button
+        type="button"
+        className="screenshot-bar-btn screenshot-bar-close"
+        disabled={busy}
+        title={t("screenshot.cancel")}
+        onClick={cancel}
+      >
+        {Icons.close}
+      </button>
+    </>
+  );
 
   return (
     <div
@@ -321,6 +489,7 @@ export default function ScreenshotOverlay() {
       onDoubleClick={onDoubleClick}
     >
       {session && <canvas ref={canvasRef} className="screenshot-frame" />}
+      {session && <canvas ref={markupCanvasRef} className="screenshot-markup" />}
       {/* 冻结帧未加载完成前遮黑，避免露出透明桌面误导读屏。 */}
       {!frameLoaded && <div className="screenshot-loading" />}
 
@@ -358,25 +527,7 @@ export default function ScreenshotOverlay() {
 
       {barRect && selection && (
         <div className="screenshot-action-bar" style={{ left: barRect.x, top: barRect.y }}>
-          {actionButtons.map((item, index) => (
-            <FragmentRow
-              key={item.key}
-              item={item}
-              disabled={busy}
-              first={index === 0}
-              onClick={() => runAction(item.key)}
-            />
-          ))}
-          <span className="screenshot-bar-separator" />
-          <button
-            type="button"
-            className="screenshot-bar-btn screenshot-bar-close"
-            disabled={busy}
-            title={t("screenshot.cancel")}
-            onClick={cancel}
-          >
-            {Icons.close}
-          </button>
+          {barContent}
         </div>
       )}
 
@@ -384,29 +535,11 @@ export default function ScreenshotOverlay() {
         <div
           className="screenshot-action-bar screenshot-action-bar-center"
           style={{
-            left: Math.max(8, window.innerWidth / 2 - 118),
+            left: Math.max(8, window.innerWidth / 2 - 320),
             top: Math.max(8, window.innerHeight - 76),
           }}
         >
-          {actionButtons.map((item, index) => (
-            <FragmentRow
-              key={item.key}
-              item={item}
-              disabled={busy}
-              first={index === 0}
-              onClick={() => runAction(item.key)}
-            />
-          ))}
-          <span className="screenshot-bar-separator" />
-          <button
-            type="button"
-            className="screenshot-bar-btn screenshot-bar-close"
-            disabled={busy}
-            title={t("screenshot.cancel")}
-            onClick={cancel}
-          >
-            {Icons.close}
-          </button>
+          {barContent}
         </div>
       )}
 

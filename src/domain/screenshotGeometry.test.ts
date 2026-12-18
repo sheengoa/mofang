@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
   clampRect,
+  cssToImagePoint,
   cssToImageRect,
   normalizeRect,
   placeActionBar,
   pinDisplaySize,
   rectContainsPoint,
 } from "./screenshotGeometry";
+
+describe("cssToImagePoint", () => {
+  it("scales by the same frame/viewport ratio as cssToImageRect", () => {
+    // 1920 帧铺 1536 视口（1.25 dpr）：与 cssToImageRect 同一系数口径。
+    expect(cssToImagePoint(8, 8, 1920, 1080, 1536, 864)).toEqual({ x: 10, y: 10 });
+    // 钳回帧内：视口外点取帧边缘。
+    expect(cssToImagePoint(2000, -5, 1920, 1080, 1536, 864)).toEqual({ x: 1919, y: 0 });
+  });
+
+  it("rejects degenerate viewports", () => {
+    expect(cssToImagePoint(1, 1, 100, 100, 0, 100)).toBeNull();
+    expect(cssToImagePoint(1, 1, 0, 100, 100, 100)).toBeNull();
+  });
+});
 
 describe("rectContainsPoint", () => {
   it("accepts points inside and on the edges", () => {
