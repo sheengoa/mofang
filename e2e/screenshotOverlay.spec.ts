@@ -524,4 +524,101 @@ test.describe("截图遮罩用户旅程", () => {
     await drag(page, 200, 150, 500, 350);
     await expect(page.locator(".screenshot-action-bar")).toBeVisible();
   });
+
+  test("portal 会话（整帧）：标注可画，双击语义随工具，复制整帧", async ({ page }) => {
+    await bootSessionWithLog(page);
+    // 重新起一个 selectable=false 的会话。
+    await page.evaluate(() => {
+      const mockWindow = window as unknown as MockWindow;
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session-end", null);
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session", {
+        path: "C:/mock/frame3.rgba", width: window.innerWidth, height: window.innerHeight, selectable: false,
+      });
+    });
+    await page.waitForTimeout(400);
+    // 无手柄（整帧不可调整）、居中动作条出现。
+    expect(await page.locator(".screenshot-handle").count()).toBe(0);
+    await expect(page.locator(".screenshot-action-bar-center")).toBeVisible();
+    // 标注工具画一笔成形。
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 300, 200, 420, 280);
+    expect(await pixelAlpha(page, 360, 200)).toBeGreaterThan(0);
+    // 标注语义下双击不确认。
+    await page.mouse.dblclick(360, 240);
+    expect(await invocations(page, "screenshot_copy_clipboard")).toHaveLength(0);
+    // 回框选：双击任意处 = 复制整帧。
+    await page.getByRole("button", { name: "框选" }).click();
+    await page.mouse.dblclick(900, 600);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    const [args] = await invocations(page, "screenshot_copy_clipboard");
+    const viewport = page.viewportSize()!;
+    expect(args.width).toBe(viewport.width);
+    expect(args.height).toBe(viewport.height);
+    expect(String(args.annotated)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  test("缩放选区后确认：复制坐标随缩放后新框", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    // SE 手柄放大 +100,+80 → (200,150,400,280)。
+    const hb = await page.locator(".screenshot-handle").nth(4).boundingBox();
+    await page.mouse.move(hb!.x + 5, hb!.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(hb!.x + 105, hb!.y + 85, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.dblclick(400, 300);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    const [args] = await invocations(page, "screenshot_copy_clipboard");
+    expect(args.x).toBe(200);
+    expect(args.y).toBe(150);
+    expect(args.width).toBe(400);
+    expect(args.height).toBe(280);
+  });
+
+  test("Esc 取消后重新唤起：状态干净、旧笔画与工具选择不残留", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 660, 190);
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_cancel")).length, { timeout: 5000 })
+      .toBe(1);
+    // 重新唤起（真实顺序：收场 end → 新 session）。
+    await page.evaluate(() => {
+      const mockWindow = window as unknown as MockWindow;
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session-end", null);
+      mockWindow.__TAURI_MOCK_EMIT__!("screenshot-session", {
+        path: "C:/mock/frame4.rgba", width: window.innerWidth, height: window.innerHeight, selectable: true,
+      });
+    });
+    await page.waitForTimeout(400);
+    expect(await page.locator(".screenshot-action-bar").count()).toBe(0);
+    expect(await markupPixelCount(page)).toBe(0);
+    // 工具已复位为框选：直接拖拽即重选（不会再画矩形）。
+    await drag(page, 200, 150, 500, 350);
+    expect(await pixelAlpha(page, 610, 155)).toBe(0);
+    await expect(page.locator(".screenshot-action-bar")).toBeVisible();
+  });
+
+  test("标注画在选区外：确认时复制命令仍只带选区（合成自然裁剪）", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await drag(page, 200, 150, 500, 350);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 600, 120, 700, 200); // 完全在选区外
+    await page.getByRole("button", { name: "框选" }).click();
+    await page.mouse.dblclick(350, 250);
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_copy_clipboard")).length, { timeout: 5000 })
+      .toBe(1);
+    const [args] = await invocations(page, "screenshot_copy_clipboard");
+    expect(args.width).toBe(300);
+    expect(String(args.annotated)).toMatch(/^data:image\/png;base64,/);
+  });
+
+
 });
