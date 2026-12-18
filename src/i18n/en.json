@@ -1389,7 +1389,7 @@
     "pin": "Pin",
     "ocr": "Extract text",
     "cancel": "Cancel",
-    "hint": "Esc cancel · Enter {{action}}",
+    "hint": "Esc cancel · Double-click copy · Enter {{action}}",
     "ocrTitle": "Extracted text",
     "ocrCopy": "Copy",
     "ocrEmpty": "No text recognized",

@@ -1385,7 +1385,7 @@
     "pin": "贴图",
     "ocr": "识图取字",
     "cancel": "取消",
-    "hint": "Esc 取消 · Enter {{action}}",
+    "hint": "Esc 取消 · 双击 复制 · Enter {{action}}",
     "ocrTitle": "识图结果",
     "ocrCopy": "复制",
     "ocrEmpty": "未识别到文字",

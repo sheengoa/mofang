@@ -16,6 +16,7 @@ import {
   cssToImageRect,
   normalizeRect,
   placeActionBar,
+  rectContainsPoint,
   type Rect,
 } from "../../domain/screenshotGeometry";
 import { Icons } from "../../components/Icons";
@@ -228,12 +229,28 @@ export default function ScreenshotOverlay() {
     // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
     // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    // 已确认选区内的按下保持选区（不重开框选）：双击复制的第一击落在
+    // 这里，按原逻辑清掉选区后双击永远到不了动作；误触一下整段框选
+    // 消失也是老毛病。重选走选区外按下或 Esc。
+    if (selection && rectContainsPoint(selection, e.clientX, e.clientY)) return;
     // 二次按下 = 重新框选（清除已确认的选区与动作条）。
     setSelection(null);
     setOcrText(null);
     setError(null);
     dragRef.current = { startX: e.clientX, startY: e.clientY };
     setDragRect({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
+  };
+
+  // 双击选区 = 直接复制：框选完成后手不离鼠标完成最常用的复制动作，
+  // 不必再去够键盘（Enter 走的是可配置的默认动作，缺省为入库）。
+  // portal 会话整帧即选区，双击任意处（动作条/OCR 面板除外）同效。
+  const onDoubleClick = (e: ReactMouseEvent) => {
+    if (busyRef.current || !session) return;
+    if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    const rect = effectiveSelection();
+    if (!rect) return;
+    if (session.selectable && !rectContainsPoint(rect, e.clientX, e.clientY)) return;
+    runAction("copy");
   };
 
   const onMouseMove = (e: ReactMouseEvent) => {
@@ -282,6 +299,7 @@ export default function ScreenshotOverlay() {
       onMouseDown={onMouseDown}
       onMouseMove={onMouseMove}
       onMouseUp={onMouseUp}
+      onDoubleClick={onDoubleClick}
     >
       {session && <canvas ref={canvasRef} className="screenshot-frame" />}
       {/* 冻结帧未加载完成前遮黑，避免露出透明桌面误导读屏。 */}

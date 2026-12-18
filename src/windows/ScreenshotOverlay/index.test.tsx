@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+// 截图遮罩交互回归：框选 → 双击选区内直接复制（busy 闸拦下连击）；已
+// 确认选区内的单击不再抹掉框选；双击选区外不复制、按重新框选处理；
+// portal 会话（selectable=false）整帧即选区，双击任意处复制整帧。
+// 遮罩窗不经 dev mock 命令面，直接 mock Tauri API 与媒体 URL 解析。
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import "../../i18n";
+
+const { invokeMock, listenMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  listenMock: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: invokeMock,
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: listenMock,
+}));
+
+vi.mock("../../domain/mediaUrl", () => ({
+  resolveResourceMediaUrl: vi.fn(() => Promise.resolve("blob:mock-frame")),
+}));
+
+const { default: ScreenshotOverlay } = await import("./index");
+
+const FRAME_W = 1024;
+const FRAME_H = 768;
+
+/** 截图会话监听器把手（listenMock 捕获，模拟 Rust 侧推流）。 */
+let emitSession: ((payload: unknown) => void) | null = null;
+
+function stubViewport(root: HTMLElement) {
+  // jsdom 无布局，clientWidth/Height 恒 0；遮罩按「帧铺满视口」换算图像
+  // 坐标，为 0 时 cssToImageRect 拒算。按窗口默认尺寸补上。
+  Object.defineProperty(root, "clientWidth", { value: 1024, configurable: true });
+  Object.defineProperty(root, "clientHeight", { value: 768, configurable: true });
+}
+
+async function startSession(selectable = true) {
+  const { container } = render(<ScreenshotOverlay />);
+  const root = container.firstElementChild as HTMLElement;
+  stubViewport(root);
+  await act(async () => {
+    emitSession?.({ path: "C:/frames/x.raw", width: FRAME_W, height: FRAME_H, selectable });
+    // 帧字节 fetch 链（URL 解析 → fetch → arrayBuffer）全在微任务里。
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  return root;
+}
+
+/** 拖拽框选 (100,100)-(200,200) 并松开（选区确认，动作条出现）。 */
+function dragSelect(root: HTMLElement) {
+  fireEvent.mouseDown(root, { button: 0, clientX: 100, clientY: 100 });
+  fireEvent.mouseMove(root, { clientX: 200, clientY: 200 });
+  fireEvent.mouseUp(root);
+}
+
+function copyCalls() {
+  return invokeMock.mock.calls.filter(([cmd]) => cmd === "screenshot_copy_clipboard");
+}
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  listenMock.mockReset();
+  emitSession = null;
+  invokeMock.mockImplementation((cmd: string) => {
+    if (cmd === "get_setting") return Promise.resolve("");
+    return Promise.resolve({});
+  });
+  listenMock.mockImplementation((_event: string, handler: (e: { payload: unknown }) => void) => {
+    emitSession = (payload) => handler({ payload });
+    return Promise.resolve(() => {});
+  });
+  // jsdom 没有 2d 上下文（Not implemented 告警），遮罩只拿它 putImageData，
+  // 桩成 null 走组件自身的空闸即可。
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        arrayBuffer: () => Promise.resolve(new Uint8ClampedArray(FRAME_W * FRAME_H * 4).buffer),
+      }),
+    ),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("ScreenshotOverlay 双击复制", () => {
+  it("框选后双击选区内直接复制，按图像像素选区调命令", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.doubleClick(root, { clientX: 150, clientY: 150 });
+    expect(copyCalls()).toHaveLength(1);
+    expect(copyCalls()[0]).toEqual([
+      "screenshot_copy_clipboard",
+      { x: 100, y: 100, width: 100, height: 100 },
+    ]);
+  });
+
+  it("双击只发一次（busy 闸拦下连击）", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.doubleClick(root, { clientX: 150, clientY: 150 });
+    fireEvent.doubleClick(root, { clientX: 150, clientY: 150 });
+    expect(copyCalls()).toHaveLength(1);
+  });
+
+  it("单击选区内保持选区（动作条还在），不触发动作", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.mouseDown(root, { button: 0, clientX: 150, clientY: 150 });
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    fireEvent.mouseUp(root);
+    expect(copyCalls()).toHaveLength(0);
+  });
+
+  it("双击选区外不复制：第一击按重新框选清掉旧选区", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.mouseDown(root, { button: 0, clientX: 400, clientY: 400 });
+    fireEvent.doubleClick(root, { clientX: 400, clientY: 400 });
+    expect(copyCalls()).toHaveLength(0);
+    expect(root.querySelector(".screenshot-action-bar")).toBeNull();
+    fireEvent.mouseUp(root);
+  });
+
+  it("portal 会话（整帧即选区）双击任意处复制整帧", async () => {
+    const root = await startSession(false);
+    fireEvent.doubleClick(root, { clientX: 500, clientY: 400 });
+    expect(copyCalls()).toEqual([
+      ["screenshot_copy_clipboard", { x: 0, y: 0, width: 1024, height: 768 }],
+    ]);
+  });
+});

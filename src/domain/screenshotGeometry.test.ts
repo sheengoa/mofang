@@ -5,7 +5,25 @@ import {
   normalizeRect,
   placeActionBar,
   pinDisplaySize,
+  rectContainsPoint,
 } from "./screenshotGeometry";
+
+describe("rectContainsPoint", () => {
+  it("accepts points inside and on the edges", () => {
+    const rect = { x: 100, y: 100, width: 60, height: 40 };
+    expect(rectContainsPoint(rect, 130, 120)).toBe(true);
+    expect(rectContainsPoint(rect, 100, 100)).toBe(true); // 左上角
+    expect(rectContainsPoint(rect, 160, 140)).toBe(true); // 右下角
+  });
+
+  it("rejects points outside", () => {
+    const rect = { x: 100, y: 100, width: 60, height: 40 };
+    expect(rectContainsPoint(rect, 99, 120)).toBe(false);
+    expect(rectContainsPoint(rect, 161, 120)).toBe(false);
+    expect(rectContainsPoint(rect, 130, 99)).toBe(false);
+    expect(rectContainsPoint(rect, 130, 141)).toBe(false);
+  });
+});
 
 describe("normalizeRect", () => {
   it("handles dragging in any direction", () => {

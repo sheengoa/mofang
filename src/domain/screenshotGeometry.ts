@@ -28,6 +28,13 @@ export function normalizeRect(x1: number, y1: number, x2: number, y2: number): R
   };
 }
 
+/** 点是否落在矩形内（含边缘）：双击命中判定等鼠标交互共用。 */
+export function rectContainsPoint(rect: Rect, x: number, y: number): boolean {
+  return (
+    x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
+  );
+}
+
 /** 矩形钳回视口（拖出屏幕边缘的部分裁掉）。 */
 export function clampRect(rect: Rect, viewportW: number, viewportH: number): Rect {
   const x = Math.max(0, Math.min(rect.x, viewportW));
