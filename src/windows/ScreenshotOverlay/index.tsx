@@ -428,10 +428,11 @@ export default function ScreenshotOverlay() {
   };
 
   // 动作条在确认选区后出现；拖拽进行中暂隐（新框未定时旧动作条不挡视线）。
-  // 尺寸先按估算值定位（渲染后自然宽度略差无碍）；宽度含标注工具段。
+  // 尺寸先按估算值定位（渲染后自然宽度略差无碍）；宽高含标注工具段与
+  // 加大后的图标按钮。
   const barRect =
     selection && !dragRect
-      ? placeActionBar(selection, 640, 44, window.innerWidth, window.innerHeight)
+      ? placeActionBar(selection, 630, 48, window.innerWidth, window.innerHeight)
       : null;
 
   const actionButtons: { key: ActionKey; icon: ReactNode; label: string }[] = [
@@ -578,7 +579,8 @@ export default function ScreenshotOverlay() {
   );
 }
 
-/** 动作条按钮行分段渲染（拆小组件避免主树里内联箭头函数反复建）。 */
+/** 动作条按钮行分段渲染（拆小组件避免主树里内联箭头函数反复建）。
+ *  纯图标无文字（微信截图同款观感）：名称走 title 悬停与 aria-label。 */
 function FragmentRow({
   item,
   disabled,
@@ -593,9 +595,15 @@ function FragmentRow({
   return (
     <>
       {!first && <span className="screenshot-bar-separator" />}
-      <button type="button" className="screenshot-bar-btn" disabled={disabled} onClick={onClick}>
+      <button
+        type="button"
+        className="screenshot-bar-btn"
+        disabled={disabled}
+        title={item.label}
+        aria-label={item.label}
+        onClick={onClick}
+      >
         {item.icon}
-        <span>{item.label}</span>
       </button>
     </>
   );

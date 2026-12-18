@@ -88,18 +88,19 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
+  padding: 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-primary, #1d1d1f);
   font-size: 12px;
   line-height: 16px;
   cursor: pointer;
 }
+/* 图标 20px：微信式纯图标条，一眼可辨（文字说明收进 title 悬停）。 */
 .screenshot-bar-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
 }
 .screenshot-bar-btn:hover:not(:disabled) {
   background: var(--bg-card-hover);
@@ -153,7 +154,7 @@
 }
 
 .screenshot-width-btn {
-  padding: 5px 8px;
+  padding: 8px;
 }
 .screenshot-width-btn .screenshot-width-line {
   display: block;
