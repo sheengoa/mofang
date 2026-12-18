@@ -198,6 +198,30 @@ describe("ScreenshotOverlay 双击复制", () => {
     expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
   });
 
+  it("选中工具下拖动已画笔画改位置，确认时合成图仍在", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    // 画矩形笔画（帧=视口，图像坐标 1:1），位置在选区外。
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    fireEvent.mouseDown(root, { button: 0, clientX: 560, clientY: 120 });
+    fireEvent.mouseMove(root, { clientX: 660, clientY: 190 });
+    fireEvent.mouseUp(root, { clientX: 660, clientY: 190 });
+    // 回框选，抓住笔画（范围 560-660×120-190 内）拖 +50,+30。
+    fireEvent.click(screen.getByRole("button", { name: "框选" }));
+    fireEvent.mouseDown(root, { button: 0, clientX: 580, clientY: 140 });
+    fireEvent.mouseMove(root, { clientX: 630, clientY: 170 });
+    fireEvent.mouseUp(root, { clientX: 630, clientY: 170 });
+    // 拖动不触发复制，动作条健在。
+    expect(copyCalls()).toHaveLength(0);
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    // 双击确认：复制照常，笔画（已移动）随合成图上送。
+    await act(async () => {
+      fireEvent.doubleClick(root, { clientX: 350, clientY: 250 });
+    });
+    await waitFor(() => expect(copyCalls()).toHaveLength(1));
+    expect(String(copyCalls()[0][1].annotated)).toMatch(/^data:image\/png;base64,/);
+  });
+
   it("双击选区外同样确定复制（任意位置双击即确定）", async () => {
     const root = await startSession();
     dragSelect(root);

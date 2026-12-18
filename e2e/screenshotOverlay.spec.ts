@@ -620,5 +620,70 @@ test.describe("截图遮罩用户旅程", () => {
     expect(String(args.annotated)).toMatch(/^data:image\/png;base64,/);
   });
 
+  test("笔画级移动：回框选拖动已画矩形，原位消失新位出现（像素断言）", async ({ page }) => {
+    await startSession(page);
+    await selectRegion(page);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 700, 220); // 选区上方画一笔（避开动作条）
+    await page.getByRole("button", { name: "框选" }).click();
+    // 抓住笔画拖 +60,+50。
+    await drag(page, 630, 170, 690, 220);
+    // 原边框线上无色、新边框线上有色（整框平移）。
+    expect(await pixelAlpha(page, 630, 120)).toBe(0);
+    expect(await pixelAlpha(page, 690, 170)).toBeGreaterThan(0);
+  });
 
+  test("反向拖拽的中途预览即完整矩形（「一条线」回归锁）", async ({ page }) => {
+    await startSession(page);
+    await selectRegion(page);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await page.mouse.move(760, 300);
+    await page.mouse.down();
+    await page.mouse.move(560, 140, { steps: 8 });
+    await page.mouse.move(600, 180);
+    await page.waitForTimeout(120); // 等 React 渲染最新预览帧
+    const mid = await page.evaluate(() => {
+      const canvas = document.querySelector(".screenshot-markup") as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d")!;
+      const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let minX = 1e9, minY = 1e9, maxX = -1, maxY = -1;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (d[(y * canvas.width + x) * 4 + 3] > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      return maxX < 0 ? null : { w: maxX - minX + 1, h: maxY - minY + 1 };
+    });
+    // 画布只有这一笔：中途预览必须是二维矩形（宽高都大）——
+    // 「一条线」回归的话必有轴向只剩线宽。
+    expect(mid!.w).toBeGreaterThan(100);
+    expect(mid!.h).toBeGreaterThan(100);
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    const final = await page.evaluate(() => {
+      const canvas = document.querySelector(".screenshot-markup") as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d")!;
+      const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let minX = 1e9, minY = 1e9, maxX = -1, maxY = -1;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (d[(y * canvas.width + x) * 4 + 3] > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      return maxX < 0 ? null : { w: maxX - minX + 1, h: maxY - minY + 1 };
+    });
+    // 松手后与中途同一形态（预览/提交同锚同公式，不可能两态）。
+    expect(final!.w).toBeCloseTo(mid!.w, -1);
+    expect(final!.h).toBeCloseTo(mid!.h, -1);
+  });
 });

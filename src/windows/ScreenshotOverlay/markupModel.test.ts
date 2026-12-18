@@ -3,9 +3,11 @@ import {
   beginPenStroke,
   commitShapeStroke,
   extendPenStroke,
+  hitStroke,
   MARKUP_COLORS,
   MARKUP_WIDTHS,
   shapeStrokeIsSubstantial,
+  translateStroke,
 } from "./markupModel";
 
 describe("commitShapeStroke", () => {
@@ -57,5 +59,66 @@ describe("constants", () => {
     expect(MARKUP_COLORS).toHaveLength(5);
     expect(new Set(MARKUP_COLORS).size).toBe(5);
     expect(Object.keys(MARKUP_WIDTHS)).toEqual(["fine", "bold"]);
+  });
+});
+
+describe("anchor consistency (预览与提交同锚同公式)", () => {
+  it("rect carries the drag anchor verbatim alongside the normalized box", () => {
+    // 反向拖拽：锚点在右下，展示框归一化在左上——两者并存互不覆写。
+    const stroke = commitShapeStroke("rect", "#fff", 4, 100, 100, 40, 40);
+    if (stroke.tool !== "rect") throw new Error("unreachable");
+    expect(stroke).toMatchObject({ ax: 100, ay: 100, x0: 40, y0: 40, x1: 100, y1: 100 });
+    // 以同一锚 + 新终点重算（即拖拽中的每一步）：展示框随指针变，锚不动。
+    const next = commitShapeStroke(stroke.tool, stroke.color, stroke.width, stroke.ax, stroke.ay, 20, 30);
+    expect(next).toMatchObject({ ax: 100, ay: 100, x0: 20, y0: 30, x1: 100, y1: 100 });
+  });
+});
+
+describe("translateStroke", () => {
+  it("shifts shape anchor and box, original untouched", () => {
+    const stroke = commitShapeStroke("rect", "#fff", 4, 10, 20, 60, 80);
+    const moved = translateStroke(stroke, -5, 7);
+    expect(moved).toMatchObject({ ax: 5, ay: 27, x0: 5, y0: 27, x1: 55, y1: 87 });
+    expect(stroke).toMatchObject({ ax: 10, ay: 20, x0: 10, y0: 20 });
+  });
+
+  it("shifts every pen sample", () => {
+    const pen = beginPenStroke("#fff", 4, 1, 1);
+    extendPenStroke(pen, 10, 5);
+    const moved = translateStroke(pen, 3, -2);
+    if (moved.tool !== "pen") throw new Error("unreachable");
+    expect(moved.points).toEqual([
+      { x: 4, y: -1 },
+      { x: 13, y: 3 },
+    ]);
+  });
+
+  it("keeps arrow direction semantics", () => {
+    const arrow = commitShapeStroke("arrow", "#fff", 4, 50, 50, 20, 20);
+    const moved = translateStroke(arrow, 10, 10);
+    expect(moved).toMatchObject({ x0: 60, y0: 60, x1: 30, y1: 30 });
+  });
+});
+
+describe("hitStroke", () => {
+  it("hits topmost stroke and misses empty areas", () => {
+    const rect = commitShapeStroke("rect", "#fff", 4, 0, 0, 100, 100);
+    const ellipse = commitShapeStroke("ellipse", "#fff", 4, 200, 0, 300, 100);
+    expect(hitStroke([rect, ellipse], 250, 50)).toBe(1);
+    expect(hitStroke([rect, ellipse], 50, 50)).toBe(0);
+    expect(hitStroke([rect, ellipse], 150, 50)).toBeNull();
+    // 重叠区域取后画的一笔（自顶向下）。
+    expect(hitStroke([rect, rect], 50, 50)).toBe(1);
+  });
+
+  it("hits arrow by segment distance and pen by any segment", () => {
+    const arrow = commitShapeStroke("arrow", "#fff", 4, 0, 0, 100, 100);
+    expect(hitStroke([arrow], 52, 48)).toBe(0);
+    expect(hitStroke([arrow], 80, 20)).toBeNull();
+    const pen = beginPenStroke("#fff", 4, 0, 0);
+    extendPenStroke(pen, 100, 0);
+    extendPenStroke(pen, 100, 100);
+    expect(hitStroke([pen], 95, 5)).toBe(0);
+    expect(hitStroke([pen], 50, 50)).toBeNull();
   });
 });

@@ -38,7 +38,9 @@ import {
   beginPenStroke,
   commitShapeStroke,
   extendPenStroke,
+  hitStroke,
   shapeStrokeIsSubstantial,
+  translateStroke,
   type MarkupTool,
   type MarkupWidth,
   type Stroke,
@@ -75,8 +77,8 @@ const MIN_DRAG_CSS_PX = 6;
 /** 调整手柄的命中半径（大于视觉尺寸，边角好抓）。 */
 const HANDLE_HIT_CSS_PX = 10;
 
-/** 拖拽语义：重新框选 / 整框移动 / 手柄缩放 / 画标注。 */
-type DragMode = "select" | "move" | "resize" | "draw";
+/** 拖拽语义：重新框选 / 整框移动 / 手柄缩放 / 画标注 / 拖动已画笔画。 */
+type DragMode = "select" | "move" | "resize" | "draw" | "strokeMove";
 
 export default function ScreenshotOverlay() {
   const { t } = useTranslation();
@@ -114,6 +116,9 @@ export default function ScreenshotOverlay() {
     /** resize 用：被拖手柄与拖拽前的框（锚边由此固定）。 */
     handle?: ResizeHandle;
     orig?: Rect;
+    /** strokeMove 用：被拖笔画在栈中的下标与原笔画。 */
+    strokeIndex?: number;
+    origStroke?: Stroke;
   } | null>(null);
   // 悬停光标（手柄/框内移动/十字线），根容器 inline style。
   const [cursorStyle, setCursorStyle] = useState("crosshair");
@@ -244,8 +249,9 @@ export default function ScreenshotOverlay() {
     (key: ActionKey) => {
       const rect = imageRect();
       // 双保险防重：busy 是异步 state（快速双击/Enter 长按在同帧内两次
-      // 进入时闭包里还是 false），同步 ref 才是真实闸门。
-      if (!rect || busyRef.current) return;
+      // 进入时闭包里还是 false），同步 ref 才是真实闸门。拖拽进行中
+      // （笔画移动摘栈态）同样拒绝，合成拿到的笔画列表才完整。
+      if (!rect || busyRef.current || dragRef.current) return;
       busyRef.current = true;
       setBusy(true);
       setError(null);
@@ -310,15 +316,16 @@ export default function ScreenshotOverlay() {
     [session],
   );
 
-  // 撤销/重做：栈顶搬移，重做栈在提交新笔时清空。
+  // 撤销/重做：栈顶搬移，重做栈在提交新笔时清空。拖拽进行中不搬（栈
+  // 正被笔画移动摘出/插回，搬动会对不上位）。
   const undoStroke = useCallback(() => {
-    if (!strokes.length) return;
+    if (dragRef.current || !strokes.length) return;
     setStrokes(strokes.slice(0, -1));
     setRedoStack([...redoStack, strokes[strokes.length - 1]]);
   }, [strokes, redoStack]);
 
   const redoStroke = useCallback(() => {
-    if (!redoStack.length) return;
+    if (dragRef.current || !redoStack.length) return;
     setStrokes([...strokes, redoStack[redoStack.length - 1]]);
     setRedoStack(redoStack.slice(0, -1));
   }, [strokes, redoStack]);
@@ -381,9 +388,9 @@ export default function ScreenshotOverlay() {
       return;
     }
     if (!session.selectable) return;
-    // 已确认选区的调整优先于重开框选：手柄缩放 > 框内拖拽移动 > 选区外
-    // 重新框选。调整期间 dragRect 承载预览（聚光灯/尺寸徽标/动作条暂隐
-    // 全部复用既有管道），松开才提交到 selection。
+    // 已确认选区的调整优先于重开框选：手柄缩放 > 拖动已画笔画 > 框内
+    // 拖拽移动选区 > 选区外重新框选。调整期间 dragRect / liveStroke 承载
+    // 预览，松开才提交。
     if (selection) {
       const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
       if (handle) {
@@ -391,6 +398,27 @@ export default function ScreenshotOverlay() {
         setDragRect(selection);
         return;
       }
+    }
+    // 拖动已画笔画改位置：指针点在某笔上（自顶向下取最上层），把该笔
+    // 从栈中摘出进预览，松手原位插回——撤销栈顺序保持。
+    const pointer = toImagePoint(e.clientX, e.clientY);
+    const strokeIndex = pointer ? hitStroke(strokes, pointer.x, pointer.y) : null;
+    if (strokeIndex !== null) {
+      const origStroke = strokes[strokeIndex];
+      dragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        drawing: false,
+        mode: "strokeMove",
+        strokeIndex,
+        origStroke,
+      };
+      setStrokes(strokes.filter((_, index) => index !== strokeIndex));
+      liveStrokeRef.current = origStroke;
+      setLiveStroke(origStroke);
+      return;
+    }
+    if (selection) {
       if (rectContainsPoint(selection, e.clientX, e.clientY)) {
         dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "move", orig: selection };
         setDragRect(selection);
@@ -422,14 +450,24 @@ export default function ScreenshotOverlay() {
   const onMouseMove = (e: ReactMouseEvent) => {
     setCursor({ x: e.clientX, y: e.clientY });
     const drag = dragRef.current;
-    // 悬停光标反馈（无拖拽时）：手柄→缩放双向、框内→移动、其余→十字。
-    if (!drag && session?.selectable && selection && activeTool === "select") {
-      const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
-      setCursorStyle(handle ? handleCursor(handle) : rectContainsPoint(selection, e.clientX, e.clientY) ? "move" : "crosshair");
+    // 悬停光标反馈（无拖拽时）：笔画上→移动、手柄→缩放双向、框内→
+    // 移动、其余→十字。
+    if (!drag && session?.selectable && activeTool === "select") {
+      const point = toImagePoint(e.clientX, e.clientY);
+      const onStroke = point && hitStroke(strokes, point.x, point.y) !== null;
+      if (onStroke) {
+        setCursorStyle("move");
+      } else if (selection) {
+        const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
+        setCursorStyle(handle ? handleCursor(handle) : rectContainsPoint(selection, e.clientX, e.clientY) ? "move" : "crosshair");
+      } else {
+        setCursorStyle("crosshair");
+      }
     }
     if (!drag) return;
-    // 画标注中：形状更新终点（箭头保持起点方向语义），画笔追加采样点
-    // （就地生长后浅拷贝触发重绘）。ref 同步为最新事实源。
+    // 画标注中：形状以笔画自带的锚点重算（预览与提交同一公式、同一锚，
+    // 拖拽中与松手后不可能出现两种形态），画笔追加采样点（就地生长后
+    // 浅拷贝触发重绘）。ref 同步为最新事实源。
     if (drag.drawing) {
       const point = toImagePoint(e.clientX, e.clientY);
       if (!point) return;
@@ -439,10 +477,20 @@ export default function ScreenshotOverlay() {
         extendPenStroke(current, point.x, point.y);
         setLiveStroke({ ...current, points: [...current.points] });
       } else {
-        const next = commitShapeStroke(current.tool, current.color, current.width, current.x0, current.y0, point.x, point.y);
+        const next = commitShapeStroke(current.tool, current.color, current.width, current.ax, current.ay, point.x, point.y);
         liveStrokeRef.current = next;
         setLiveStroke(next);
       }
+      return;
+    }
+    // 拖动已画笔画：锚定抓取点算图像像素位移，平移预览。
+    if (drag.mode === "strokeMove" && drag.origStroke) {
+      const from = toImagePoint(drag.startX, drag.startY);
+      const to = toImagePoint(e.clientX, e.clientY);
+      if (!from || !to) return;
+      const next = translateStroke(drag.origStroke, to.x - from.x, to.y - from.y);
+      liveStrokeRef.current = next;
+      setLiveStroke(next);
       return;
     }
     const viewport = viewportRef.current;
@@ -468,9 +516,10 @@ export default function ScreenshotOverlay() {
   const onMouseUp = (e: ReactMouseEvent) => {
     const drag = dragRef.current;
     dragRef.current = null;
-    // 画标注收笔：一律以 mouseup 事件坐标重算终点（move 事件合并会让
-    // 闭包预览落后一拍，提交出缺一角的截断框），画笔补记最后落点；成
-    // 形提交入栈并清空重做，误触不成形直接丢弃。
+    // 画标注收笔：以 mouseup 事件坐标 + 笔画自带锚点重算（与预览同一
+    // 公式同一锚——move 事件合并下闭包预览会落后一拍，提交与拖拽中两
+    // 态曾不一致），画笔补记最后落点；成形提交入栈并清空重做，误触不
+    // 成形直接丢弃。
     if (drag?.drawing) {
       const current = liveStrokeRef.current;
       liveStrokeRef.current = null;
@@ -478,23 +527,38 @@ export default function ScreenshotOverlay() {
       if (current) {
         let final: Stroke | null = null;
         const point = toImagePoint(e.clientX, e.clientY);
-        const anchor = toImagePoint(drag.startX, drag.startY);
-        if (current.tool === "pen") {
-          if (point) {
+        if (point) {
+          if (current.tool === "pen") {
             extendPenStroke(current, point.x, point.y);
             final = { ...current, points: [...current.points] };
+          } else {
+            final = commitShapeStroke(current.tool, current.color, current.width, current.ax, current.ay, point.x, point.y);
           }
-        } else if (point && anchor) {
-          // 形状锚点取按下位置（dragRef 起点）：当前笔画的 x0/y0 是归一化
-          // 后的左上角，反向拖拽时不等于锚点——用它重算会把整段框压成零
-          // 尺寸丢弃（用户实测「正方向行反方向不行」的根因）。
-          final = commitShapeStroke(current.tool, current.color, current.width, anchor.x, anchor.y, point.x, point.y);
         }
         if (final && shapeStrokeIsSubstantial(final)) {
           setStrokes([...strokes, final]);
           setRedoStack([]);
         }
       }
+      return;
+    }
+    // 拖动笔画收笔：以 mouseup 坐标算最终位移，插回原下标（撤销栈顺
+    // 序保持），清空重做。
+    if (drag?.mode === "strokeMove" && drag.origStroke && drag.strokeIndex !== undefined) {
+      const from = toImagePoint(drag.startX, drag.startY);
+      const to = toImagePoint(e.clientX, e.clientY);
+      if (from && to) {
+        const final = translateStroke(drag.origStroke, to.x - from.x, to.y - from.y);
+        const index = drag.strokeIndex;
+        setStrokes((prev) => {
+          const next = [...prev];
+          next.splice(Math.min(index, next.length), 0, final);
+          return next;
+        });
+        setRedoStack([]);
+      }
+      setLiveStroke(null);
+      liveStrokeRef.current = null;
       return;
     }
     setDragRect(null);

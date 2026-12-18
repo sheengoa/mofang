@@ -1,7 +1,8 @@
 // 截图标注的笔画模型（纯函数，无界面依赖）：工具清单、色板/粗细常量、
-// 拖拽两端点 → 形状笔画、画笔笔迹的生长。坐标一律为图像像素（与帧同
-// 分辨率，裁剪与合成天然精确）；CSS → 图像的落点换算走
-// domain/screenshotGeometry 的 cssToImagePoint。绘制见 markupRender。
+// 拖拽两端点 → 形状笔画、画笔笔迹的生长、笔画平移与命中判定（选中工具
+// 下拖动已画形状改位置）。坐标一律为图像像素（与帧同分辨率，裁剪与合成
+// 天然精确）；CSS → 图像的落点换算走 domain/screenshotGeometry 的
+// cssToImagePoint。绘制见 markupRender。
 
 export type MarkupTool = "select" | "rect" | "ellipse" | "arrow" | "pen";
 
@@ -16,7 +17,12 @@ interface ShapeStroke {
   tool: "rect" | "ellipse" | "arrow";
   color: string;
   width: number;
-  /** 两端点（已规整为左上-右下，箭头保留起点→终点的方向语义除外）。 */
+  /** 拖拽锚点（按下位置）：预览与提交共用同一锚——迭代归一化会让 x0/y0
+   *  随指针漂移（反向拖拽时漂到对角），预览与提交一旦不同源就会出现
+   *  「拖拽中一态、松手另一态」。 */
+  ax: number;
+  ay: number;
+  /** 归一化展示框（左上-右下）；箭头的 x0/y0 = 锚点（起点方向语义）。 */
   x0: number;
   y0: number;
   x1: number;
@@ -32,28 +38,30 @@ export interface PenStroke {
 
 export type Stroke = ShapeStroke | PenStroke;
 
-/** 形状笔画：拖拽两端点 → 规整笔画。rect/ellipse 取左上-右下；arrow
- *  保留起点→终点方向（箭头头部画在终点）。 */
+/** 形状笔画：锚点 + 当前指针位置 → 笔画。rect/ellipse 归一化出展示框；
+ *  arrow 保留锚点→指针的方向（箭头头部画在指针侧）。 */
 export function commitShapeStroke(
   tool: "rect" | "ellipse" | "arrow",
   color: string,
   width: number,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
+  ax: number,
+  ay: number,
+  px: number,
+  py: number,
 ): Stroke {
   if (tool === "arrow") {
-    return { tool, color, width, x0, y0, x1, y1 };
+    return { tool, color, width, ax, ay, x0: ax, y0: ay, x1: px, y1: py };
   }
   return {
     tool,
     color,
     width,
-    x0: Math.min(x0, x1),
-    y0: Math.min(y0, y1),
-    x1: Math.max(x0, x1),
-    y1: Math.max(y0, y1),
+    ax,
+    ay,
+    x0: Math.min(ax, px),
+    y0: Math.min(ay, py),
+    x1: Math.max(ax, px),
+    y1: Math.max(ay, py),
   };
 }
 
@@ -75,4 +83,79 @@ export function extendPenStroke(stroke: Stroke, x: number, y: number): void {
 export function shapeStrokeIsSubstantial(stroke: Stroke): boolean {
   if (stroke.tool === "pen") return stroke.points.length > 1;
   return Math.abs(stroke.x1 - stroke.x0) >= 2 || Math.abs(stroke.y1 - stroke.y0) >= 2;
+}
+
+/** 整笔平移（克隆返回，原笔画不动）：选中工具下拖动已画形状改位置。 */
+export function translateStroke(stroke: Stroke, dx: number, dy: number): Stroke {
+  if (stroke.tool === "pen") {
+    return {
+      ...stroke,
+      points: stroke.points.map((point) => ({ x: point.x + dx, y: point.y + dy })),
+    };
+  }
+  return {
+    ...stroke,
+    ax: stroke.ax + dx,
+    ay: stroke.ay + dy,
+    x0: stroke.x0 + dx,
+    y0: stroke.y0 + dy,
+    x1: stroke.x1 + dx,
+    y1: stroke.y1 + dy,
+  };
+}
+
+/** 点到线段的最短距离（箭头/画笔命中判定用）。 */
+function segmentDistance(
+  px: number,
+  py: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return Math.hypot(px - x0, py - y0);
+  const t = Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / lengthSq));
+  return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+}
+
+/** 命中判定：指针是否点在某笔上（自顶向下 = 数组尾部优先）。命中容差
+ *  pad 取线宽的一半加 6px，细线也好抓。rect 按展示框、ellipse 按椭圆
+ *  方程（带 pad 放量）、arrow/pen 按线段距离。 */
+export function hitStroke(strokes: Stroke[], px: number, py: number): number | null {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const stroke = strokes[i];
+    const pad = stroke.width / 2 + 6;
+    if (stroke.tool === "pen") {
+      for (let j = 0; j < stroke.points.length - 1; j++) {
+        const a = stroke.points[j];
+        const b = stroke.points[j + 1];
+        if (segmentDistance(px, py, a.x, a.y, b.x, b.y) <= pad) return i;
+      }
+      continue;
+    }
+    if (stroke.tool === "rect") {
+      if (
+        px >= stroke.x0 - pad &&
+        px <= stroke.x1 + pad &&
+        py >= stroke.y0 - pad &&
+        py <= stroke.y1 + pad
+      ) {
+        return i;
+      }
+    } else if (stroke.tool === "ellipse") {
+      const cx = (stroke.x0 + stroke.x1) / 2;
+      const cy = (stroke.y0 + stroke.y1) / 2;
+      const rx = Math.max((stroke.x1 - stroke.x0) / 2, 1);
+      const ry = Math.max((stroke.y1 - stroke.y0) / 2, 1);
+      const nx = (px - cx) / (rx + pad);
+      const ny = (py - cy) / (ry + pad);
+      if (nx * nx + ny * ny <= 1) return i;
+    } else {
+      if (segmentDistance(px, py, stroke.x0, stroke.y0, stroke.x1, stroke.y1) <= pad) return i;
+    }
+  }
+  return null;
 }
