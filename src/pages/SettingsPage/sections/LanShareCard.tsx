@@ -2,7 +2,8 @@
 // 卡——二维码与地址在资源库页工具栏「手机上传」（usePhoneUpload）与
 // 「手机上传」分组空态卡呼出：动作型功能长在动作发生的地方，设置页只管
 // 配置。自持久化：开关与端口改动即时调命令（Rust 侧落库 + 起停监听）。
-// 安全边界（明文 HTTP + 口令门）写在 InfoTip。
+// 静态说明（入口指引、安全边界）一律收进 InfoTip 悬停气泡（守卫规则 22），
+// 不占可见行。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -89,7 +90,10 @@ export function LanShareCard() {
 
   return (
     <div className="settings-card">
-      <div className="settings-card-subtitle">{t("settings.lanShareCard")}</div>
+      <div className="settings-card-subtitle">
+        {t("settings.lanShareCard")}
+        <InfoTip text={t("settings.lanShareEntryHint")} />
+      </div>
       <div className="settings-row">
         <div className="settings-row-label">
           {t("settings.lanShareEnable")}
@@ -132,8 +136,6 @@ export function LanShareCard() {
           </button>
         </span>
       </div>
-
-      <p className="settings-lan-entry-hint">{t("settings.lanShareEntryHint")}</p>
 
       {error && (
         <div className="ui-error" role="alert">

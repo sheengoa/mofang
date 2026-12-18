@@ -583,6 +583,9 @@ describe("架构守卫：领域规则必须全局共享", () => {
     // 气泡（components/ui/InfoTip.tsx）。此后设置组件里「整段内容
     // 恰为一条 *Hint 文案」的静态 hint 元素一律禁止；操作反馈（进度、
     // 重启提示）、动作流内警告与安装命令等可操作/动态信息不受限。
+    // 类名匹配是任意 settings-*-hint：当初只枚举 row/storage 两种，漏了
+    // 后来长出的 settings-lan-entry-hint（局域网分享卡的入口说明独占一
+    // 行，2026-12-18 清掉并放宽至此），别再让新起的名字绕过。
     const settingsDir = join(frontRoot, "pages/SettingsPage/sections");
     const offenders: string[] = [];
     for (const entry of readdirSync(settingsDir)) {
@@ -590,7 +593,7 @@ describe("架构守卫：领域规则必须全局共享", () => {
       const source = readFileSync(join(settingsDir, entry), "utf8");
       const matches =
         source.match(
-          /settings-(?:row|storage)-hint"[^>]*>\{t\("settings\.[A-Za-z]+Hint"\)\}/g,
+          /settings-[a-z-]+-hint"[^>]*>\{t\("settings\.[A-Za-z]+Hint"\)\}/g,
         ) ?? [];
       offenders.push(...matches.map(() => `${entry}: ${matches.length} 处`));
     }

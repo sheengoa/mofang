@@ -1396,13 +1396,6 @@
   text-align: right;
 }
 
-.settings-lan-entry-hint {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-}
-
 /* ── 采集设置卡（浏览器扩展）：安装引导面板——三步侧载 + 复制地址 / 打开
    插件目录两个动作。序号圆标由 JSX 渲染（不走 CSS 生成内容，守卫规则 24）。 */
 .settings-extension-guide {

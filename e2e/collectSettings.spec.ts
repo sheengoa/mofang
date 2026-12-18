@@ -79,7 +79,13 @@ test.describe("设置页采集分区", () => {
     await expect(portInput).toHaveValue("52790");
     await expect(page.locator(".settings-collect-code")).toHaveCount(0);
     await expect(page.locator(".settings-lan-qr")).toHaveCount(0);
-    await expect(page.locator(".settings-lan-entry-hint")).toContainText("资源库页工具栏");
+    // 入口指引收进卡片标题行尾 InfoTip 悬停气泡（守卫规则 22），不占可见行。
+    await expect(
+      page
+        .locator(".settings-card-subtitle")
+        .filter({ hasText: "局域网分享" })
+        .locator(".ui-info-tip"),
+    ).toHaveAttribute("title", /资源库页工具栏/);
 
     // 端口改成 53790 并应用（mock 兑现 → 输入框与占位跟着变）。
     await portInput.fill("53790");
