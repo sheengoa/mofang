@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// 截图遮罩交互回归：框选 → 双击选区内直接复制（busy 闸拦下连击）；已
-// 确认选区内的单击不再抹掉框选；双击选区外不复制、按重新框选处理；
-// portal 会话（selectable=false）整帧即选区，双击任意处复制整帧；会话
-// 收场（screenshot-session-end）复位发生在隐藏期，残留不进待命态。
-// 遮罩窗不经 dev mock 命令面，直接 mock Tauri API 与媒体 URL 解析。
+// 截图遮罩交互回归：框选 → 双击任意处直接复制（busy 闸拦下连击）；
+// 拖距不足的误触不清旧选区（单击不抹框、双击期间框不丢），拖距足够
+// 才替换；portal 会话（selectable=false）整帧即选区，双击任意处复制
+// 整帧；会话收场（screenshot-session-end）复位发生在隐藏期，残留不进
+// 待命态。遮罩窗不经 dev mock 命令面，直接 mock Tauri API 与媒体 URL。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import "../../i18n";
@@ -122,23 +122,48 @@ describe("ScreenshotOverlay 双击复制", () => {
     expect(copyCalls()).toHaveLength(1);
   });
 
-  it("单击选区内保持选区（动作条还在），不触发动作", async () => {
+  it("选区内单击误触（拖距不足）保持选区（动作条还在），不触发动作", async () => {
     const root = await startSession();
     dragSelect(root);
+    // 真实单击总带着微小移动：按下 → 微动 → 抬起，拖距不足 6px 按误触
+    // 处理——旧选区与动作条原样保留。
     fireEvent.mouseDown(root, { button: 0, clientX: 150, clientY: 150 });
-    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    fireEvent.mouseMove(root, { clientX: 151, clientY: 151 });
     fireEvent.mouseUp(root);
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
     expect(copyCalls()).toHaveLength(0);
   });
 
-  it("双击选区外不复制：第一击按重新框选清掉旧选区", async () => {
+  it("双击选区外同样确定复制（任意位置双击即确定）", async () => {
     const root = await startSession();
     dragSelect(root);
-    fireEvent.mouseDown(root, { button: 0, clientX: 400, clientY: 400 });
     fireEvent.doubleClick(root, { clientX: 400, clientY: 400 });
-    expect(copyCalls()).toHaveLength(0);
-    expect(root.querySelector(".screenshot-action-bar")).toBeNull();
+    expect(copyCalls()).toHaveLength(1);
+    expect(copyCalls()[0]).toEqual([
+      "screenshot_copy_clipboard",
+      { x: 100, y: 100, width: 100, height: 100 },
+    ]);
+  });
+
+  it("选区外拖拽误触不清旧选区，拖距足够才替换", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    // 误触（1px 拖距）：旧选区保留、动作条仍在原位。
+    fireEvent.mouseDown(root, { button: 0, clientX: 400, clientY: 400 });
+    fireEvent.mouseMove(root, { clientX: 401, clientY: 401 });
     fireEvent.mouseUp(root);
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    expect(copyCalls()).toHaveLength(0);
+    // 拖距足够：新框 (300,300)-(500,500) 替换旧选区，动作条随新框重挂。
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
+    fireEvent.mouseMove(root, { clientX: 500, clientY: 500 });
+    fireEvent.mouseUp(root);
+    fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
+    expect(copyCalls()).toHaveLength(1);
+    expect(copyCalls()[0]).toEqual([
+      "screenshot_copy_clipboard",
+      { x: 300, y: 300, width: 200, height: 200 },
+    ]);
   });
 
   it("portal 会话（整帧即选区）双击任意处复制整帧", async () => {

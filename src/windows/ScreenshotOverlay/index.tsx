@@ -18,7 +18,6 @@ import {
   cssToImageRect,
   normalizeRect,
   placeActionBar,
-  rectContainsPoint,
   type Rect,
 } from "../../domain/screenshotGeometry";
 import { Icons } from "../../components/Icons";
@@ -246,27 +245,22 @@ export default function ScreenshotOverlay() {
     // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
     // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
-    // 已确认选区内的按下保持选区（不重开框选）：双击复制的第一击落在
-    // 这里，按原逻辑清掉选区后双击永远到不了动作；误触一下整段框选
-    // 消失也是老毛病。重选走选区外按下或 Esc。
-    if (selection && rectContainsPoint(selection, e.clientX, e.clientY)) return;
-    // 二次按下 = 重新框选（清除已确认的选区与动作条）。
-    setSelection(null);
-    setOcrText(null);
-    setError(null);
+    // 任何位置的按下都开新拖拽，但旧选区不在按下时清除：松开时新框
+    // 达到 MIN_DRAG 才替换，误触（拖距不足）原选区原样保留。这样双击
+    // 的两次按下/抬起期间选区始终健在，任意位置双击都能确定复制；
+    // 误触一下整段框选消失的老毛病也一并根治。
     dragRef.current = { startX: e.clientX, startY: e.clientY };
     setDragRect({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
   };
 
-  // 双击选区 = 直接复制：框选完成后手不离鼠标完成最常用的复制动作，
-  // 不必再去够键盘（Enter 走的是可配置的默认动作，缺省为入库）。
-  // portal 会话整帧即选区，双击任意处（动作条/OCR 面板除外）同效。
+  // 双击任意处 = 直接复制（有选区即确定）：框选完成后手不离鼠标完成
+  // 最常用的复制动作，不必再去够键盘（Enter 走的是可配置的默认动作，
+  // 缺省为入库）。portal 会话整帧即选区，双击任意处（动作条/OCR 面板
+  // 除外）同效。无选区（还没框）时双击不动作。
   const onDoubleClick = (e: ReactMouseEvent) => {
     if (busyRef.current || !session) return;
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
-    const rect = effectiveSelection();
-    if (!rect) return;
-    if (session.selectable && !rectContainsPoint(rect, e.clientX, e.clientY)) return;
+    if (!effectiveSelection()) return;
     runAction("copy");
   };
 
@@ -294,13 +288,21 @@ export default function ScreenshotOverlay() {
       viewport?.clientWidth ?? window.innerWidth,
       viewport?.clientHeight ?? window.innerHeight,
     );
+    // 拖距足够才算新框：替换旧选区，旧选区的 OCR 结果随作废。误触不
+    // 动现有选区（可能为空）——单击不抹框、双击期间框不丢都靠这条。
     if (rect.width >= MIN_DRAG_CSS_PX && rect.height >= MIN_DRAG_CSS_PX) {
       setSelection(rect);
+      setOcrText(null);
+      setError(null);
     }
   };
 
-  // 动作条在确认选区后出现；尺寸先按估算值定位（渲染后自然宽度略差无碍）。
-  const barRect = selection ? placeActionBar(selection, 236, 44, window.innerWidth, window.innerHeight) : null;
+  // 动作条在确认选区后出现；拖拽进行中暂隐（新框未定时旧动作条不挡视线）。
+  // 尺寸先按估算值定位（渲染后自然宽度略差无碍）。
+  const barRect =
+    selection && !dragRect
+      ? placeActionBar(selection, 236, 44, window.innerWidth, window.innerHeight)
+      : null;
 
   const actionButtons: { key: ActionKey; icon: ReactNode; label: string }[] = [
     { key: "save", icon: Icons.collectFolder, label: t("screenshot.save") },
