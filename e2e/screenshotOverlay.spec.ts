@@ -663,6 +663,26 @@ test.describe("截图遮罩用户旅程", () => {
     expect(await pixelAlpha(page, 630, 170)).toBe(0);
   });
 
+  test("色盘：单按钮弹色盘，选绿画框像素即绿", async ({ page }) => {
+    await startSession(page);
+    await selectRegion(page);
+    await page.getByRole("button", { name: "标注颜色" }).click();
+    await expect(page.locator(".screenshot-palette")).toBeVisible();
+    await page.getByRole("button", { name: "标注颜色 #2f9e44" }).click();
+    await expect(page.locator(".screenshot-palette")).toBeHidden(); // 选色即收盘
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 700, 220);
+    // 框上边中点读回 RGB：绿通道显著、红蓝低（#2f9e44 = rgb(47,158,68)）。
+    const rgb = await page.evaluate(() => {
+      const canvas = document.querySelector(".screenshot-markup") as HTMLCanvasElement;
+      const d = canvas.getContext("2d")!.getImageData(630, 120, 1, 1).data;
+      return [d[0], d[1], d[2]];
+    });
+    expect(rgb[1]).toBeGreaterThan(120);
+    expect(rgb[0]).toBeLessThan(100);
+    expect(rgb[2]).toBeLessThan(110);
+  });
+
   test("反向拖拽的中途预览即完整矩形（「一条线」回归锁）", async ({ page }) => {
     await startSession(page);
     await selectRegion(page);

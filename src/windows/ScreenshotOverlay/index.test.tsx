@@ -253,6 +253,32 @@ describe("ScreenshotOverlay 双击复制", () => {
     expect(root.style.cursor).toBe("move");
   });
 
+  it("色盘：单按钮弹小色盘，选色收盘生效，Esc/点外先收盘不收场", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    // 点颜色按钮 → 色盘弹出（10 色点）。
+    fireEvent.click(screen.getByRole("button", { name: "标注颜色" }));
+    expect(document.querySelectorAll(".screenshot-color-dot")).toHaveLength(10);
+    // 选绿 → 选色即收盘。
+    fireEvent.click(screen.getByRole("button", { name: "标注颜色 #2f9e44" }));
+    expect(document.querySelector(".screenshot-palette")).toBeNull();
+    // 重开：绿色为当前色（aria-pressed）。
+    fireEvent.click(screen.getByRole("button", { name: "标注颜色" }));
+    expect(screen.getByRole("button", { name: "标注颜色 #2f9e44" }).getAttribute("aria-pressed")).toBe("true");
+    // 点色盘外（遮罩画面上）收盘：手势本身被吞（不开新框选，动作条原位）。
+    fireEvent.mouseDown(root, { clientX: 400, clientY: 400 });
+    expect(document.querySelector(".screenshot-palette")).toBeNull();
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    // 再开 + Esc：只收盘，会话健在（不是取消收场）；再按 Esc 恢复取消语义。
+    fireEvent.click(screen.getByRole("button", { name: "标注颜色" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.querySelector(".screenshot-palette")).toBeNull();
+    expect(root.querySelector("canvas")).not.toBeNull();
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "screenshot_cancel")).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "screenshot_cancel")).toHaveLength(1);
+  });
+
   it("双击选区外同样确定复制（任意位置双击即确定）", async () => {
     const root = await startSession();
     dragSelect(root);

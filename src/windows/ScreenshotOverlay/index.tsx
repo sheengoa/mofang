@@ -98,6 +98,9 @@ export default function ScreenshotOverlay() {
   // 其余工具激活时拖拽画标注、不重选。
   const [activeTool, setActiveTool] = useState<MarkupTool>("select");
   const [color, setColor] = useState<string>(MARKUP_COLORS[0]);
+  // 色盘弹层开合（MarkupToolbar 受控）。状态提上来：Esc 在这里裁决——
+  // 弹层开着先收盘，不收场。
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [strokeWidth, setStrokeWidth] = useState<MarkupWidth>("fine");
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [redoStack, setRedoStack] = useState<Stroke[]>([]);
@@ -165,13 +168,14 @@ export default function ScreenshotOverlay() {
       dragRef.current = null;
       liveStrokeRef.current = null;
       setCursorStyle("crosshair");
-      // 标注状态一并清空（含工具/颜色/粗细回默认）。
+      // 标注状态一并清空（含工具/颜色/粗细回默认、色盘弹层收起）。
       setStrokes([]);
       setRedoStack([]);
       setLiveStroke(null);
       setActiveTool("select");
       setColor(MARKUP_COLORS[0]);
       setStrokeWidth("fine");
+      setPaletteOpen(false);
     };
     const unlistenSession: Promise<UnlistenFn> = listen<SessionPayload>("screenshot-session", (event) => {
       const payload = event.payload;
@@ -350,6 +354,11 @@ export default function ScreenshotOverlay() {
       }
       if (e.key === "Escape") {
         e.preventDefault();
+        // 色盘弹层开着：Esc 只收盘，会话不动（再按一次才是取消收场）。
+        if (paletteOpen) {
+          setPaletteOpen(false);
+          return;
+        }
         cancel();
       } else if (e.key === "Enter") {
         e.preventDefault();
@@ -364,7 +373,7 @@ export default function ScreenshotOverlay() {
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [cancel, runAction, effectiveSelection, session, defaultAction, undoStroke, redoStroke]);
+  }, [cancel, runAction, effectiveSelection, session, defaultAction, undoStroke, redoStroke, paletteOpen]);
 
   const onMouseDown = (e: ReactMouseEvent) => {
     if (!session || e.button !== 0) return;
@@ -372,6 +381,13 @@ export default function ScreenshotOverlay() {
     // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
     // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    // 色盘弹层开着：点色盘外 = 纯粹关掉弹层，手势本身吞掉——否则「点
+    // 一下画面把弹层关了」还会顺手重开框选/画标注（双击甚至会误触复制
+    // 收场）。关完这次按下不落任何模式，下一次按下恢复正常。
+    if (paletteOpen) {
+      setPaletteOpen(false);
+      return;
+    }
     // 标注工具激活：按在已有形状的可见线上 = 拖动改位置（画完不必切回
     // 「框选」——这是用户画完想挪一挪的第一直觉）；按在内部空白仍是画
     // 新形状（嵌套标注的地盘）。画笔除外：压线续画是画笔常态，笔画移动
@@ -457,6 +473,7 @@ export default function ScreenshotOverlay() {
   const onDoubleClick = (e: ReactMouseEvent) => {
     if (busyRef.current || !session) return;
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    if (paletteOpen) return; // 色盘开着：双击是关弹层的手势，不确认复制
     if (activeTool !== "select") return;
     const rect = effectiveSelection();
     if (!rect) return;
@@ -645,6 +662,8 @@ export default function ScreenshotOverlay() {
         onSelectTool={setActiveTool}
         color={color}
         onSelectColor={setColor}
+        paletteOpen={paletteOpen}
+        onPaletteOpenChange={setPaletteOpen}
         width={strokeWidth}
         onSelectWidth={setStrokeWidth}
         canUndo={strokes.length > 0}

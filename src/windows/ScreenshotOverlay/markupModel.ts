@@ -6,8 +6,20 @@
 
 export type MarkupTool = "select" | "rect" | "ellipse" | "arrow" | "pen";
 
-/** 色板（红 / 橙 / 黄 / 蓝 / 白）：白为深色截图上的万能色，红为默认。 */
-export const MARKUP_COLORS = ["#e03131", "#f08c00", "#f5d90a", "#1971c2", "#ffffff"] as const;
+/** 色板（红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 粉 / 白 / 黑）：弹层色盘按
+ *  5×2 排布；白为深色截图上的万能色，黑配浅色截图，红为默认。 */
+export const MARKUP_COLORS = [
+  "#e03131",
+  "#f08c00",
+  "#f5d90a",
+  "#2f9e44",
+  "#15aabf",
+  "#1971c2",
+  "#7048e8",
+  "#f783ac",
+  "#ffffff",
+  "#1d1d1f",
+] as const;
 
 /** 粗细两档（图像像素线宽）：细线适合勾重点，粗线适合大屏演示。 */
 export const MARKUP_WIDTHS = { fine: 4, bold: 9 } as const;

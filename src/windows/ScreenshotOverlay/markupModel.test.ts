@@ -55,9 +55,10 @@ describe("shapeStrokeIsSubstantial", () => {
 });
 
 describe("constants", () => {
-  it("palette has five unique colors, red default; widths are two tiers", () => {
-    expect(MARKUP_COLORS).toHaveLength(5);
-    expect(new Set(MARKUP_COLORS).size).toBe(5);
+  it("palette has ten unique colors, red default; widths are two tiers", () => {
+    expect(MARKUP_COLORS).toHaveLength(10);
+    expect(new Set(MARKUP_COLORS).size).toBe(10);
+    expect(MARKUP_COLORS[0]).toBe("#e03131");
     expect(Object.keys(MARKUP_WIDTHS)).toEqual(["fine", "bold"]);
   });
 });

@@ -134,9 +134,45 @@
   color: var(--accent);
 }
 
+/* 颜色按钮 + 色盘弹层：单按钮常显当前色（小球内描边同色点），点击弹出
+   5×2 色盘；默认向上弹（动作条多在选区下方、上方余量大），开合瞬间量
+   到按钮贴近屏幕顶则向下翻。 */
+.screenshot-color-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.screenshot-color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.screenshot-color-btn[aria-expanded="true"] {
+  background: var(--bg-card-hover);
+}
+.screenshot-palette {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.screenshot-palette.down {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
 .screenshot-color-dot {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: none;
   border-radius: 50%;
