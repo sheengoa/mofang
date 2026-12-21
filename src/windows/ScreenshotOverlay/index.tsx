@@ -372,12 +372,29 @@ export default function ScreenshotOverlay() {
     // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
     // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
     if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
-    // 标注工具激活：按下即起笔（图像像素坐标），拖拽画而不重选、不调
-    // 框（连笔/跨框画是画标注的常态，调整框先点回「框选」工具）。portal
-    // 会话（整帧即选区）同样可画。
+    // 标注工具激活：按在已有形状的可见线上 = 拖动改位置（画完不必切回
+    // 「框选」——这是用户画完想挪一挪的第一直觉）；按在内部空白仍是画
+    // 新形状（嵌套标注的地盘）。画笔除外：压线续画是画笔常态，笔画移动
+    // 走「框选」工具。portal 会话（整帧即选区）同样可画、可拖形状。
     if (activeTool !== "select") {
       const point = toImagePoint(e.clientX, e.clientY);
       if (!point) return;
+      const grabIndex = activeTool === "pen" ? null : hitStroke(strokes, point.x, point.y, true);
+      if (grabIndex !== null) {
+        const origStroke = strokes[grabIndex];
+        dragRef.current = {
+          startX: e.clientX,
+          startY: e.clientY,
+          drawing: false,
+          mode: "strokeMove",
+          strokeIndex: grabIndex,
+          origStroke,
+        };
+        setStrokes(strokes.filter((_, index) => index !== grabIndex));
+        liveStrokeRef.current = origStroke;
+        setLiveStroke(origStroke);
+        return;
+      }
       dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: true, mode: "draw" };
       const stroke =
         activeTool === "pen"
@@ -451,17 +468,26 @@ export default function ScreenshotOverlay() {
     setCursor({ x: e.clientX, y: e.clientY });
     const drag = dragRef.current;
     // 悬停光标反馈（无拖拽时）：笔画上→移动、手柄→缩放双向、框内→
-    // 移动、其余→十字。
-    if (!drag && session?.selectable && activeTool === "select") {
+    // 移动、其余→十字。绘制工具同样反馈——形状线上→move（可拖走）、
+    // 内部→crosshair（画嵌套），光标即语义，不用猜哪里能抓。
+    if (!drag && session) {
       const point = toImagePoint(e.clientX, e.clientY);
-      const onStroke = point && hitStroke(strokes, point.x, point.y) !== null;
-      if (onStroke) {
-        setCursorStyle("move");
-      } else if (selection) {
-        const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
-        setCursorStyle(handle ? handleCursor(handle) : rectContainsPoint(selection, e.clientX, e.clientY) ? "move" : "crosshair");
-      } else {
+      if (activeTool === "select") {
+        if (session.selectable) {
+          const onStroke = point && hitStroke(strokes, point.x, point.y) !== null;
+          if (onStroke) {
+            setCursorStyle("move");
+          } else if (selection) {
+            const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
+            setCursorStyle(handle ? handleCursor(handle) : rectContainsPoint(selection, e.clientX, e.clientY) ? "move" : "crosshair");
+          } else {
+            setCursorStyle("crosshair");
+          }
+        }
+      } else if (activeTool === "pen") {
         setCursorStyle("crosshair");
+      } else {
+        setCursorStyle(point && hitStroke(strokes, point.x, point.y, true) !== null ? "move" : "crosshair");
       }
     }
     if (!drag) return;

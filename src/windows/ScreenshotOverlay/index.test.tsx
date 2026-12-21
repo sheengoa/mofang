@@ -185,14 +185,15 @@ describe("ScreenshotOverlay 双击复制", () => {
     const root = await startSession();
     dragSelect(root);
     fireEvent.click(screen.getByRole("button", { name: "矩形" }));
-    // 第一笔画完，紧接着（500ms 双击窗口内）第二笔起落手，浏览器合成
-    // dblclick——标注语义下必须吞掉，不收场、不复制。
+    // 第一笔画完，紧接着（500ms 双击窗口内）第二笔起落手（起点避开第
+    // 一笔的线，专测连笔节奏而非抓取语义），浏览器合成 dblclick——标注
+    // 语义下必须吞掉，不收场、不复制。
     fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
     fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
     fireEvent.mouseUp(root, { clientX: 400, clientY: 400 });
-    fireEvent.mouseDown(root, { button: 0, clientX: 400, clientY: 400 });
-    fireEvent.mouseMove(root, { clientX: 300, clientY: 300 });
-    fireEvent.mouseUp(root, { clientX: 300, clientY: 300 });
+    fireEvent.mouseDown(root, { button: 0, clientX: 600, clientY: 500 });
+    fireEvent.mouseMove(root, { clientX: 500, clientY: 300 });
+    fireEvent.mouseUp(root, { clientX: 500, clientY: 300 });
     fireEvent.doubleClick(root, { clientX: 350, clientY: 350 });
     expect(copyCalls()).toHaveLength(0);
     expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
@@ -220,6 +221,36 @@ describe("ScreenshotOverlay 双击复制", () => {
     });
     await waitFor(() => expect(copyCalls()).toHaveLength(1));
     expect(String(copyCalls()[0][1].annotated)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it("绘制工具下按住已画形状的线即可拖动改位置（不必切回框选）", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    // 画矩形 (300,120)-(420,200)，保持矩形工具不切回框选。
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 120 });
+    fireEvent.mouseMove(root, { clientX: 420, clientY: 200 });
+    fireEvent.mouseUp(root, { clientX: 420, clientY: 200 });
+    // 按住底边线 (360,200) 拖到 (450,260)：整笔平移 (+90,+60)，不出第二笔。
+    fireEvent.mouseDown(root, { button: 0, clientX: 360, clientY: 200 });
+    fireEvent.mouseMove(root, { clientX: 450, clientY: 260 });
+    fireEvent.mouseUp(root, { clientX: 450, clientY: 260 });
+    expect(copyCalls()).toHaveLength(0);
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    // 形状已挪走：旧底边 (360,200) 悬停不再命中（光标回十字）——证明是
+    // 移动而非复制；新底边 (450,260)（平移 +90,+60 后）悬停命中（光标 move）。
+    fireEvent.mouseMove(root, { clientX: 360, clientY: 200 });
+    expect(root.style.cursor).toBe("crosshair");
+    fireEvent.mouseMove(root, { clientX: 450, clientY: 260 });
+    expect(root.style.cursor).toBe("move");
+    // 按内部空白 (450,250)（距大框边线 >pad）仍是画嵌套新形状——抓取
+    // 语义不吞绘制手势；大框原位未动（底边悬停仍命中），全程未触发复制。
+    fireEvent.mouseDown(root, { button: 0, clientX: 450, clientY: 250 });
+    fireEvent.mouseMove(root, { clientX: 500, clientY: 280 });
+    fireEvent.mouseUp(root, { clientX: 500, clientY: 280 });
+    expect(copyCalls()).toHaveLength(0);
+    fireEvent.mouseMove(root, { clientX: 450, clientY: 260 });
+    expect(root.style.cursor).toBe("move");
   });
 
   it("双击选区外同样确定复制（任意位置双击即确定）", async () => {

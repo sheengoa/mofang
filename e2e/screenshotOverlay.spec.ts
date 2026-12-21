@@ -162,12 +162,13 @@ test.describe("截图遮罩交互", () => {
     await startSession(page);
     await selectRegion(page);
     await page.getByRole("button", { name: "矩形" }).click();
-    // 每方向画一个 80×60 的小框，互不重叠；框边中点必有色。
+    // 每方向画一个 80×60 的小框；四框互不相连且起笔点避开前一笔的边线
+    // 带（抓取语义下压线起笔=拖动上一笔），框边中点必有色。
     const cases = [
       { x0: 550, y0: 100, x1: 630, y1: 160 }, // 右下（正方向）
-      { x0: 630, y0: 160, x1: 550, y1: 100 }, // 左上（反向）
-      { x0: 550, y0: 300, x1: 630, y1: 360 }, // 先右下
-      { x0: 550, y0: 360, x1: 630, y1: 300 }, // 右上（反向）
+      { x0: 700, y0: 260, x1: 620, y1: 200 }, // 左上（反向）
+      { x0: 550, y0: 420, x1: 630, y1: 480 }, // 右下（避开动作条下方起笔）
+      { x0: 700, y0: 480, x1: 780, y1: 420 }, // 右上（反向）
     ];
     for (const c of cases) {
       await drag(page, c.x0, c.y0, c.x1, c.y1);
@@ -207,11 +208,12 @@ test.describe("截图遮罩交互", () => {
     await startSession(page);
     await selectRegion(page);
     await page.getByRole("button", { name: "箭头" }).click();
+    // 四箭头四个方向、互不相连（起笔点避开前一笔线身 ±pad）。
     const cases = [
-      { x0: 550, y0: 100, x1: 640, y1: 170 },
-      { x0: 640, y0: 170, x1: 550, y1: 100 },
-      { x0: 550, y0: 320, x1: 640, y1: 250 },
-      { x0: 640, y0: 250, x1: 550, y1: 320 },
+      { x0: 550, y0: 100, x1: 640, y1: 170 }, // 右下
+      { x0: 640, y0: 270, x1: 550, y1: 200 }, // 左上（反向）
+      { x0: 550, y0: 420, x1: 640, y1: 350 }, // 右上
+      { x0: 640, y0: 500, x1: 550, y1: 570 }, // 左下（反向）
     ];
     for (const c of cases) {
       await drag(page, c.x0, c.y0, c.x1, c.y1);
@@ -631,6 +633,34 @@ test.describe("截图遮罩用户旅程", () => {
     // 原边框线上无色、新边框线上有色（整框平移）。
     expect(await pixelAlpha(page, 630, 120)).toBe(0);
     expect(await pixelAlpha(page, 690, 170)).toBeGreaterThan(0);
+  });
+
+  test("绘制工具下直接抓线移动：不必切回框选（像素断言）", async ({ page }) => {
+    await startSession(page);
+    await selectRegion(page);
+    await page.getByRole("button", { name: "矩形" }).click();
+    await drag(page, 560, 120, 700, 220); // 选区上方画一笔（避开动作条）
+    // 不切回框选：矩形工具悬停底边 = 移动光标，按住直接拖 +60,+50。
+    await page.mouse.move(630, 220);
+    await expect(page.locator(".screenshot-overlay")).toHaveAttribute("style", /cursor: move/);
+    await drag(page, 630, 220, 690, 270);
+    // 新边框线有色、原边框线无色（整框平移，非复制第二笔）。
+    expect(await pixelAlpha(page, 690, 270)).toBeGreaterThan(0);
+    expect(await pixelAlpha(page, 630, 220)).toBe(0);
+  });
+
+  test("箭头同理：绘制工具下抓住线身即可拖动（像素断言）", async ({ page }) => {
+    await startSession(page);
+    await selectRegion(page);
+    await page.getByRole("button", { name: "箭头" }).click();
+    await drag(page, 560, 120, 700, 220); // 箭头 (560,120)→(700,220)
+    // 线身中点悬停 = 移动光标；按住拖 +60,+50。
+    await page.mouse.move(630, 170);
+    await expect(page.locator(".screenshot-overlay")).toHaveAttribute("style", /cursor: move/);
+    await drag(page, 630, 170, 690, 220);
+    // 线身新中点有色、原中点无色（整笔平移）。
+    expect(await pixelAlpha(page, 690, 220)).toBeGreaterThan(0);
+    expect(await pixelAlpha(page, 630, 170)).toBe(0);
   });
 
   test("反向拖拽的中途预览即完整矩形（「一条线」回归锁）", async ({ page }) => {

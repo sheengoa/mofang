@@ -122,9 +122,12 @@ function segmentDistance(
 }
 
 /** 命中判定：指针是否点在某笔上（自顶向下 = 数组尾部优先）。命中容差
- *  pad 取线宽的一半加 6px，细线也好抓。rect 按展示框、ellipse 按椭圆
- *  方程（带 pad 放量）、arrow/pen 按线段距离。 */
-export function hitStroke(strokes: Stroke[], px: number, py: number): number | null {
+ *  pad 取线宽的一半加 6px，细线也好抓。缺省（框选工具）rect/ellipse 按
+ *  实心区域——按住框内任何位置都能把整笔拖走；outlineOnly = true（绘制
+ *  工具下抓已有形状）只认可见线条：rect 按边框环带、ellipse 按轮廓环带，
+ *  按内部空白不命中——那里仍是画嵌套新形状的地盘；arrow/pen 本就只有
+ *  线，两种模式同判（线段距离）。 */
+export function hitStroke(strokes: Stroke[], px: number, py: number, outlineOnly = false): number | null {
   for (let i = strokes.length - 1; i >= 0; i--) {
     const stroke = strokes[i];
     const pad = stroke.width / 2 + 6;
@@ -137,12 +140,17 @@ export function hitStroke(strokes: Stroke[], px: number, py: number): number | n
       continue;
     }
     if (stroke.tool === "rect") {
-      if (
+      const inBand =
         px >= stroke.x0 - pad &&
         px <= stroke.x1 + pad &&
         py >= stroke.y0 - pad &&
-        py <= stroke.y1 + pad
-      ) {
+        py <= stroke.y1 + pad;
+      if (outlineOnly) {
+        // 边框环带：外扩 pad 矩形以内，且贴着任一边（含角）。
+        if (inBand && (px <= stroke.x0 + pad || px >= stroke.x1 - pad || py <= stroke.y0 + pad || py >= stroke.y1 - pad)) {
+          return i;
+        }
+      } else if (inBand) {
         return i;
       }
     } else if (stroke.tool === "ellipse") {
@@ -150,9 +158,19 @@ export function hitStroke(strokes: Stroke[], px: number, py: number): number | n
       const cy = (stroke.y0 + stroke.y1) / 2;
       const rx = Math.max((stroke.x1 - stroke.x0) / 2, 1);
       const ry = Math.max((stroke.y1 - stroke.y0) / 2, 1);
-      const nx = (px - cx) / (rx + pad);
-      const ny = (py - cy) / (ry + pad);
-      if (nx * nx + ny * ny <= 1) return i;
+      const outerX = (px - cx) / (rx + pad);
+      const outerY = (py - cy) / (ry + pad);
+      if (outlineOnly) {
+        // 轮廓环带：外扩 pad 椭圆以内、内缩 pad 椭圆以外（极扁椭圆内缩
+        // 后趋近 1px，整幅都在 pad 带内——与「处处贴线」的直觉一致）。
+        const innerX = (px - cx) / Math.max(rx - pad, 1);
+        const innerY = (py - cy) / Math.max(ry - pad, 1);
+        if (outerX * outerX + outerY * outerY <= 1 && innerX * innerX + innerY * innerY >= 1) {
+          return i;
+        }
+      } else if (outerX * outerX + outerY * outerY <= 1) {
+        return i;
+      }
     } else {
       if (segmentDistance(px, py, stroke.x0, stroke.y0, stroke.x1, stroke.y1) <= pad) return i;
     }

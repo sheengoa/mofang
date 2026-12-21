@@ -122,3 +122,29 @@ describe("hitStroke", () => {
     expect(hitStroke([pen], 50, 50)).toBeNull();
   });
 });
+
+describe("hitStroke outlineOnly（绘制工具下抓线不抓内部）", () => {
+  it("rect：边线 ±pad 命中，内部与线外远处不命中；缺省模式内部仍命中", () => {
+    const rect = commitShapeStroke("rect", "#fff", 4, 0, 0, 100, 100); // pad=8
+    expect(hitStroke([rect], 0, 50, true)).toBe(0); // 左边线上
+    expect(hitStroke([rect], 100, 100, true)).toBe(0); // 角上
+    expect(hitStroke([rect], -5, 50, true)).toBe(0); // 线外侧 pad 带内
+    expect(hitStroke([rect], 50, 50, true)).toBeNull(); // 内部：留给嵌套新形状
+    expect(hitStroke([rect], 150, 50, true)).toBeNull(); // 线外远处
+    expect(hitStroke([rect], 50, 50)).toBe(0); // 缺省（框选）实心语义
+  });
+
+  it("ellipse：轮廓环带命中、圆心不命中；缺省模式圆心命中", () => {
+    const ellipse = commitShapeStroke("ellipse", "#fff", 4, 0, 0, 200, 100); // c=(100,50)
+    expect(hitStroke([ellipse], 100, 0, true)).toBe(0); // 上顶点
+    expect(hitStroke([ellipse], 0, 50, true)).toBe(0); // 左顶点
+    expect(hitStroke([ellipse], 100, 50, true)).toBeNull(); // 圆心：嵌套地盘
+    expect(hitStroke([ellipse], 100, 50)).toBe(0); // 缺省（框选）实心语义
+  });
+
+  it("arrow/pen 只有线，两种模式同判", () => {
+    const arrow = commitShapeStroke("arrow", "#fff", 4, 0, 0, 100, 100);
+    expect(hitStroke([arrow], 50, 50, true)).toBe(0);
+    expect(hitStroke([arrow], 50, 50)).toBe(0);
+  });
+});
