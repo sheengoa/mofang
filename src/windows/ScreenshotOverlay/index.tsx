@@ -486,8 +486,9 @@ export default function ScreenshotOverlay() {
     const drag = dragRef.current;
     // 悬停光标反馈（无拖拽时）：笔画上→移动、手柄→缩放双向、框内→
     // 移动、其余→十字。绘制工具同样反馈——形状线上→move（可拖走）、
-    // 内部→crosshair（画嵌套），光标即语义，不用猜哪里能抓。
-    if (!drag && session) {
+    // 内部→crosshair（画嵌套），光标即语义，不用猜哪里能抓。色盘弹层
+    // 期除外：此时按下只会收盘、手势全被吞，光标不得再广告可动手势。
+    if (!drag && session && !paletteOpen) {
       const point = toImagePoint(e.clientX, e.clientY);
       if (activeTool === "select") {
         if (session.selectable) {
