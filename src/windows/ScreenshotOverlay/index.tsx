@@ -57,6 +57,11 @@ interface SessionPayload {
   height: number;
   /** false = portal 已带选区（Wayland），整帧即选区。 */
   selectable: boolean;
+  /** 会话序号：首帧就绪回执原样带回，后端亮窗闸按序号匹配放行。 */
+  seq: number;
+  /** 光标初始位置（窗口逻辑坐标）：亮窗即出十字线，不必等首次移动。 */
+  cursorX?: number;
+  cursorY?: number;
 }
 
 /** 拉到手的原始帧字节（RGBA，w*h*4），待 canvas 挂载后一次性上屏。 */
@@ -140,6 +145,8 @@ export default function ScreenshotOverlay() {
   // 会话序号：取消（toggle）后再触发时，上一会话的在途帧 fetch 可能晚于
   // 新会话 resolve——序号不符的迟到回包直接丢弃，不画、不报错。
   const sessionSeqRef = useRef(0);
+  // 后端下发的会话序号：首帧就绪回执原样带回（亮窗闸按序号匹配放行）。
+  const readySeqRef = useRef(0);
 
   // 语言只初始化一次（遮罩窗每次会话不重挂载）。
   useEffect(() => {
@@ -189,7 +196,12 @@ export default function ScreenshotOverlay() {
       const payload = event.payload;
       resetToIdle();
       const seq = ++sessionSeqRef.current;
+      readySeqRef.current = payload.seq ?? 0;
       setSession(payload);
+      // 十字线初始位置：亮窗即落在光标处（微信式），不等首次移动。
+      if (payload.cursorX != null && payload.cursorY != null) {
+        setCursor({ x: payload.cursorX, y: payload.cursorY });
+      }
       // 原始 RGBA 帧直取：fetch 字节数组后整体 putImageData，浏览器端
       // 零解码（媒体服务对清单外扩展名按 octet-stream 提供，带 ACAO:*）。
       resolveResourceMediaUrl(payload.path)
@@ -230,15 +242,20 @@ export default function ScreenshotOverlay() {
 
   // 帧字节到手且 canvas 已挂载：一次性 putImageData 上屏并撤掉黑幕。
   // putImageData 不经过任何解码器，也不污染画布（测试可读回像素断言）。
+  // 上屏完成后回执 screenshot_overlay_ready（带后端会话序号），后端才
+  // 亮窗——微信式「画好才亮」，唤起期间屏幕上不会有黑幕空窗（ctx 缺失
+  // 如 jsdom 只跳过像素上屏，不阻断回执）。
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !frameData) return;
     canvas.width = frameData.width;
     canvas.height = frameData.height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.putImageData(new ImageData(frameData.bytes, frameData.width, frameData.height), 0, 0);
+    if (ctx) {
+      ctx.putImageData(new ImageData(frameData.bytes, frameData.width, frameData.height), 0, 0);
+    }
     setFrameLoaded(true);
+    void invoke("screenshot_overlay_ready", { seq: readySeqRef.current }).catch(() => {});
   }, [frameData]);
 
   /** 当前会话的有效选区：普通会话取确认选区；portal 会话取整帧。 */

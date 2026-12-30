@@ -4,24 +4,28 @@
 //! 数据流（v1，单光标屏口径）：
 //!   trigger（快捷键/托盘/IPC）→ capture（平台抓帧，见 capture.rs）
 //!   → 帧存 SESSION_FRAME + 原始 RGBA 落 {存储目录}/screenshot/frame-*.rgba
-//!   → 遮罩窗（screenshot-overlay，启动预建隐藏）铺满该屏
+//!   → 遮罩窗（screenshot-overlay，启动预建隐藏）在隐藏态铺满该屏
 //!   → 前端 emit "screenshot-session" 拿文件路径 fetch 原始字节、
 //!     putImageData 上屏（不走 PNG：编码 4K 帧实测数百 ms 起、解码又要
 //!     百 ms 级，是快捷键到出画面的最大延迟源；原始直传两端都免编解码）
+//!   → 前端回执 screenshot_overlay_ready（带会话序号）→ 后端置顶亮窗
+//!     （微信式「画好才亮」：首帧不可见绝不亮窗，唤起无黑闪；超时兜底）
 //!   → 动作命令以图像像素坐标裁剪 SESSION_FRAME，不再碰屏幕。
 //!
 //! 会话生命周期：trigger 再按一次 = 取消（toggle 语义）；任一落盘动作
 //! 成功后自动收场（hide_session）。OCR / 翻译例外——结果还挂在遮罩上，
-//! 保持会话给用户继续框选。收场时发 SESSION_END_EVENT 让遮罩窗在隐藏
-//! 期复位，下次唤起不从上一会话残留起步。
+//! 保持会话给用户继续框选。收场是「先 hide 后发 SESSION_END_EVENT」的
+//! 有序对（同一主线程闭包）：遮罩窗在隐藏期复位，下次唤起不从上一会话
+//! 残留起步，收起瞬间也不会闪出复位黑幕。
 
 mod capture;
 mod pins;
 mod translate;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -59,6 +63,17 @@ struct SessionFrame {
 
 static SESSION_FRAME: Mutex<Option<SessionFrame>> = Mutex::new(None);
 static TRIGGERING: AtomicBool = AtomicBool::new(false);
+/// 会话序号：随 payload 下发、前端首帧就绪回执时原样带回，亮窗闸按序
+/// 号匹配放行——旧会话迟到的就绪回执不会误放新会话的闸。
+static SESSION_SEQ: AtomicU64 = AtomicU64::new(0);
+/// 首帧就绪闸（微信式「画好才亮」）：start_session 在 emit 会话事件前
+/// 塞入 (seq, Sender)，前端 putImageData 完成后调 screenshot_overlay_ready
+/// 回执，触发线程收到才亮窗。此前是「先亮窗再等前端加载帧」，空窗期
+/// webview 停在黑幕上——用户实测唤起瞬间黑闪一下再出画面。等待有超时
+/// 兜底：webview 异常时最多迟 2.5s 亮黑幕，快捷键永不吞。
+static READY_GATE: Mutex<Option<(u64, std::sync::mpsc::Sender<u64>)>> = Mutex::new(None);
+/// 首帧就绪等待上限。
+const READY_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) fn is_wayland() -> bool {
     std::env::var("WAYLAND_DISPLAY")
@@ -200,6 +215,12 @@ struct SessionPayload {
     /// false = portal 已带选区（Wayland），前端直接展示整帧动作条；
     /// true = 前端自行框选。
     selectable: bool,
+    /// 会话序号：前端首帧就绪回执时原样带回，亮窗闸按序号匹配放行。
+    seq: u64,
+    /// 光标初始位置（遮罩窗逻辑坐标）：亮窗即出十字线，不必等首次鼠标
+    /// 移动（微信亮窗瞬间十字线就在光标处）。取不到时缺席。
+    cursor_x: Option<f64>,
+    cursor_y: Option<f64>,
 }
 
 fn start_session(app: &AppHandle) {
@@ -253,15 +274,11 @@ fn start_session(app: &AppHandle) {
         width: frame_w,
         height: frame_h,
     });
-    let payload = SessionPayload {
-        path: path.to_string_lossy().into_owned(),
-        width: frame_w,
-        height: frame_h,
-        selectable: !interactive,
-    };
+    let seq = SESSION_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
 
     if interactive {
-        // 系统选区回传：遮罩窗收缩为图片适配尺寸，居中于光标屏。
+        // 系统选区回传：遮罩窗收缩为图片适配尺寸，居中于光标屏（整帧即
+        // 选区，无框选十字线，不需要光标初始位置）。
         let monitor = monitor_rect_containing(&overlay, cursor.0, cursor.1);
         let scale = overlay
             .current_monitor()
@@ -283,31 +300,94 @@ fn start_session(app: &AppHandle) {
         }
     } else {
         let _ = overlay.set_size(tauri::PhysicalSize::new(frame_w, frame_h));
-        if let Some((x, y, _, _)) = monitor_rect_containing(&overlay, cursor.0, cursor.1) {
-            let _ = overlay.set_position(tauri::PhysicalPosition::new(x, y));
-        }
     }
+    // 光标初始位置：物理像素 → 遮罩窗逻辑坐标（窗口原点 = 显示器原点），
+    // 前端亮窗即在此处出十字线，不等首次鼠标移动（微信亮窗瞬间十字线就
+    // 在光标处）。
+    let (cursor_x, cursor_y) = if interactive {
+        (None, None)
+    } else {
+        monitor_rect_containing(&overlay, cursor.0, cursor.1).map_or((None, None), |(x, y, _, _)| {
+            let scale = overlay.scale_factor().unwrap_or(1.0);
+            (Some(f64::from(cursor.0 - x) / scale), Some(f64::from(cursor.1 - y) / scale))
+        })
+    };
+
+    let payload = SessionPayload {
+        path: path.to_string_lossy().into_owned(),
+        width: frame_w,
+        height: frame_h,
+        selectable: !interactive,
+        seq,
+        cursor_x,
+        cursor_y,
+    };
+
+    // 微信式「画好才亮」：先在隐藏态完成 resize/定位与事件下发，等前端
+    // putImageData 完成的首帧就绪回执（按 seq 匹配）再置顶 + 激活亮窗。
+    // 此前的顺序是亮窗 → 发事件 → 前端加载帧，空窗期 webview 停在黑幕
+    // 上——唤起瞬间黑闪一下再出画面（用户实测可感知）。等待带超时兜底：
+    // webview 异常时最多迟 READY_TIMEOUT 亮黑幕，快捷键永不吞。
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    *READY_GATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((seq, ready_tx));
+    let _ = app.emit(SESSION_EVENT, &payload);
+    let painted = match ready_rx.recv_timeout(READY_TIMEOUT) {
+        Ok(_) => true,
+        Err(_) => {
+            log::warn!("[screenshot] 首帧就绪等待超时（{:?}），兜底亮窗", READY_TIMEOUT);
+            false
+        }
+    };
+    // 消费闸位：迟到的就绪回执无处可投，自然失效。
+    *READY_GATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     // 置顶 + 激活（X11 pager 激活；Windows 后台进程 force focus）。
     crate::windows::radial_window::raise_always_on_top(&overlay);
     #[cfg(target_os = "windows")]
     crate::platform::win_hook::force_focus_window(&overlay);
-    let _ = app.emit(SESSION_EVENT, &payload);
     log::info!(
-        "[screenshot] session started {frame_w}x{frame_h} interactive={interactive} capture={capture_ms:.0}ms write={write_ms:.0}ms total={:.0}ms",
+        "[screenshot] session started {frame_w}x{frame_h} interactive={interactive} capture={capture_ms:.0}ms write={write_ms:.0}ms painted={painted} total={:.0}ms",
         started.elapsed().as_secs_f64() * 1000.0
     );
+}
+
+/// 前端首帧就绪回执：seq 匹配当前闸位才放行亮窗（旧会话迟到的回执不
+/// 误放新会话的闸）。无 IO 的轻命令，同步即可。
+#[tauri::command]
+pub fn screenshot_overlay_ready(seq: u64) -> Result<(), String> {
+    let guard = READY_GATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((wait_seq, tx)) = guard.as_ref() {
+        if *wait_seq == seq {
+            let _ = tx.send(seq);
+        }
+    }
+    Ok(())
 }
 
 fn hide_session(app: &AppHandle) {
     *SESSION_FRAME
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-    // 复位事件先于 hide 发出：遮罩窗在隐藏期清掉上一会话的画面残留，
-    // 下次唤起的首帧绘制就是干净黑幕（全部隐藏出口——toggle 取消 /
-    // screenshot_cancel / 动作成功收场——都收口在本函数）。
-    let _ = app.emit(SESSION_END_EVENT, ());
+    // 有序收起：hide 与复位事件投进同一主线程闭包先后执行——hide 落地
+    // 之后才 emit，前端的清场（卸载画布、重绘黑幕）必然发生在不可见期。
+    // 旧顺序（emit → hide）在「webview 处理 JS」与「主线程执行 hide」两
+    // 条异步投递之间存在竞态：复位可能抢在隐藏前执行，收起瞬间在屏幕
+    // 上闪一帧黑幕（用户实测可感知）。全部隐藏出口——toggle 取消 /
+    // screenshot_cancel / 动作成功收场——都收口在本函数。
     if let Some(overlay) = app.get_webview_window("screenshot-overlay") {
-        let _ = overlay.hide();
+        let hider = overlay.clone();
+        let emitter = app.clone();
+        let _ = overlay.run_on_main_thread(move || {
+            let _ = hider.hide();
+            let _ = emitter.emit(SESSION_END_EVENT, ());
+        });
+    } else {
+        let _ = app.emit(SESSION_END_EVENT, ());
     }
 }
 
@@ -693,6 +773,36 @@ mod screenshot_tests {
         assert_eq!(fit_display_size(4000, 100, 1000.0, 800.0), (1000.0, 25.0));
         // 零尺寸兜底。
         assert_eq!(fit_display_size(0, 0, 100.0, 100.0), (1.0, 1.0));
+    }
+
+    #[test]
+    fn overlay_ready_gate_signals_matching_seq_only() {
+        // 匹配序号的回执放行亮窗闸。
+        let (tx, rx) = std::sync::mpsc::channel();
+        *READY_GATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((7, tx));
+        screenshot_overlay_ready(7).unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(100)),
+            Ok(7),
+            "匹配 seq 的回执应放行"
+        );
+        // 序号不符的迟到回执不误放闸（旧会话回执不得亮新会话的窗）。
+        let (tx, rx) = std::sync::mpsc::channel();
+        *READY_GATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((8, tx));
+        screenshot_overlay_ready(7).unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "不匹配 seq 的回执不应放行"
+        );
+        // 无闸位（未被会话登记）时回执静默成功。
+        *READY_GATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        screenshot_overlay_ready(7).unwrap();
     }
 
     #[test]

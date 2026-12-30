@@ -545,3 +545,42 @@ describe("ScreenshotOverlay 翻译", () => {
     expect(root.querySelector(".screenshot-translate-layer")).toBeNull();
   });
 });
+
+describe("ScreenshotOverlay 首帧就绪握手", () => {
+  it("帧字节上屏后带后端会话序号回执 screenshot_overlay_ready（画好才亮），十字线初始即落在光标处", async () => {
+    const { container } = render(<ScreenshotOverlay />);
+    const root = container.firstElementChild as HTMLElement;
+    stubViewport(root);
+    await act(async () => {
+      emit("screenshot-session", {
+        path: "C:/frames/x.raw",
+        width: FRAME_W,
+        height: FRAME_H,
+        selectable: true,
+        seq: 41,
+        cursorX: 320,
+        cursorY: 240,
+      });
+      // 帧字节 fetch 链（URL 解析 → fetch → arrayBuffer）全在微任务里。
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const readyCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "screenshot_overlay_ready");
+    expect(readyCalls).toHaveLength(1);
+    expect(readyCalls[0]).toEqual(["screenshot_overlay_ready", { seq: 41 }]);
+    // 十字线初始位置：亮窗即出（无需任何鼠标移动事件）。
+    const h = root.querySelector<HTMLElement>(".screenshot-crosshair-h");
+    const v = root.querySelector<HTMLElement>(".screenshot-crosshair-v");
+    expect(h?.style.top).toBe("240px");
+    expect(v?.style.left).toBe("320px");
+    // 会话收场复位不回执（无帧无回执）。
+    await act(async () => {
+      emit("screenshot-session-end");
+      await Promise.resolve();
+    });
+    const after = invokeMock.mock.calls.filter(([cmd]) => cmd === "screenshot_overlay_ready");
+    expect(after).toHaveLength(1);
+  });
+});

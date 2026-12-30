@@ -988,6 +988,7 @@ pub fn run() {
             ingest::screenshot::screenshot_ocr,
             ingest::screenshot::screenshot_translate,
             ingest::screenshot::screenshot_copy_png_dataurl,
+            ingest::screenshot::screenshot_overlay_ready,
             ingest::screenshot::screenshot_pin_data,
             ingest::screenshot::screenshot_pin_fit,
             ingest::screenshot::screenshot_pin_close,

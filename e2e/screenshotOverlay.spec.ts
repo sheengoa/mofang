@@ -746,6 +746,8 @@ test.describe("截图遮罩用户旅程", () => {
     await expect(page.locator(".screenshot-translate-layer")).toBeVisible();
     const args = (await invocations(page, "screenshot_translate"))[0];
     expect(args).toMatchObject({ x: 200, y: 150, width: 300, height: 200, to: "zh-CN" });
+    // 画好才亮握手：会话帧上屏后必有就绪回执（唤起黑闪修复链路）。
+    expect((await invocations(page, "screenshot_overlay_ready")).length).toBeGreaterThanOrEqual(1);
     // 像素断言：mock 帧全黑（字节 0 填充），块背景取色即黑、译文配浅色
     // ——块矩形内出现亮像素只可能来自译文绘制（原图全黑）。
     const lightPixels = await page.evaluate(() => {

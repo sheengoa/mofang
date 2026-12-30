@@ -26,6 +26,9 @@ export function handleScreenshotCommands(cmd: string, args: Record<string, unkno
   switch (cmd) {
     case "screenshot_cancel":
       return null;
+    case "screenshot_overlay_ready":
+      // 浏览器无亮窗闸，回执直接成功（真实语义为放行遮罩窗亮窗）。
+      return null;
     case "screenshot_save_to_library":
     case "screenshot_copy_clipboard":
     case "screenshot_pin":
