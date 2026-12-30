@@ -400,6 +400,16 @@ jobs:
           # 提交前探活安装包直链：Release 刚发布，资产可能在同步延迟中。
           $head = Invoke-WebRequest -Uri $url -Method Head -MaximumRedirection 5
           if ($head.StatusCode -ne 200) { throw "安装包直链不可达: $url" }
+          # 首包未上架时 update 必然 404（winget-pkgs 不接受 CI 凭空建新包，
+          # 首包人工一次，见 config/distribution.md）：探活包清单，缺席转为
+          # notice 干净跳过——与「token 缺席不失败」同一设计口径，别让每次
+          # 发版都以红灯收尾（v0.1.11 起连红四场的根因）。
+          $probe = Invoke-WebRequest -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/s/Sheengo/MoFang" `
+            -Headers @{ Authorization = "Bearer $($env:WINGET_TOKEN)" } -MaximumRedirection 5 -SkipHttpErrorCheck
+          if ($probe.StatusCode -eq 404) {
+            Write-Output "::notice::Sheengo.MoFang 尚未在 winget-pkgs 上架（首包需人工一次，见 config/distribution.md）——本次跳过自动提交"
+            exit 0
+          }
           # wingetcreate 钉版 + SHA-256：aka.ms/wingetcreate/latest 是可变直链
           # （永远指向当日最新构建），在能读到令牌的发版 job 里执行不校验的
           # 下载是供应链面。固定到 v1.28.1.0（2026-11-11 发布），哈希取
