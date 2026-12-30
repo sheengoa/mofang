@@ -130,8 +130,9 @@ Capture casually while browsing — copy a line of copy, save an image, drop a f
 
 ### Screenshot & pins
 
-- A hotkey (default `Ctrl+Shift+A`) freezes the current screen with crosshair + region selection and four actions: save to library (default group configurable), copy to clipboard, pin as a floating always-on-top image, or extract text via local OCR
-- Annotate after selecting: rectangle / ellipse / arrow / pen with a five-color palette, two stroke widths, and undo/redo (Ctrl+Z) — markup applies to all four actions (WYSIWYG)
+- A hotkey (default `Ctrl+Shift+A`) freezes the current screen with crosshair + region selection and five actions: save to library (default group configurable), copy to clipboard, pin as a floating always-on-top image, extract text via local OCR, or translate (free engines)
+- Annotate after selecting: rectangle / ellipse / arrow / pen with a single-button color palette (10 colors), two stroke widths, and undo/redo (Ctrl+Z) — markup applies to every action (WYSIWYG)
+- In-place translation (WeChat-style): OCR line boxes locate text, free cloud engines translate it, and the translated text is painted back over the original blocks — copy the result as an image. Primary engine is the free Edge endpoint (no key needed, reachable from mainland China directly), with Google's free endpoint as fallback (needs a proxy; reads the `translate_proxy` / `ai_proxy` settings). Layout adapts per block; works great for UI / web / document screenshots — photo-grade backgrounds are not repaired (no inpainting)
 - Pins can be dragged, zoomed with the wheel, and faded; hover reveals the pin toggle and close button
 - Platform forms: Windows / Linux X11 select in-app; **Linux Wayland goes through the system screenshot portal** (xdg-desktop-portal — the selection is made in the system screenshot UI and the cropped image comes back), which is the correct posture under the compositor security model and slightly differs from X11
 - Esc cancels; Enter runs the default action (configurable: save / copy / pin); double-click anywhere to copy right away — hands stay on the mouse
