@@ -584,3 +584,23 @@ describe("ScreenshotOverlay 首帧就绪握手", () => {
     expect(after).toHaveLength(1);
   });
 });
+
+describe("ScreenshotOverlay 确认期间无闪烁", () => {
+  it("双击全程（按下-抬起×2，无位移）动作条纹丝不动，不闪隐", async () => {
+    const root = await startSession();
+    dragSelect(root);
+    // 双击 = 两次按下-抬起，全程无位移：按下即置 0×0 预览会让动作条
+    // 闪隐再闪回（确认时「闪烁」的来源之一），预览必须由真实移动落位。
+    fireEvent.mouseDown(root, { button: 0, clientX: 150, clientY: 150 });
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    fireEvent.mouseUp(root, { clientX: 150, clientY: 150 });
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    fireEvent.mouseDown(root, { button: 0, clientX: 150, clientY: 150 });
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    fireEvent.mouseUp(root, { clientX: 150, clientY: 150 });
+    expect(root.querySelector(".screenshot-action-bar")).not.toBeNull();
+    // 双击语义不受影响：确认复制仍触发。
+    fireEvent.doubleClick(root, { clientX: 150, clientY: 150 });
+    expect(copyCalls()).toHaveLength(1);
+  });
+});

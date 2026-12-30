@@ -451,18 +451,20 @@ fn decode_png_frame(data_url: &str) -> Result<Frame, String> {
     })
 }
 
-/// 动作成功后的统一收场（帧文件保留至过期清理）。
-fn finish_session(app: &AppHandle) {
-    hide_session(app);
-}
-
-// ── 动作命令（全走 blocking_io，守卫规则 32）───────────────────────
+// ── 动作命令（裁帧/慢活全走 blocking_io，守卫规则 32）───────────────
 
 #[tauri::command]
 pub fn screenshot_cancel(app: AppHandle) -> Result<(), String> {
     hide_session(&app);
     Ok(())
 }
+
+// 动作命令的收场时序（微信式即时消失）：确认 → 裁帧（纯内存，快）→
+// 立刻隐藏遮罩 → 编码/落盘/剪贴板/入库等慢活在遮罩消失后进行。此前是
+// 慢活全部做完才收场，暗幕在确认后还挂几十到几百毫秒才突然消失——
+// 用户实测「双击确认时闪烁」。取帧失败的报错路径仍发生在可见期（错误
+// 条挂在遮罩上）；遮罩收场后的失败仅日志（错误无处可挂，均属罕见路径：
+// 剪贴板重试耗尽 / 落盘失败）。
 
 #[tauri::command]
 pub async fn screenshot_save_to_library(
@@ -473,18 +475,16 @@ pub async fn screenshot_save_to_library(
     height: i64,
     annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    blocking_io(move || screenshot_save_to_library_blocking(&app, x, y, width, height, annotated)).await
+    let source = blocking_io(move || action_source(x, y, width, height, annotated)).await?;
+    hide_session(&app);
+    let work_app = app.clone();
+    blocking_io(move || screenshot_save_to_library_work(&work_app, source)).await
 }
 
-fn screenshot_save_to_library_blocking(
+fn screenshot_save_to_library_work(
     app: &AppHandle,
-    x: i64,
-    y: i64,
-    width: i64,
-    height: i64,
-    annotated: Option<String>,
+    crop: Frame,
 ) -> Result<serde_json::Value, String> {
-    let crop = action_source(x, y, width, height, annotated)?;
     let png = capture::encode_png(&crop)?;
     let dir = frame_dir(app);
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
@@ -503,8 +503,10 @@ fn screenshot_save_to_library_blocking(
     );
     // 入库已复制走临时文件，无论成败都删（失败时避免残留）。
     let _ = std::fs::remove_file(&temp);
-    let (relative, _kind, name) = result?;
-    finish_session(app);
+    let (relative, _kind, name) = result.map_err(|e| {
+        log::warn!("[screenshot] 入库失败（遮罩已收场）: {e}");
+        e
+    })?;
     log::info!("[screenshot] saved to library: {relative}");
     Ok(json!({ "path": relative, "name": name }))
 }
@@ -518,22 +520,16 @@ pub async fn screenshot_copy_clipboard(
     height: i64,
     annotated: Option<String>,
 ) -> Result<(), String> {
-    blocking_io(move || screenshot_copy_clipboard_blocking(&app, x, y, width, height, annotated)).await
+    let source = blocking_io(move || action_source(x, y, width, height, annotated)).await?;
+    hide_session(&app);
+    blocking_io(move || screenshot_copy_clipboard_work(source)).await
 }
 
-fn screenshot_copy_clipboard_blocking(
-    app: &AppHandle,
-    x: i64,
-    y: i64,
-    width: i64,
-    height: i64,
-    annotated: Option<String>,
-) -> Result<(), String> {
-    let crop = action_source(x, y, width, height, annotated)?;
+fn screenshot_copy_clipboard_work(crop: Frame) -> Result<(), String> {
     // Windows 剪贴板是全局互斥资源：输入法 / 剪贴板管理器 / 社交客户端
     // （微信等）会周期性打开剪贴板轮询，撞上即 OpenClipboard/SetClipboardData
     // 失败（os error 1418「线程没有打开的剪贴板」，占用通常毫秒级释放）。
-    // 短退避重试吸收竞态，别让用户为「再截一次」买单；重试耗尽才报错。
+    // 短退避重试吸收竞态，别让用户为「再截一次」买单。
     let try_write = || -> Result<(), String> {
         let mut clipboard =
             arboard::Clipboard::new().map_err(|e| format!("初始化图片剪切板失败: {e:?}"))?;
@@ -550,7 +546,6 @@ fn screenshot_copy_clipboard_blocking(
         match try_write() {
             Ok(()) => {
                 crate::clipboard::clipboard::sync_monitor_image(&crop.rgba);
-                finish_session(app);
                 return Ok(());
             }
             Err(e) => {
@@ -561,6 +556,8 @@ fn screenshot_copy_clipboard_blocking(
             }
         }
     }
+    // 遮罩已收场，错误条无处可挂：日志留痕（重试耗尽属罕见路径）。
+    log::warn!("[screenshot] 复制失败（遮罩已收场）: {last_error}");
     Err(format!(
         "写入图片剪贴板失败（剪贴板被其他程序短暂占用，请重试）: {last_error}"
     ))
@@ -575,18 +572,13 @@ pub async fn screenshot_pin(
     height: i64,
     annotated: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    blocking_io(move || screenshot_pin_blocking(&app, x, y, width, height, annotated)).await
+    let source = blocking_io(move || action_source(x, y, width, height, annotated)).await?;
+    hide_session(&app);
+    let work_app = app.clone();
+    blocking_io(move || screenshot_pin_work(&work_app, source)).await
 }
 
-fn screenshot_pin_blocking(
-    app: &AppHandle,
-    x: i64,
-    y: i64,
-    width: i64,
-    height: i64,
-    annotated: Option<String>,
-) -> Result<serde_json::Value, String> {
-    let crop = action_source(x, y, width, height, annotated)?;
+fn screenshot_pin_work(app: &AppHandle, crop: Frame) -> Result<serde_json::Value, String> {
     let png = capture::encode_png(&crop)?;
     let dir = frame_dir(app);
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
@@ -605,7 +597,6 @@ fn screenshot_pin_blocking(
             opacity,
         },
     )?;
-    finish_session(app);
     Ok(json!({ "label": label }))
 }
 

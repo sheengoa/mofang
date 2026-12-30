@@ -528,13 +528,16 @@ export const Icons = {
     </svg>
   ),
   translate: (
+    // 「文 A」组合字形（浏览器翻译按钮同款语义）：一眼即知是翻译。
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m5 8 6 6" />
-      <path d="m4 14 6-6 2-3" />
-      <path d="M2 5h12" />
-      <path d="M7 2h1" />
-      <path d="m22 22-5-10-5 10" />
-      <path d="M14 18h6" />
+      {/* 文（左上）：点、横、撇、捺 */}
+      <path d="M9.5 3 10.5 4.3" />
+      <path d="M5.5 6.5h8" />
+      <path d="M9.5 6.5C9.5 9.6 7.5 12.6 4 14.5" />
+      <path d="M9.5 6.5C9.5 9.6 11.5 12.6 15 14.5" />
+      {/* A（右下） */}
+      <path d="M14.5 21 17.5 13.5 20.5 21" />
+      <path d="M15.4 18.2h4.2" />
     </svg>
   ),
   typeT: (

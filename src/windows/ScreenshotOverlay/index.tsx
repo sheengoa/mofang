@@ -474,11 +474,13 @@ export default function ScreenshotOverlay() {
     // 已确认选区的调整优先于重开框选：手柄缩放 > 拖动已画笔画 > 框内
     // 拖拽移动选区 > 选区外重新框选。调整期间 dragRect / liveStroke 承载
     // 预览，松开才提交。
+    // 预览不在按下时落位：单击/双击（无位移）期间动作条与聚光灯必须
+    // 纹丝不动——此前按下即置 dragRect 预览，动作条会闪隐再闪回（双击
+    // 确认的「闪烁」来源之一）。真正拖动时由 mousemove 落预览。
     if (selection) {
       const handle = hitResizeHandle(selection, e.clientX, e.clientY, HANDLE_HIT_CSS_PX);
       if (handle) {
         dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "resize", handle, orig: selection };
-        setDragRect(selection);
         return;
       }
     }
@@ -504,7 +506,6 @@ export default function ScreenshotOverlay() {
     if (selection) {
       if (rectContainsPoint(selection, e.clientX, e.clientY)) {
         dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "move", orig: selection };
-        setDragRect(selection);
         return;
       }
     }
@@ -512,7 +513,6 @@ export default function ScreenshotOverlay() {
     // MIN_DRAG 才替换，误触（拖距不足）原选区原样保留——单击不抹框、
     // 双击期间框不丢都靠这条。
     dragRef.current = { startX: e.clientX, startY: e.clientY, drawing: false, mode: "select" };
-    setDragRect({ x: e.clientX, y: e.clientY, width: 0, height: 0 });
   };
 
   // 双击 = 直接复制确认，但仅在「框选」工具语义下成立：标注工具激活时
