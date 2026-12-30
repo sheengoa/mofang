@@ -269,7 +269,7 @@ jobs:
         run: pnpm bundle:ctl
 
       - name: 构建并发布
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 密钥未配置时为空串：此时更新产物未启用，签名路径不会执行
