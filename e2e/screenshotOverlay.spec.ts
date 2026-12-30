@@ -736,4 +736,36 @@ test.describe("截图遮罩用户旅程", () => {
     expect(final!.w).toBeCloseTo(mid!.w, -1);
     expect(final!.h).toBeCloseTo(mid!.h, -1);
   });
+
+  test("翻译：命令带选区与目标语言，译文盖图层挂载且块区绘出浅色文字，Esc 先收层不收场", async ({ page }) => {
+    await bootSessionWithLog(page);
+    await selectRegion(page);
+    // mock 的 screenshot_translate 回固定 payload：选区内一个块
+    // {x:10,y:10,80x20, translated:"你好"}。点动作条第 5 钮。
+    await page.getByRole("button", { name: "翻译" }).click();
+    await expect(page.locator(".screenshot-translate-layer")).toBeVisible();
+    const args = (await invocations(page, "screenshot_translate"))[0];
+    expect(args).toMatchObject({ x: 200, y: 150, width: 300, height: 200, to: "zh-CN" });
+    // 像素断言：mock 帧全黑（字节 0 填充），块背景取色即黑、译文配浅色
+    // ——块矩形内出现亮像素只可能来自译文绘制（原图全黑）。
+    const lightPixels = await page.evaluate(() => {
+      const canvas = document.querySelector(".screenshot-translate-layer canvas") as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d")!;
+      const d = ctx.getImageData(10, 10, 80, 20).data;
+      let count = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] + d[i + 1] + d[i + 2] > 300) count++;
+      }
+      return count;
+    });
+    expect(lightPixels).toBeGreaterThan(0);
+    // Esc 先收层不收场（会话保持可继续框选），再按才是取消。
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".screenshot-translate-layer")).toHaveCount(0);
+    expect(await invocations(page, "screenshot_cancel")).toHaveLength(0);
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(async () => (await invocations(page, "screenshot_cancel")).length, { timeout: 5000 })
+      .toBe(1);
+  });
 });

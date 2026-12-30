@@ -1,5 +1,5 @@
 // 截图遮罩窗（index.html?screenshot=1）：冻结帧全屏铺底 + 框选 +
-// 动作条（入库/复制/贴图/识图取字）+ 标注工具（矩形/椭圆/箭头/画笔，
+// 动作条（入库/复制/贴图/识图取字/翻译）+ 标注工具（矩形/椭圆/箭头/画笔，
 // 见 markupModel/markupRender/MarkupToolbar；标注画布与帧同分辨率，
 // 动作前按选区合成 PNG dataUrl 随命令上送）。会话由 Rust 侧
 // screenshot::trigger 发起，原始 RGBA 帧文件路径经 "screenshot-session"
@@ -47,6 +47,8 @@ import {
 } from "./markupModel";
 import { compositeSelectionPng, redrawMarkup } from "./markupRender";
 import { MarkupToolbar } from "./MarkupToolbar";
+import { TranslateResultLayer } from "./TranslateResultLayer";
+import type { TranslatePayload } from "./translateRender";
 import "../../styles/screenshot.css";
 
 interface SessionPayload {
@@ -64,7 +66,7 @@ interface FrameData {
   height: number;
 }
 
-type ActionKey = "save" | "copy" | "pin" | "ocr";
+type ActionKey = "save" | "copy" | "pin" | "ocr" | "translate";
 
 const DEFAULT_ACTION_SETTING: Record<string, ActionKey> = {
   save: "save",
@@ -93,6 +95,10 @@ export default function ScreenshotOverlay() {
   const [error, setError] = useState<string | null>(null);
   const [ocrText, setOcrText] = useState<string | null>(null);
   const [ocrCopied, setOcrCopied] = useState(false);
+  // 翻译结果（就地盖图层）。会话保持同 OCR；重选/移动缩放即作废。
+  const [translateResult, setTranslateResult] = useState<TranslatePayload | null>(null);
+  // 提示性信息（非错误的「未识别到文字 / 已是目标语言」）：中性灰条。
+  const [notice, setNotice] = useState<string | null>(null);
   // 标注状态：笔画栈（图像像素坐标）+ 重做栈 + 拖拽中的预览笔；工具/
   // 颜色/粗细为工具条受控值。「框选」=默认工具（拖拽走重新框选分支），
   // 其余工具激活时拖拽画标注、不重选。
@@ -164,6 +170,8 @@ export default function ScreenshotOverlay() {
       setBusy(false);
       setError(null);
       setOcrText(null);
+      setTranslateResult(null);
+      setNotice(null);
       setCursor(null);
       dragRef.current = null;
       liveStrokeRef.current = null;
@@ -259,31 +267,49 @@ export default function ScreenshotOverlay() {
       busyRef.current = true;
       setBusy(true);
       setError(null);
+      setNotice(null);
       const proceed = (annotated?: string) => {
         // 有标注时附合成图（PNG dataUrl），后端解码走标注而非裁屏；
-        // 无标注（或合成不可用）不带参，路径与历史完全一致。
+        // 无标注（或合成不可用）不带参，路径与历史完全一致。翻译另附
+        // 目标语言（跟随界面语言，后端归一到通道代码体系）。
         const args = {
           x: rect.x,
           y: rect.y,
           width: rect.width,
           height: rect.height,
           ...(annotated ? { annotated } : {}),
+          ...(key === "translate" ? { to: i18n.language.startsWith("zh") ? "zh-CN" : "en" } : {}),
         };
         const command = {
           save: () => invoke("screenshot_save_to_library", args),
           copy: () => invoke("screenshot_copy_clipboard", args),
           pin: () => invoke("screenshot_pin", args),
           ocr: () => invoke("screenshot_ocr", args),
+          translate: () => invoke("screenshot_translate", args),
         }[key];
         command()
           .then((result) => {
             // save/copy/pin 成功后 Rust 侧已隐藏窗口（会话收场），组件随
-            // 下一次会话重置；OCR 保持会话，展示文本面板并放行下一次动作。
+            // 下一次会话重置；OCR 保持会话，展示文本面板并放行下一次动作；
+            // 翻译同样保持会话，就地盖图（无文字/已是目标语言走提示条）。
             if (key === "ocr") {
               busyRef.current = false;
               setOcrText((result as { text?: string })?.text ?? "");
               setOcrCopied(false);
               setBusy(false);
+            } else if (key === "translate") {
+              busyRef.current = false;
+              setBusy(false);
+              const payload = result as TranslatePayload;
+              // blocks 缺失按空收（异常回包不崩遮罩，落提示条）。
+              const blocks = payload?.blocks ?? [];
+              if (blocks.length === 0) {
+                setNotice(t("screenshot.translateEmpty"));
+              } else if (payload?.sameLang) {
+                setNotice(t("screenshot.translateSameLang"));
+              } else {
+                setTranslateResult({ ...payload, blocks });
+              }
             }
           })
           .catch((e) => {
@@ -303,7 +329,7 @@ export default function ScreenshotOverlay() {
         proceed(dataUrl ?? undefined),
       );
     },
-    [imageRect, strokes],
+    [imageRect, strokes, t],
   );
 
   const cancel = useCallback(() => {
@@ -342,7 +368,7 @@ export default function ScreenshotOverlay() {
     redrawMarkup(canvas, session.width, session.height, strokes, liveStroke);
   }, [session, strokes, liveStroke]);
 
-  // 键盘：Esc 取消 / Enter 默认动作 / 数字 1-4 直达动作 / Ctrl+Z 撤销、
+  // 键盘：Esc 取消 / Enter 默认动作 / 数字 1-5 直达动作 / Ctrl+Z 撤销、
   // Ctrl+Shift+Z 重做。
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -355,8 +381,13 @@ export default function ScreenshotOverlay() {
       if (e.key === "Escape") {
         e.preventDefault();
         // 色盘弹层开着：Esc 只收盘，会话不动（再按一次才是取消收场）。
+        // 翻译盖图层同理——先收层再收场，两层语义一致。
         if (paletteOpen) {
           setPaletteOpen(false);
+          return;
+        }
+        if (translateResult) {
+          setTranslateResult(null);
           return;
         }
         cancel();
@@ -370,17 +401,19 @@ export default function ScreenshotOverlay() {
       else if (e.key === "2") runAction("copy");
       else if (e.key === "3") runAction("pin");
       else if (e.key === "4") runAction("ocr");
+      else if (e.key === "5") runAction("translate");
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [cancel, runAction, effectiveSelection, session, defaultAction, undoStroke, redoStroke, paletteOpen]);
+  }, [cancel, runAction, effectiveSelection, session, defaultAction, undoStroke, redoStroke, paletteOpen, translateResult]);
 
   const onMouseDown = (e: ReactMouseEvent) => {
     if (!session || e.button !== 0) return;
-    // 动作条 / OCR 面板上的按下不是「重新框选」：mousedown 冒泡到这里会
-    // 把已确认的选区清空，随后的按钮 click 拿空选区直接 return——动作条
-    // 四个按钮全部失效（实机抓过，正是「点了图标没反应」的元凶）。
-    if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    // 动作条 / OCR 面板 / 翻译盖图层工具条上的按下不是「重新框选」：
+    // mousedown 冒泡到这里会把已确认的选区清空，随后的按钮 click 拿空
+    // 选区直接 return——动作条按钮全部失效（实机抓过，正是「点了图标
+    // 没反应」的元凶）。
+    if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel, .screenshot-translate-layer")) return;
     // 色盘弹层开着：点色盘外 = 纯粹关掉弹层，手势本身吞掉——否则「点
     // 一下画面把弹层关了」还会顺手重开框选/画标注（双击甚至会误触复制
     // 收场）。关完这次按下不落任何模式，下一次按下恢复正常。
@@ -472,7 +505,7 @@ export default function ScreenshotOverlay() {
   // 选区，双击任意处（动作条/OCR 面板除外）同效；无选区不动作。
   const onDoubleClick = (e: ReactMouseEvent) => {
     if (busyRef.current || !session) return;
-    if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel")) return;
+    if ((e.target as Element).closest?.(".screenshot-action-bar, .screenshot-ocr-panel, .screenshot-translate-layer")) return;
     if (paletteOpen) return; // 色盘开着：双击是关弹层的手势，不确认复制
     if (activeTool !== "select") return;
     const rect = effectiveSelection();
@@ -622,6 +655,7 @@ export default function ScreenshotOverlay() {
             : resizeRectByHandle(drag.orig, drag.handle!, e.clientX, e.clientY, vw, vh, MIN_DRAG_CSS_PX);
         setSelection(final);
         setOcrText(null);
+        setTranslateResult(null);
         setError(null);
       }
       return;
@@ -636,6 +670,7 @@ export default function ScreenshotOverlay() {
     if (rect.width >= MIN_DRAG_CSS_PX && rect.height >= MIN_DRAG_CSS_PX) {
       setSelection(rect);
       setOcrText(null);
+      setTranslateResult(null);
       setError(null);
     }
   };
@@ -653,9 +688,10 @@ export default function ScreenshotOverlay() {
     { key: "copy", icon: Icons.copy, label: t("screenshot.copy") },
     { key: "pin", icon: Icons.pin, label: t("screenshot.pin") },
     { key: "ocr", icon: Icons.scan, label: t("screenshot.ocr") },
+    { key: "translate", icon: Icons.translate, label: t("screenshot.translate") },
   ];
 
-  /** 动作条内容：标注工具段 + 四动作 + 关闭（框选条与 portal 居中条共用）。 */
+  /** 动作条内容：标注工具段 + 五动作 + 关闭（框选条与 portal 居中条共用）。 */
   const barContent = (
     <>
       <MarkupToolbar
@@ -694,6 +730,20 @@ export default function ScreenshotOverlay() {
       </button>
     </>
   );
+
+  // 翻译盖图层定位：层矩形 = 有效选区（portal 即整帧），裁剪起点 = 其
+  // 图像像素矩形（payload 块坐标系的原点）。不依赖 frameLoaded——能拿到
+  // 翻译结果说明选区交互已完成；层内绘制另有 ctx 空闸。渲染期不碰
+  // viewportRef（守卫 react-hooks/refs）：视口尺寸走 window，与 portal
+  // 动作条同口径（遮罩铺满窗口，两者等值）。
+  let translateRect: Rect | null = null;
+  if (translateResult && session) {
+    translateRect = session.selectable ? selection : { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+  }
+  const translateCrop =
+    translateRect && session
+      ? cssToImageRect(translateRect, session.width, session.height, window.innerWidth, window.innerHeight)
+      : null;
 
   return (
     <div
@@ -780,6 +830,17 @@ export default function ScreenshotOverlay() {
         </div>
       )}
 
+      {translateResult && translateRect && translateCrop && frameData && (
+        <TranslateResultLayer
+          frame={frameData}
+          crop={translateCrop}
+          rect={translateRect}
+          payload={translateResult}
+          onClose={() => setTranslateResult(null)}
+          onError={setError}
+        />
+      )}
+
       {ocrText !== null && (
         <div className="screenshot-ocr-panel">
           <div className="screenshot-ocr-head">
@@ -805,6 +866,7 @@ export default function ScreenshotOverlay() {
       )}
 
       {error && <div className="screenshot-error">{error}</div>}
+      {notice && <div className="screenshot-error screenshot-error-info">{notice}</div>}
     </div>
   );
 }

@@ -87,7 +87,11 @@ beforeEach(() => {
   invokeMock.mockReset();
   listenMock.mockReset();
   handlers.clear();
-  vi.mocked(compositeSelectionPng).mockClear();
+  // mockReset 而非 mockClear：上游用例可能排队过未被消费的
+  // mockResolvedValueOnce（如「撤销后复制」的退化桩），clear 不清 once
+  // 队列，会泄漏进后续用例的第一次合成调用；reset 连队列一并清掉并
+  // 回到工厂默认实现（返回固定 dataUrl）。
+  vi.mocked(compositeSelectionPng).mockReset();
   invokeMock.mockImplementation((cmd: string) => {
     if (cmd === "get_setting") return Promise.resolve("");
     return Promise.resolve({});
@@ -410,5 +414,134 @@ describe("ScreenshotOverlay 双击复制", () => {
     expect(root.querySelector("canvas")).not.toBeNull();
     expect(root.querySelector(".screenshot-action-bar")).toBeNull();
     expect(copyCalls()).toHaveLength(0);
+  });
+});
+
+describe("ScreenshotOverlay 翻译", () => {
+  const PAYLOAD = {
+    width: 100,
+    height: 100,
+    lang: "en",
+    sameLang: false,
+    blocks: [{ x: 10, y: 10, width: 80, height: 20, source: "Hello", translated: "你好" }],
+  };
+
+  function translateCalls() {
+    return invokeMock.mock.calls.filter(([cmd]) => cmd === "screenshot_translate");
+  }
+
+  it("动作条翻译按钮按选区与界面语言调命令，成功后盖图层挂载", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") return Promise.resolve(PAYLOAD);
+      return Promise.resolve({});
+    });
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "翻译" }));
+    await waitFor(() => expect(root.querySelector(".screenshot-translate-layer")).not.toBeNull());
+    expect(translateCalls()[0]).toEqual([
+      "screenshot_translate",
+      { x: 100, y: 100, width: 100, height: 100, to: "zh-CN" },
+    ]);
+  });
+
+  it("数字键 5 同效，带标注翻译携带合成图", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") return Promise.resolve(PAYLOAD);
+      return Promise.resolve({});
+    });
+    const root = await startSession();
+    dragSelect(root);
+    // 画一笔矩形标注（选区外，同既有标注用例的画法）再翻译：
+    // annotated 合成图必须随命令上送。
+    fireEvent.click(screen.getByRole("button", { name: "矩形" }));
+    fireEvent.mouseDown(root, { button: 0, clientX: 300, clientY: 300 });
+    fireEvent.mouseMove(root, { clientX: 400, clientY: 400 });
+    fireEvent.mouseUp(root, { clientX: 400, clientY: 400 });
+    fireEvent.keyDown(window, { key: "5" });
+    await waitFor(() => expect(translateCalls()).toHaveLength(1));
+    const args = translateCalls()[0][1] as Record<string, unknown>;
+    expect(args.annotated).toBe("data:image/png;base64,QUFB");
+    expect(args.to).toBe("zh-CN");
+    await waitFor(() => expect(root.querySelector(".screenshot-translate-layer")).not.toBeNull());
+  });
+
+  it("Esc 先收盖图层不收场（screenshot_cancel 未调），再按才是取消", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") return Promise.resolve(PAYLOAD);
+      return Promise.resolve({});
+    });
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "翻译" }));
+    await waitFor(() => expect(root.querySelector(".screenshot-translate-layer")).not.toBeNull());
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(root.querySelector(".screenshot-translate-layer")).toBeNull();
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === "screenshot_cancel")).toBe(false);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(invokeMock.mock.calls.some(([cmd]) => cmd === "screenshot_cancel")).toBe(true);
+  });
+
+  it("重新框选清盖图层", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") return Promise.resolve(PAYLOAD);
+      return Promise.resolve({});
+    });
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "翻译" }));
+    await waitFor(() => expect(root.querySelector(".screenshot-translate-layer")).not.toBeNull());
+    dragSelect(root);
+    expect(root.querySelector(".screenshot-translate-layer")).toBeNull();
+  });
+
+  it("复制按钮带合成 dataURL 调 screenshot_copy_png_dataurl，成功回显已复制", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") return Promise.resolve(PAYLOAD);
+      return Promise.resolve({});
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,QUVB");
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "翻译" }));
+    await waitFor(() => expect(root.querySelector(".screenshot-translate-layer")).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "复制译文图" }));
+    await waitFor(() => {
+      expect(invokeMock.mock.calls.some(([cmd, args]) =>
+        cmd === "screenshot_copy_png_dataurl" && (args as { dataUrl?: string }).dataUrl === "data:image/png;base64,QUVB",
+      )).toBe(true);
+    });
+    expect(screen.getByRole("button", { name: "复制译文图" }).textContent).toBe("已复制");
+  });
+
+  it("空结果与已是目标语言走提示条不挂层", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") {
+        return Promise.resolve({ ...PAYLOAD, blocks: [], sameLang: false });
+      }
+      return Promise.resolve({});
+    });
+    const root = await startSession();
+    dragSelect(root);
+    fireEvent.click(screen.getByRole("button", { name: "翻译" }));
+    await waitFor(() => expect(screen.getByText("未识别到文字")).not.toBeNull());
+    expect(root.querySelector(".screenshot-translate-layer")).toBeNull();
+
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_setting") return Promise.resolve("");
+      if (cmd === "screenshot_translate") {
+        return Promise.resolve({ ...PAYLOAD, sameLang: true });
+      }
+      return Promise.resolve({});
+    });
+    fireEvent.click(screen.getByRole("button", { name: "翻译" }));
+    await waitFor(() => expect(screen.getByText("原文已是目标语言，无需翻译")).not.toBeNull());
+    expect(root.querySelector(".screenshot-translate-layer")).toBeNull();
   });
 });

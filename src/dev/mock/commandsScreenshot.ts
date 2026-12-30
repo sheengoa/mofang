@@ -32,6 +32,19 @@ export function handleScreenshotCommands(cmd: string, args: Record<string, unkno
     case "screenshot_ocr":
       // 与真实后端同语义：没有进行中的截图会话时拒绝。
       throw new Error("没有进行中的截图会话");
+    case "screenshot_translate":
+      // 浏览器 mock 没有会话帧，但 e2e 需要走到渲染层，故回固定 payload
+      // （选区 100x100 内一个块），命令被真实调起即有此回包。
+      return {
+        width: 100,
+        height: 100,
+        lang: "en",
+        sameLang: false,
+        blocks: [{ x: 10, y: 10, width: 80, height: 20, source: "Hello", translated: "你好" }],
+      };
+    case "screenshot_copy_png_dataurl":
+      // 浏览器无剪贴板写入能力，静默成功（真实语义为复制译文图）。
+      return null;
     case "screenshot_pin_data":
       throw new Error("贴图数据不存在或已被消费");
     case "screenshot_pin_fit":

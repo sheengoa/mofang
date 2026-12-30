@@ -1,5 +1,5 @@
-//! 截图与贴图编排层：快捷键触发 → 抓帧 → 遮罩窗选区 → 四动作
-//! （入库 / 复制 / 贴图 / 识图取字）+ 贴图窗生命周期。
+//! 截图与贴图编排层：快捷键触发 → 抓帧 → 遮罩窗选区 → 五动作
+//! （入库 / 复制 / 贴图 / 识图取字 / 翻译）+ 贴图窗生命周期。
 //!
 //! 数据流（v1，单光标屏口径）：
 //!   trigger（快捷键/托盘/IPC）→ capture（平台抓帧，见 capture.rs）
@@ -11,12 +11,13 @@
 //!   → 动作命令以图像像素坐标裁剪 SESSION_FRAME，不再碰屏幕。
 //!
 //! 会话生命周期：trigger 再按一次 = 取消（toggle 语义）；任一落盘动作
-//! 成功后自动收场（hide_session）。OCR 例外——结果面板还挂在遮罩上，
+//! 成功后自动收场（hide_session）。OCR / 翻译例外——结果还挂在遮罩上，
 //! 保持会话给用户继续框选。收场时发 SESSION_END_EVENT 让遮罩窗在隐藏
 //! 期复位，下次唤起不从上一会话残留起步。
 
 mod capture;
 mod pins;
+mod translate;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -544,6 +545,97 @@ fn screenshot_ocr_blocking(
     let _ = std::fs::remove_file(&temp);
     let text = crate::db::ocr::normalize_ocr_text(&raw?);
     Ok(json!({ "text": text }))
+}
+
+// ── 选区翻译（OCR 行框 → 云端免费翻译 → 前端就地盖图）──────────────
+
+/// 翻译的 OCR 中间产物：选区尺寸 + 原图坐标系的行框（blocking 侧产出，
+/// async 侧发网络请求）。
+struct TranslateSource {
+    width: i32,
+    height: i32,
+    lines: Vec<crate::db::ocr::OcrTextBox>,
+}
+
+/// 翻译例外：不收场会话（结果盖图层挂在遮罩上，用户可继续框选），同 OCR。
+/// 裁剪 + OCR 是文件 IO（blocking_io，守卫规则 32），网络请求在 async 侧。
+#[tauri::command]
+pub async fn screenshot_translate(
+    app: AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    annotated: Option<String>,
+    to: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let source_app = app.clone();
+    let source =
+        blocking_io(move || screenshot_translate_blocking(&source_app, x, y, width, height, annotated)).await?;
+    let to = to.filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "zh-Hans".into());
+    let proxy = translate::resolve_translate_proxy(&app);
+    translate::translate_blocks(source.lines, source.width, source.height, &to, proxy).await
+}
+
+fn screenshot_translate_blocking(
+    app: &AppHandle,
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    annotated: Option<String>,
+) -> Result<TranslateSource, String> {
+    let crop = action_source(x, y, width, height, annotated)?;
+    let png = capture::encode_png(&crop)?;
+    let dir = frame_dir(app);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建截图目录失败: {e}"))?;
+    let temp = dir.join(format!("translate-{}.png", uuid::Uuid::new_v4()));
+    std::fs::write(&temp, png).map_err(|e| format!("写入截图失败: {e}"))?;
+    let boxes = crate::db::ocr::extract_text_boxes(&temp);
+    let _ = std::fs::remove_file(&temp);
+    Ok(TranslateSource {
+        width: i32::try_from(crop.width).unwrap_or(i32::MAX),
+        height: i32::try_from(crop.height).unwrap_or(i32::MAX),
+        lines: boxes?,
+    })
+}
+
+/// 复制任意 PNG data URL 到剪贴板（翻译结果盖图层用）。与
+/// screenshot_copy_clipboard 的 arboard 短退避重试同形状；与选区动作
+/// 不同：不碰会话帧，也不收场。
+#[tauri::command]
+pub async fn screenshot_copy_png_dataurl(data_url: String) -> Result<(), String> {
+    blocking_io(move || copy_png_dataurl_blocking(&data_url)).await
+}
+
+fn copy_png_dataurl_blocking(data_url: &str) -> Result<(), String> {
+    let crop = decode_png_frame(data_url)?;
+    let try_write = || -> Result<(), String> {
+        let mut clipboard =
+            arboard::Clipboard::new().map_err(|e| format!("初始化图片剪切板失败: {e:?}"))?;
+        clipboard
+            .set_image(arboard::ImageData {
+                width: crop.width as usize,
+                height: crop.height as usize,
+                bytes: std::borrow::Cow::Borrowed(&crop.rgba),
+            })
+            .map_err(|e| format!("{e:?}"))
+    };
+    let mut last_error = String::new();
+    for attempt in 0..5u32 {
+        match try_write() {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_error = e;
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(40 * u64::from(attempt + 1)));
+                }
+            }
+        }
+    }
+    Err(format!(
+        "写入图片剪贴板失败（剪贴板被其他程序短暂占用，请重试）: {last_error}"
+    ))
 }
 
 // ── 贴图窗命令（窗口操作轻量，同步命令即可）────────────────────────
