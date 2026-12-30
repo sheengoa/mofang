@@ -276,6 +276,12 @@ fn start_session(app: &AppHandle) {
     });
     let seq = SESSION_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
 
+    // 光标初始位置：物理像素 → 遮罩窗逻辑坐标（窗口原点 = 显示器原点），
+    // 前端亮窗即在此处出十字线，不等首次鼠标移动（微信亮窗瞬间十字线就
+    // 在光标处）。
+    let mut cursor_x = None;
+    let mut cursor_y = None;
+
     if interactive {
         // 系统选区回传：遮罩窗收缩为图片适配尺寸，居中于光标屏（整帧即
         // 选区，无框选十字线，不需要光标初始位置）。
@@ -300,18 +306,16 @@ fn start_session(app: &AppHandle) {
         }
     } else {
         let _ = overlay.set_size(tauri::PhysicalSize::new(frame_w, frame_h));
-    }
-    // 光标初始位置：物理像素 → 遮罩窗逻辑坐标（窗口原点 = 显示器原点），
-    // 前端亮窗即在此处出十字线，不等首次鼠标移动（微信亮窗瞬间十字线就
-    // 在光标处）。
-    let (cursor_x, cursor_y) = if interactive {
-        (None, None)
-    } else {
-        monitor_rect_containing(&overlay, cursor.0, cursor.1).map_or((None, None), |(x, y, _, _)| {
+        // 窗口原点 = 光标屏物理原点：铺满该屏。这步不可省——窗口预建在
+        // 任意位置，漏掉 set_position 会得到「桌面左上露出一条活的、冻结
+        // 画面整体错位拖出屏外」的观感（真机踩过）。
+        if let Some((x, y, _, _)) = monitor_rect_containing(&overlay, cursor.0, cursor.1) {
+            let _ = overlay.set_position(tauri::PhysicalPosition::new(x, y));
             let scale = overlay.scale_factor().unwrap_or(1.0);
-            (Some(f64::from(cursor.0 - x) / scale), Some(f64::from(cursor.1 - y) / scale))
-        })
-    };
+            cursor_x = Some(f64::from(cursor.0 - x) / scale);
+            cursor_y = Some(f64::from(cursor.1 - y) / scale);
+        }
+    }
 
     let payload = SessionPayload {
         path: path.to_string_lossy().into_owned(),
@@ -348,6 +352,17 @@ fn start_session(app: &AppHandle) {
     crate::windows::radial_window::raise_always_on_top(&overlay);
     #[cfg(target_os = "windows")]
     crate::platform::win_hook::force_focus_window(&overlay);
+    // 几何诊断：亮窗后的实际位置/尺寸必须等于目标屏物理矩形，偏了或小了
+    // 就会出现「桌面露出一条、冻结画面错位一份」的观感。
+    log::info!(
+        "[screenshot] overlay geom pos={:?} size={:?} scale={:?} visible={:?} minimized={:?} fullscreen={:?}",
+        overlay.outer_position(),
+        overlay.inner_size(),
+        overlay.scale_factor(),
+        overlay.is_visible(),
+        overlay.is_minimized(),
+        overlay.is_fullscreen(),
+    );
     log::info!(
         "[screenshot] session started {frame_w}x{frame_h} interactive={interactive} capture={capture_ms:.0}ms write={write_ms:.0}ms painted={painted} total={:.0}ms",
         started.elapsed().as_secs_f64() * 1000.0
